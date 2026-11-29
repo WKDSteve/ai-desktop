@@ -1,47 +1,150 @@
-# The checks of every push to main (and of a manual run): the same build the release makes, then the tests.
+# The checks of every push to main and to a branch ci/<name> (and of a manual run): the same build the release makes,
+# then the tests. The jobs run side by side (plan ALL/ci-der-app-familie-vorlage-und-optimierung of the tasks-vault)
+# after the job plan (appkit ci-kit/plan):
 #
-#   windows   scripts/setup.ps1 (MSYS2 / MinGW-w64): vendors the two header-only dependencies, builds, installs
-#             into a throw-away prefix and smoke-tests the installed copy against GET /health; then the unit
-#             tests (ctest) and the API tests (Node), which start the real binary on a free port.
-#   hygiene   no control or invisible character in a tracked text file (tools/check-control-chars.py), the
-#             release-kit actions of the other workflows are the pinned commit (tools/check-release-kit-pin.py),
-#             the dashboard stays within its size budget (tools/check-dashboard-size.py),
-#             and PSScriptAnalyzer finds nothing of severity Error or Warning in scripts/ and installer/; no job on
-#             this runner installs the app (tools/check-install-runners.py).
-#   defender  Microsoft Defender of this machine does not report the install line of the README (see the job).
+#   plan       `testing ci reuse` of testing.nvim decides per job whether an earlier push run of this workflow had it
+#              green for an ancestor with its paths unchanged since; such a job is skipped (shown as "reuse" in the
+#              summary of plan, and as skipped in the run, never silently green). The paths of every job are named
+#              once, in .github/ci-plan.txt. A run by hand with `full` takes nothing over.
+#   hygiene    (Linux) the shape of this workflow (appkit ci-kit/check), no control or invisible character in a tracked
+#              text file, the colours, the size of the dashboard, the release-kit pin, no job on the author's runner
+#              that installs the app, and PSScriptAnalyzer on scripts/ and installer/.
+#   native     (Windows) scripts/setup.ps1 (MSYS2 / MinGW-w64): vendors the two header-only dependencies, builds,
+#              installs into a throw-away prefix and smoke-tests the installed copy against GET /health; then the unit
+#              tests (ctest) and the API tests (Node), which start the real binary on a free port. It hands the binary
+#              on to dashboard, and so it also runs when only dashboard needs to.
+#   dashboard  (Windows) the dashboard in Chrome against that binary (Playwright, axe).
+#   defender   (the author's self-hosted Windows runner) Microsoft Defender of that machine does not report the install
+#              line of the README (see the job).
 #
-# Every job runs on the self-hosted Windows runner of the author, by choice. That is why there is no Linux job;
-# scripts/setup.sh stays for people who build from source there. There is no pull_request trigger: a pull request
-# from a fork must never run its code on that runner. Pull requests run in pr.yml on GitHub-hosted runners.
+# Every job but defender runs on a GitHub-hosted runner: the repository is public, and nothing it fetches needs a
+# secret. defender needs the real-time protection of the author's machine. There is no pull_request trigger: a job of
+# this workflow runs on that machine (appkit ci-kit/check refuses the pair). Pull requests run in pr.yml on
+# GitHub-hosted runners.
 #
-# The rolling build (rolling.yml) starts after a green run of this workflow on main, so what it publishes
-# has passed all of it. Actions are pinned by commit, the tag is in the comment; a job gets only the rights
-# it needs and no credentials stay in a checkout.
+# The rolling build (rolling.yml) starts after a green run of this workflow on main, so what it publishes has passed
+# all of it. Actions are pinned by commit, the tag is in the comment; a job gets only the rights it needs and no
+# credentials stay in a checkout.
 
 name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/**"]
   workflow_dispatch:
+    inputs:
+      full:
+        description: "run every job, take nothing over from earlier runs"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# `shell: bash` resolves to the WSL launcher on this machine; Git Bash is named explicitly, in 8.3 form because the
-# shell string is split at spaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # On main a run that started is finished, so that busy days still give green runs (and rolling builds); GitHub keeps
+  # one newer run waiting and drops the older waiting ones, and the newer run takes over what the finished ones had
+  # green (plan). Other refs cancel the run they replace; its jobs that were green before the cancel count too.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: "26"
+  PNPM_VERSION: "10.29.2"
+
+# Git Bash on the Windows images, bash on Linux; both with -e -o pipefail.
 defaults:
   run:
-    shell: C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}
+    shell: bash
 
 jobs:
-  windows:
-    runs-on: [self-hosted, windows]
+  # Which jobs this run needs (appkit ci-kit/plan): the paths of every job are in .github/ci-plan.txt. In doubt (API or
+  # git error, job never seen, `full`) a job runs: the plan never fails the run for a failed query.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the job results of earlier runs
+      contents: read # the commits they ran on
+    outputs:
+      results: ${{ steps.plan.outputs.results }}
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        with:
+          persist-credentials: false
+      - id: plan
+        uses: WKDSteve/appkit/ci-kit/plan@552ff9b50a45b80f3428eb0efb836ae7a3546a59 # v0.88.0
+        with:
+          full: ${{ inputs.full }}
+          token: ${{ github.token }}
+
+  hygiene:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.results).hygiene != 'reuse' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        with:
+          persist-credentials: false
+      # The shape of this workflow (appkit ci-kit/check, from the pinned kit): every action on a commit, the kit on one,
+      # plan first and read by every job, every job of .github/ci-plan.txt present, no always().
+      - uses: WKDSteve/appkit/ci-kit/check@552ff9b50a45b80f3428eb0efb836ae7a3546a59 # v0.88.0
+      # A control or invisible character in a tracked text file (a backspace in a path, a bidirectional
+      # override in source) is refused; the tool tests itself. A step runs unless the run was cancelled: one red check
+      # does not hide the others.
+      - if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s tools -p "test_*.py"
+      - if: ${{ !cancelled() }}
+        run: python3 tools/check-control-chars.py
+      # Every colour of the dashboard comes from dashboard/palette.css, the palette of ai's icon (generated by the
+      # app icons tool, never edited here); a colour written in another stylesheet is refused.
+      - if: ${{ !cancelled() }}
+        run: python3 tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css
+      # The dashboard has no build step and the server sends its files as they are: its size (bytes, and gzipped) stays
+      # within the budget of tools/check-dashboard-size.py, which a change that needs more raises on purpose.
+      - if: ${{ !cancelled() }}
+        run: python3 tools/check-dashboard-size.py
+      # The release-kit actions of the workflows are the commit of tools/release-kit.pin, and that tag still names it
+      # (git ls-remote of appkit).
+      - if: ${{ !cancelled() }}
+        run: python3 tools/check-release-kit-pin.py
+      # The self-hosted runner is the author's machine, with ai-desktop installed for real: a job there that runs the
+      # setup or the install script installs over that copy, and its uninstall takes it away (rolling.yml did, until
+      # 2026-11-16).
+      - if: ${{ !cancelled() }}
+        run: python3 tools/check-install-runners.py
+      # The PowerShell scripts (setup, build-install, uninstall, the installer check) against PSScriptAnalyzer,
+      # one pinned version so the rule set does not move under the scripts. Suppressions are local to a function
+      # or a script and carry their reason; there is no settings file that hides a rule for everything.
+      - name: PSScriptAnalyzer on the scripts
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -ErrorAction Stop
+          (Get-Module PSScriptAnalyzer).Version
+          $found = @()
+          foreach ($dir in 'scripts', 'installer') {
+            $found += @(Invoke-ScriptAnalyzer -Path $dir -Recurse -Severity Error, Warning)
+          }
+          $found | Format-Table -AutoSize | Out-String | Write-Output
+          if ($found) { exit 1 }
+
+  native:
+    needs: plan
+    # Also when only dashboard runs: it takes the binary of this job.
+    if: ${{ fromJSON(needs.plan.outputs.results).native != 'reuse' || fromJSON(needs.plan.outputs.results).dashboard != 'reuse' }}
+    runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
 
       # A dedicated MSYS2/MinGW-w64 toolchain: the runner image already has several g++ on PATH (Strawberry
       # Perl, C:\mingw64), none with OpenSSL. setup.ps1 is pointed at this one with -Msys2Root, which wins
@@ -61,6 +164,14 @@ jobs:
             -BuildType Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The binary for dashboard, before the tests: a red unit test must not hide the dashboard.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-desktop-exe
+          path: build/ai-desktop.exe
+          if-no-files-found: error
+          retention-days: 1
+
       # The binary needs the runtime DLLs of the toolchain, which the install step copies beside the
       # installed copy but not beside build/ai-desktop.exe.
       - name: unit tests (ctest)
@@ -71,6 +182,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: API tests (Node, the real binary)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $env:PATH = '${{ steps.msys2.outputs.msys2-location }}\mingw64\bin;' + $env:PATH
@@ -79,8 +191,32 @@ jobs:
           node --test @tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # The dashboard in the system's Chrome against the same binary (e2e/a11y.spec.mjs): axe in light and dark,
-      # with the decision banner, a hover and a focus, so the colours of the palette keep their contrast.
+  # The dashboard in Chrome against the binary of native (e2e/a11y.spec.mjs and the others): axe in light and dark, with
+  # the decision banner, a hover and a focus, so the colours of the palette keep their contrast.
+  dashboard:
+    needs: [plan, native]
+    if: ${{ fromJSON(needs.plan.outputs.results).dashboard != 'reuse' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: pnpm
+        run: npm install --global "pnpm@${PNPM_VERSION}"
+      # The runtime DLLs of the toolchain the binary was built with (OpenSSL and the GCC runtime).
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        id: msys2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc-libs mingw-w64-x86_64-openssl
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ai-desktop-exe
+          path: build
       - name: Dashboard in the browser (Playwright, axe)
         shell: pwsh
         working-directory: e2e
@@ -91,54 +227,6 @@ jobs:
           pnpm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  hygiene:
-    runs-on: [self-hosted, windows]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
-        with:
-          persist-credentials: false
-      # A control or invisible character in a tracked text file (a backspace in a path, a bidirectional
-      # override in source) is refused; the tool tests itself.
-      - run: python -m unittest discover -s tools -p "test_*.py"
-      - run: python tools/check-control-chars.py
-      # Every colour of the dashboard comes from dashboard/palette.css, the palette of ai's icon (generated by the
-      # app icons tool, never edited here); a colour written in another stylesheet is refused.
-      - run: python tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css
-      # The dashboard has no build step and the server sends its files as they are: its size (bytes, and gzipped) stays
-      # within the budget of tools/check-dashboard-size.py, which a change that needs more raises on purpose.
-      - run: python tools/check-dashboard-size.py
-      # The release-kit actions of rolling.yml and release.yml are the commit of tools/release-kit.pin, and
-      # that tag still names it (git ls-remote of appkit).
-      - run: python tools/check-release-kit-pin.py
-      # This runner is the author's machine, with ai-desktop installed for real: a job here that runs the setup or the
-      # install script installs over that copy, and its uninstall takes it away (rolling.yml did, until 2026-11-16).
-      - run: python tools/check-install-runners.py
-      # The PowerShell scripts (setup, build-install, uninstall, the installer check) against PSScriptAnalyzer,
-      # one pinned version so the rule set does not move under the scripts. Suppressions are local to a function
-      # or a script and carry their reason; there is no settings file that hides a rule for everything.
-      - name: PSScriptAnalyzer on the scripts
-        shell: pwsh
-        run: |
-          # Installed only when the pinned version cannot be loaded: the runners of this machine share the user's module
-          # folder, and an `Install-Module -Force` in every run wrote the module again while a job of another runner used
-          # it ("currently in use", then a file of the module is missing and the step is red; testing-desktop, run
-          # 43650895614). The import is the test, not the listing: a copy with a file missing is still listed, and it is
-          # written again here. By version: autoloading would take the newest copy on the runner, not the pinned one.
-          try {
-            Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -ErrorAction Stop
-          } catch {
-            Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
-            Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -ErrorAction Stop
-          }
-          (Get-Module PSScriptAnalyzer).Version
-          $found = @()
-          foreach ($dir in 'scripts', 'installer') {
-            $found += @(Invoke-ScriptAnalyzer -Path $dir -Recurse -Severity Error, Warning)
-          }
-          $found | Format-Table -AutoSize | Out-String | Write-Output
-          if ($found) { exit 1 }
-
   # Microsoft Defender reported the install line, wrapped in a new powershell.exe with the execution policy switched
   # off, as Trojan:Win32/Commando.B!ml on 2026-11-14: a verdict of its cloud model, which changes with its signatures.
   # The GitHub-hosted VMs run without real-time protection, so only this machine can tell whether the line as the README
@@ -147,6 +235,8 @@ jobs:
   # "no build for Windows on ARM64". Nothing is installed here (tools/check-install-runners.py holds every job on this
   # runner to that). Red when Defender reports the line; the protection history of this machine then has the entry.
   defender:
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.results).defender != 'reuse' }}
     runs-on: [self-hosted, windows]
     timeout-minutes: 5
     steps:

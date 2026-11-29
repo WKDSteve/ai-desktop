@@ -25,8 +25,9 @@ The old GitHub address redirects to this repository.
 
 ## Get ai-desktop
 
-Releases carry the Windows installer only; Linux and macOS are built from source. CI runs on the
-author's self-hosted Windows runner, by choice; pull requests are checked on GitHub-hosted runners
+Releases carry the Windows installer only; Linux and macOS are built from source. CI runs on
+GitHub-hosted runners, its jobs side by side (only the Defender check of the install line needs the author's
+self-hosted Windows runner); pull requests are checked on GitHub-hosted runners too
 ([`pr.yml`](.github/workflows/pr.yml)), and so is everything that installs the app (the installer check
 and the install line of the rolling build), on throw-away VMs.
 

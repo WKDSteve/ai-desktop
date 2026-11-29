@@ -1,0 +1,17 @@
+# The paths every job of ci.yml reads (git pathspecs), named once: the job `plan` (appkit ci-kit/plan, format in
+# ci-kit/ci_plan.py) marks a job `reuse` when an earlier run of an ancestor had it green and none of its paths changed
+# since. ci-kit/check (job hygiene) holds ci.yml to this file.
+visibility: public
+
+# What changes every job: the tools, the workflows, the build.
+@common = tools,.github,.gitattributes,CMakeLists.txt,cmake
+
+# The build, its unit tests and the API tests against the real binary (which serves the dashboard).
+native = @common,src,tests,dashboard,scripts,installer,assets
+# The dashboard in Chrome against the binary of native.
+dashboard = @common,src,dashboard,e2e,tests/helpers,assets
+# No paths: the install line of the README against Microsoft Defender of the author's machine. Its verdict is the
+# cloud model's and changes with the signatures, not with the files, so it runs for every new tree.
+defender =
+# No paths: hygiene runs for every new tree (it is the cheap one, and it reads the whole tree).
+hygiene =

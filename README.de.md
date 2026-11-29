@@ -25,7 +25,8 @@ GitHub-Adresse leitet auf dieses Repository um.
 ## ai-desktop herunterladen
 
 Releases enthalten nur den Windows-Installer; Linux und macOS werden aus dem Quelltext gebaut. Die CI
-läuft bewusst auf dem selbst gehosteten Windows-Runner des Autors; Pull Requests werden auf von GitHub
+läuft auf von GitHub gehosteten Runnern, ihre Jobs nebeneinander (nur die Defender-Prüfung der Install-Zeile
+braucht den selbst gehosteten Windows-Runner des Autors); auch Pull Requests werden auf von GitHub
 gehosteten Runnern geprüft ([`pr.yml`](.github/workflows/pr.yml)), ebenso alles, was die App installiert
 (die Prüfung des Installers und die Install-Zeile des Rolling-Builds), auf Wegwerf-VMs.
 
