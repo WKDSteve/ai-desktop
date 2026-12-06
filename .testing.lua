@@ -17,9 +17,10 @@
 -- On Windows pnpm is a shell script libuv cannot spawn, so the step starts the pnpm.cmd shim; elsewhere it is `pnpm`.
 local pnpm = package.config:sub(1, 1) == "\\" and "pnpm.cmd" or "pnpm"
 
--- the MinGW-w64 of MSYS2 (an MSYS2 shell names it in MINGW_PREFIX); CMake finds its OpenSSL only when told, as
--- setup.ps1 tells it
-local mingw = (os.getenv("MINGW_PREFIX") or "C:/msys64/mingw64"):gsub("\\", "/")
+-- the MinGW-w64 of MSYS2 below MSYS2_ROOT (setup.ps1 -Msys2Root), else C:/msys64; CMake finds its OpenSSL only when
+-- told, as setup.ps1 tells it. Not MINGW_PREFIX: Git Bash and the MSYS2 shells set it to /mingw64, a POSIX path that
+-- Git Bash turns into the mingw64 of Git (another OpenSSL).
+local mingw = ((os.getenv("MSYS2_ROOT") or "C:/msys64") .. "/mingw64"):gsub("\\", "/")
 
 local vendor = table.concat({
   "import hashlib, pathlib, re, sys, urllib.request",
