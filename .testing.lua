@@ -17,81 +17,86 @@
 -- On Windows pnpm is a shell script libuv cannot spawn, so the step starts the pnpm.cmd shim; elsewhere it is `pnpm`.
 local pnpm = package.config:sub(1, 1) == "\\" and "pnpm.cmd" or "pnpm"
 
+-- the MinGW-w64 of MSYS2 (an MSYS2 shell names it in MINGW_PREFIX); CMake finds its OpenSSL only when told, as
+-- setup.ps1 tells it
+local mingw = (os.getenv("MINGW_PREFIX") or "C:/msys64/mingw64"):gsub("\\", "/")
+
 local vendor = table.concat({
-	"import hashlib, pathlib, re, sys, urllib.request",
-	"src = pathlib.Path('scripts/setup.ps1').read_text(encoding='utf-8')",
-	"deps = re.findall(r\"Path\\s*=\\s*'([^']+)'\\s*Url\\s*=\\s*'([^']+)'\\s*Sha256\\s*=\\s*'([0-9a-f]{64})'\", src)",
-	"if not deps: sys.exit('no vendored dependency found in scripts/setup.ps1')",
-	"for path, url, sha in deps:",
-	"    p = pathlib.Path(path.replace(chr(92), '/'))",
-	"    if not p.exists():",
-	"        p.parent.mkdir(parents=True, exist_ok=True)",
-	"        data = urllib.request.urlopen(url, timeout=60).read()",
-	"        if hashlib.sha256(data).hexdigest() != sha: sys.exit(f'{url}: SHA-256 differs from setup.ps1')",
-	"        p.write_bytes(data)",
-	"    if hashlib.sha256(p.read_bytes()).hexdigest() != sha: sys.exit(f'{p}: SHA-256 differs from setup.ps1')",
-	"    print(f'{p}: ok')",
+  "import hashlib, pathlib, re, sys, urllib.request",
+  "src = pathlib.Path('scripts/setup.ps1').read_text(encoding='utf-8')",
+  "deps = re.findall(r\"Path\\s*=\\s*'([^']+)'\\s*Url\\s*=\\s*'([^']+)'\\s*Sha256\\s*=\\s*'([0-9a-f]{64})'\", src)",
+  "if not deps: sys.exit('no vendored dependency found in scripts/setup.ps1')",
+  "for path, url, sha in deps:",
+  "    p = pathlib.Path(path.replace(chr(92), '/'))",
+  "    if not p.exists():",
+  "        p.parent.mkdir(parents=True, exist_ok=True)",
+  "        data = urllib.request.urlopen(url, timeout=60).read()",
+  "        if hashlib.sha256(data).hexdigest() != sha: sys.exit(f'{url}: SHA-256 differs from setup.ps1')",
+  "        p.write_bytes(data)",
+  "    if hashlib.sha256(p.read_bytes()).hexdigest() != sha: sys.exit(f'{p}: SHA-256 differs from setup.ps1')",
+  "    print(f'{p}: ok')",
 }, "\n")
 
 return {
-	ci = {
-		default = "full",
-		profiles = {
-			quick = {
-				"tools-test",
-				"control-chars",
-				"color-literals",
-				"dashboard-size",
-				"release-kit-pin",
-				"install-runners",
-			},
-			full = { "quick", "vendor", "configure", "build", "ctest", "api-test" },
-			browser = { "e2e-install", "e2e" },
-		},
-		steps = {
-			["tools-test"] = {
-				run = { "python", "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py" },
-				timeout = "5m",
-			},
-			["control-chars"] = { run = { "python", "tools/check-control-chars.py" }, timeout = "2m" },
-			["color-literals"] = {
-				run = {
-					"python",
-					"tools/check-color-literals.py",
-					"--root",
-					"dashboard",
-					"--tokens",
-					"dashboard/palette.css",
-				},
-				timeout = "2m",
-			},
-			["dashboard-size"] = { run = { "python", "tools/check-dashboard-size.py" }, timeout = "2m" },
-			["release-kit-pin"] = { run = { "python", "tools/check-release-kit-pin.py" }, timeout = "2m" },
-			["install-runners"] = { run = { "python", "tools/check-install-runners.py" }, timeout = "2m" },
-			vendor = { run = { "python", "-c", vendor }, timeout = "5m" },
-			configure = {
-				run = {
-					"cmake",
-					"-S",
-					".",
-					"-B",
-					"build",
-					"-G",
-					"MinGW Makefiles",
-					"-DCMAKE_BUILD_TYPE=Release",
-					"-DCMAKE_CXX_COMPILER=g++",
-				},
-				timeout = "10m",
-			},
-			build = { run = { "cmake", "--build", "build", "-j", "8" }, timeout = "40m" },
-			ctest = { run = { "ctest", "--test-dir", "build", "--output-on-failure" }, timeout = "20m" },
-			-- the API tests start build/ai-desktop.exe (tests/helpers/server.mjs) and end it with the test
-			["api-test"] = { run = { "node", "--test", "tests/*.test.mjs" }, timeout = "20m" },
-			["e2e-install"] = {
-				run = { pnpm, "--dir", "e2e", "install", "--frozen-lockfile", "--prefer-offline" },
-				timeout = "10m",
-			},
-			e2e = { run = { pnpm, "--dir", "e2e", "test" }, timeout = "30m" },
-		},
-	},
+  ci = {
+    default = "full",
+    profiles = {
+      quick = {
+        "tools-test",
+        "control-chars",
+        "color-literals",
+        "dashboard-size",
+        "release-kit-pin",
+        "install-runners",
+      },
+      full = { "quick", "vendor", "configure", "build", "ctest", "api-test" },
+      browser = { "e2e-install", "e2e" },
+    },
+    steps = {
+      ["tools-test"] = {
+        run = { "python", "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py" },
+        timeout = "5m",
+      },
+      ["control-chars"] = { run = { "python", "tools/check-control-chars.py" }, timeout = "2m" },
+      ["color-literals"] = {
+        run = {
+          "python",
+          "tools/check-color-literals.py",
+          "--root",
+          "dashboard",
+          "--tokens",
+          "dashboard/palette.css",
+        },
+        timeout = "2m",
+      },
+      ["dashboard-size"] = { run = { "python", "tools/check-dashboard-size.py" }, timeout = "2m" },
+      ["release-kit-pin"] = { run = { "python", "tools/check-release-kit-pin.py" }, timeout = "2m" },
+      ["install-runners"] = { run = { "python", "tools/check-install-runners.py" }, timeout = "2m" },
+      vendor = { run = { "python", "-c", vendor }, timeout = "5m" },
+      configure = {
+        run = {
+          "cmake",
+          "-S",
+          ".",
+          "-B",
+          "build",
+          "-G",
+          "MinGW Makefiles",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DCMAKE_CXX_COMPILER=g++",
+          "-DOPENSSL_ROOT_DIR=" .. mingw,
+        },
+        timeout = "10m",
+      },
+      build = { run = { "cmake", "--build", "build", "-j", "8" }, timeout = "40m" },
+      ctest = { run = { "ctest", "--test-dir", "build", "--output-on-failure" }, timeout = "20m" },
+      -- the API tests start build/ai-desktop.exe (tests/helpers/server.mjs) and end it with the test
+      ["api-test"] = { run = { "node", "--test", "tests/*.test.mjs" }, timeout = "20m" },
+      ["e2e-install"] = {
+        run = { pnpm, "--dir", "e2e", "install", "--frozen-lockfile", "--prefer-offline" },
+        timeout = "10m",
+      },
+      e2e = { run = { pnpm, "--dir", "e2e", "test" }, timeout = "30m" },
+    },
+  },
 }
