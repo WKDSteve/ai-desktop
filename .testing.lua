@@ -5,7 +5,7 @@
 -- its own and never in the checkout other sessions work in. `--quick` has no spec selection to make: `quick` is the
 -- cheap part that reaches every diff (the Python checks of the job hygiene), `full` adds the build, ctest and the API
 -- tests against the real binary (job native). `browser` is the Playwright and axe checks of the dashboard (job
--- dashboard, the Chrome of the machine, needs the binary of `full`): not in `full`; run it by name
+-- dashboard, the Chrome of the machine, with the build it needs): not in `full`; run it by name
 -- (`--profile=browser`).
 --
 -- The build is the one of scripts/setup.ps1 without its install, its launcher and its change of the user's PATH:
@@ -50,7 +50,7 @@ return {
         "install-runners",
       },
       full = { "quick", "vendor", "configure", "build", "ctest", "api-test" },
-      browser = { "e2e-install", "e2e" },
+      browser = { "vendor", "configure", "build", "e2e-install", "e2e" },
     },
     steps = {
       ["tools-test"] = {
