@@ -243,14 +243,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
         with:
           persist-credentials: false
-      - name: Microsoft Defender does not report the install line of the README
+      # The README names the way through the browser since 2026-12-07; the notes of the rolling build still name this line
+      # until they follow, so it is checked as long as a page names it.
+      - name: Microsoft Defender does not report the install line of the rolling notes
         shell: pwsh
         env:
           PROCESSOR_ARCHITECTURE: ARM64
           LINE: irm https://github.com/${{ github.repository }}/releases/download/latest/install.ps1 | iex
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Select-String -LiteralPath README.md -SimpleMatch -Pattern $env:LINE -Quiet)) { throw "README.md does not name the line: $env:LINE" }
+          if (-not (Select-String -LiteralPath .github/rolling-notes.md -SimpleMatch -Pattern $env:LINE -Quiet)) { throw ".github/rolling-notes.md does not name the line: $env:LINE" }
           $status = Get-MpComputerStatus
           if (-not $status.AMServiceEnabled -or -not $status.RealTimeProtectionEnabled) {
             Write-Host "::warning title=Defender not checked::Microsoft Defender does not run on this machine (AMServiceEnabled=$($status.AMServiceEnabled) RealTimeProtectionEnabled=$($status.RealTimeProtectionEnabled))"

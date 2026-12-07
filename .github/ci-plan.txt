@@ -10,7 +10,7 @@ visibility: public
 native = @common,src,tests,dashboard,scripts,installer,assets
 # The dashboard in Chrome against the binary of native.
 dashboard = @common,src,dashboard,e2e,tests/helpers,assets
-# No paths: the install line of the README against Microsoft Defender of the author's machine. Its verdict is the
+# No paths: the install line of the rolling notes against Microsoft Defender of the author's machine. Its verdict is the
 # cloud model's and changes with the signatures, not with the files, so it runs for every new tree.
 defender =
 # No paths: hygiene runs for every new tree (it is the cheap one, and it reads the whole tree).

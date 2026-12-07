@@ -161,7 +161,7 @@ jobs:
           windows-rolling-asset: ai-desktop-setup-x64.exe
           notes-file: .github/rolling-notes.md
 
-  # What a person does, on what was just published: the install line of the README and of the page, run as it is
+  # What a person does, on what was just published: the install line of the page, run as it is
   # typed into Windows PowerShell 5.1 (`irm ... | iex`, no GitHub token, so the plain download), then the
   # installed server must answer /health and the uninstaller must take it away. URL, channel, asset name,
   # SHA256SUMS, the stamp and the silent setup are all the published ones. The build job's check used the
