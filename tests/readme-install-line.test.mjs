@@ -1,6 +1,7 @@
-// The install line of the READMEs is the one the `published` job of rolling.yml runs as it is typed, on a
-// throw-away VM without a GitHub token: that job is the proof that the line installs, so a README that names
-// another line would point people at something nobody checks.
+// The way the READMEs tell a person to install on Windows: the setup and SHA256SUMS downloaded in the browser (so they
+// keep the mark of the internet), the setup checked with Get-FileHash, then started by hand (appkit release-kit README,
+// "How a person installs on Windows"). No README names a line that pipes a download into Invoke-Expression or makes a
+// script block of one: that goes around the mark and the execution policy, the pattern an EDR reads as an attack.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,27 +10,34 @@ import { repoRoot } from "./helpers/server.mjs";
 
 const read = (rel) => readFileSync(path.join(repoRoot, rel), "utf8");
 
-/** The line of the `published` job, with the repository of the READMEs' links filled in. */
-function publishedLine() {
-  const workflow = read(".github/workflows/rolling.yml");
-  const match = workflow.match(/^\s+LINE: (irm .+)$/m);
-  assert.ok(match, "rolling.yml: the published job has no LINE");
-  return match[1].trim().replace("${{ github.repository }}", "WKDSteve/ai-desktop");
+// The same pattern as PIPED_INSTALL_LINE of the release-kit's publish.sh, which warns on it.
+const PIPED =
+  /(?:^|[^\w-])(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\s[^\n]*\|\s*(?:iex|Invoke-Expression)(?![\w-])|\[scriptblock\]::Create\(\s*\(\s*(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)(?![\w-])/i;
+
+/** The Windows file of the rolling build, as rolling.yml publishes it. */
+function rollingAsset() {
+  const match = read(".github/workflows/rolling.yml").match(/^\s+windows-rolling-asset: (\S+)$/m);
+  assert.ok(match, "rolling.yml: no windows-rolling-asset");
+  return match[1];
 }
 
-/** The one-liners `irm ... | iex` a README names. */
-function installLines(text) {
-  return text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => /^irm .*\|\s*iex$/.test(l));
-}
+test("the pattern finds the lines of before", () => {
+  const url = "https://github.com/WKDSteve/ai-desktop/releases/download/latest/install.ps1";
+  assert.match(`irm ${url} | iex`, PIPED);
+  assert.match(`& ([scriptblock]::Create((irm ${url}))) -InstallArgs '/TASKS=desktopicon'`, PIPED);
+  assert.doesNotMatch("a line that pipes a download into `Invoke-Expression`", PIPED);
+});
 
 for (const readme of ["README.md", "README.de.md"]) {
-  test(`${readme} names exactly the install line the published job runs`, () => {
-    const line = publishedLine();
-    const lines = installLines(read(readme));
-    assert.ok(lines.length > 0, `${readme} names no install line`);
-    for (const l of lines) assert.equal(l, line, `${readme}: an install line the CI does not run`);
+  test(`${readme} pipes no download into iex`, () => {
+    const found = read(readme).split(/\r?\n/).filter((l) => PIPED.test(l));
+    assert.deepEqual(found, []);
+  });
+
+  test(`${readme} checks the setup of the rolling build against SHA256SUMS`, () => {
+    const text = read(readme);
+    const asset = rollingAsset();
+    assert.ok(text.includes(`$f = '${asset}'; if ((Get-Content .\\SHA256SUMS) -match`), `${readme}: no check line for ${asset}`);
+    assert.ok(text.includes("releases/tag/latest"), `${readme}: no link to the rolling build`);
   });
 }

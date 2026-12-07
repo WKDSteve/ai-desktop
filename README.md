@@ -48,47 +48,29 @@ then "Run anyway"). Each release also carries a `SHA256SUMS` file (v0.1.0: a
 before it is offered. On Linux/macOS (not built or tested by CI), or to build it
 yourself, use the scripts below.
 
-**Or install it with a script** -- for the current user, no administrator
-rights, and nothing for SmartScreen to stop: a file the script downloads
-carries no "from the internet" mark, so the script checks it against
-`SHA256SUMS` instead and runs nothing that does not match (that proves the
-file is whole and the release's own, not who made the release). In your own
-PowerShell, not elevated:
+**Check it, then start it** -- for the current user, without administrator rights; nothing runs a script from the
+internet:
 
-```powershell
-# the newest state of main (the pre-release "latest")
-irm https://github.com/WKDSteve/ai-desktop/releases/download/latest/install.ps1 | iex
+1. Download the setup and `SHA256SUMS` in the browser: in a
+   [release](https://github.com/WKDSteve/ai-desktop/releases/latest) `ai-desktop-setup-<version>-x64.exe`, on the
+   [rolling build](https://github.com/WKDSteve/ai-desktop/releases/tag/latest) `ai-desktop-setup-x64.exe` (the
+   newest green state of `main`, rebuilt after every green CI run and proven by installing, starting, updating and
+   uninstalling it, for trying what is new). The browser marks both as coming from the internet, so Windows checks
+   them as any download.
+2. Check it in a PowerShell session in the download folder (`$f` is the file you downloaded; a wrong or missing
+   checksum says WRONG):
 
-# a release: the same with the tag in place of latest, e.g. .../releases/download/v0.1.1/install.ps1
-```
+   ```powershell
+   $f = 'ai-desktop-setup-x64.exe'; if ((Get-Content .\SHA256SUMS) -match "^$((Get-FileHash .\$f).Hash)\s+\*?$f$") { 'checksum ok' } else { 'checksum WRONG: delete the file' }
+   ```
 
-Type the line into the PowerShell session as it is. Wrapped in a new `powershell -ExecutionPolicy Bypass -c "..."`, Microsoft Defender reports the command line as a trojan (`Trojan:Win32/Commando.B!ml`) and nothing is installed.
+3. Start the setup with a double click and answer its wizard (a shortcut on the desktop is one of its choices).
+   SmartScreen asks first, as said above. To update, run a newer setup the same way (stop ai-desktop first if it is
+   running).
 
-The script of a release installs exactly that release, the script of `latest`
-the rolling build ([`rolling.yml`](.github/workflows/rolling.yml), rebuilt
-after every green CI run on `main` and proven by installing, starting,
-updating and uninstalling it, for trying what is new). The command `ai-desktop`
-is there in new terminals after that, through its starter. For an argument of the script (`/TASKS=desktopicon`
-adds a shortcut on the desktop), save the script first and pass the arguments:
-
-```powershell
-irm https://github.com/WKDSteve/ai-desktop/releases/download/latest/install.ps1 -OutFile "$env:TEMP\install.ps1"
-& "$env:TEMP\install.ps1" -InstallArgs '/TASKS=desktopicon'
-```
-
-(For a private fork, where anonymous downloads fail: download the script with `gh release download`
-and set `GH_TOKEN` to a token that can read the repository; the script then downloads through the API.)
-
-Saved as a file, the script is run as `powershell -ExecutionPolicy Bypass -File
-.\install.ps1 -InstallArgs '/TASKS=desktopicon'` (one value per `-File` command
-line: a list would arrive as one string; in a PowerShell session
-`-InstallArgs 'a','b'` is fine). `-File <setup.exe>` installs a setup you
-already have; its checksum then comes from `-Sums`, `-Sha256` or a
-`SHA256SUMS` beside it. Run the script again to repair or update (stop ai-desktop
-first if it is running). The scripts are the ones of appkit's
-[release-kit](https://github.com/WKDSteve/appkit/tree/main/release-kit),
-stamped for this app and the channel when they are attached. (v0.1.0 predates
-them and has no script.)
+Every build also carries the install script of appkit's
+[release-kit](https://github.com/WKDSteve/appkit/tree/main/release-kit), stamped for this app and the channel: it is
+for build machines (the CI runs it on what was just published), not the way a person installs. (v0.1.0 predates it.)
 
 ## Installing from source
 
@@ -202,7 +184,7 @@ English when it names neither, as the other apps of the family. Its texts live i
 
 ### The command in the terminal
 
-Installing (the setup, the install line, `scripts/build-install.ps1`) makes `ai-desktop` a command in any new
+Installing (the setup, the install script of the release-kit, `scripts/build-install.ps1`) makes `ai-desktop` a command in any new
 terminal (PowerShell, cmd, Git Bash); the setup and `build-install.ps1` write two small starters,
 `ai-desktop.cmd` and `ai-desktop`, into `%LOCALAPPDATA%\appkit-family\bin` and put that folder on the user `PATH`
 once (the same folder and the same starters the other apps of the family use; the uninstall takes them back, the

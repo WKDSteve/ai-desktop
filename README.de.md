@@ -48,48 +48,30 @@ aus einem gepushten Tag `vX.Y.Z` und dort vor der Freigabe durch Installieren,
 Starten und Deinstallieren geprüft. Unter Linux/macOS (von der CI weder gebaut noch
 getestet) oder zum Selbstbauen die Skripte unten verwenden.
 
-**Oder per Skript installieren** -- für den aktuellen Benutzer, ohne
-Administratorrechte, und ohne dass SmartScreen etwas aufhält: Eine Datei, die
-das Skript selbst lädt, trägt keine „aus dem Internet"-Markierung. Das Skript
-prüft sie stattdessen gegen `SHA256SUMS` und führt nichts aus, was nicht passt
-(das belegt, dass die Datei vollständig und die des Releases ist, nicht, wer
-das Release gemacht hat). In der eigenen PowerShell, nicht erhöht:
+**Prüfen, dann starten** -- für den aktuellen Benutzer, ohne Administratorrechte; kein Skript aus dem Internet
+wird ausgeführt:
 
-```powershell
-# der neueste Stand von main (die Vorabversion "latest")
-irm https://github.com/WKDSteve/ai-desktop/releases/download/latest/install.ps1 | iex
+1. Setup und `SHA256SUMS` im Browser herunterladen: in einem
+   [Release](https://github.com/WKDSteve/ai-desktop/releases/latest) `ai-desktop-setup-<version>-x64.exe`, im
+   [Rolling-Build](https://github.com/WKDSteve/ai-desktop/releases/tag/latest) `ai-desktop-setup-x64.exe` (der
+   neueste grüne Stand von `main`, nach jedem grünen CI-Lauf neu gebaut und durch Installieren, Starten,
+   Aktualisieren und Deinstallieren geprüft, zum Ausprobieren des Neuesten). Der Browser markiert beide als „aus dem
+   Internet“, Windows prüft sie also wie jeden Download.
+2. In einer PowerShell-Sitzung im Download-Ordner prüfen (`$f` ist die heruntergeladene Datei; eine falsche oder
+   fehlende Prüfsumme meldet WRONG):
 
-# ein Release: dasselbe mit dem Tag statt latest, z. B. .../releases/download/v0.1.1/install.ps1
-```
+   ```powershell
+   $f = 'ai-desktop-setup-x64.exe'; if ((Get-Content .\SHA256SUMS) -match "^$((Get-FileHash .\$f).Hash)\s+\*?$f$") { 'checksum ok' } else { 'checksum WRONG: delete the file' }
+   ```
 
-Die Zeile so, wie sie ist, in die PowerShell-Sitzung tippen. Verpackt in ein neues `powershell -ExecutionPolicy Bypass -c "..."` meldet Microsoft Defender die Kommandozeile als Trojaner (`Trojan:Win32/Commando.B!ml`), und es wird nichts installiert.
+3. Das Setup per Doppelklick starten und seinen Assistenten beantworten (eine Verknüpfung auf dem Desktop ist eine
+   seiner Auswahlen). SmartScreen fragt vorher, wie oben beschrieben. Zum Aktualisieren ein neueres Setup ebenso
+   ausführen (ai-desktop vorher beenden, falls es läuft).
 
-Das Skript eines Releases installiert genau dieses Release, das von `latest`
-den Rolling-Build ([`rolling.yml`](.github/workflows/rolling.yml), nach jedem
-grünen CI-Lauf auf `main` neu gebaut und durch Installieren, Starten,
-Aktualisieren und Deinstallieren geprüft, zum Ausprobieren des Neuesten). Der
-Befehl `ai-desktop` steht danach in neuen Terminals bereit, über seinen Starter. Für ein Argument des Skripts
-(`/TASKS=desktopicon` legt eine Verknüpfung auf den Desktop) das Skript erst speichern und die Argumente mitgeben:
-
-```powershell
-irm https://github.com/WKDSteve/ai-desktop/releases/download/latest/install.ps1 -OutFile "$env:TEMP\install.ps1"
-& "$env:TEMP\install.ps1" -InstallArgs '/TASKS=desktopicon'
-```
-
-(In einem privaten Fork, in dem anonyme Downloads scheitern: das Skript mit `gh release download` holen
-und `GH_TOKEN` auf ein Token mit Leserecht auf das Repository setzen; es lädt dann über die API.)
-
-Als Datei gespeichert startet man das Skript mit `powershell -ExecutionPolicy
-Bypass -File .\install.ps1 -InstallArgs '/TASKS=desktopicon'` (ein Wert je
-`-File`-Kommandozeile: eine Liste käme als ein String an; in einer
-PowerShell-Sitzung ist `-InstallArgs 'a','b'` in Ordnung). `-File <setup.exe>`
-installiert ein vorhandenes Setup; dessen Prüfsumme kommt dann aus `-Sums`,
-`-Sha256` oder einer `SHA256SUMS` daneben. Zum Reparieren oder Aktualisieren
-das Skript erneut ausführen (ai-desktop vorher beenden, falls es läuft). Die
-Skripte sind die des
-[Release-Kits](https://github.com/WKDSteve/appkit/tree/main/release-kit) von
-appkit, beim Anhängen für diese App und den Kanal gestempelt. (v0.1.0 ist
-älter und hat kein Skript.)
+Jeder Build enthält außerdem das Installationsskript des
+[Release-Kits](https://github.com/WKDSteve/appkit/tree/main/release-kit) von appkit, für diese App und den Kanal
+gestempelt: Es ist für Build-Maschinen (die CI führt es auf dem gerade Veröffentlichten aus), nicht der Weg, auf dem
+ein Mensch installiert. (v0.1.0 ist älter und hat es nicht.)
 
 ## Aus dem Quellcode installieren
 
@@ -184,7 +166,7 @@ Englisch, wenn er keine davon nennt, wie die übrigen Apps der Familie. Ihre Tex
 
 ### Der Befehl im Terminal
 
-Jede Installation (Setup, Installationszeile, `scripts/build-install.ps1`) macht `ai-desktop` zum Befehl in jedem neuen
+Jede Installation (Setup, Installationsskript des Release-Kits, `scripts/build-install.ps1`) macht `ai-desktop` zum Befehl in jedem neuen
 Terminal (PowerShell, cmd, Git Bash): Setup und `build-install.ps1` schreiben zwei kleine Starter,
 `ai-desktop.cmd` und `ai-desktop`, nach `%LOCALAPPDATA%\appkit-family\bin` und nehmen diesen Ordner einmal in den
 Benutzer-`PATH` auf (derselbe Ordner und dieselben Starter wie bei den anderen Apps der Familie; die Deinstallation
