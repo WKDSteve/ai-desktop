@@ -85,3 +85,6 @@ e2e/playwright-report/
 
 # Python bytecode the hygiene checks leave behind
 __pycache__/
+
+# Agent worktrees (marksman reads only .gitignore)
+.claude/worktrees/
