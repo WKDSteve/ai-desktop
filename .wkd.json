@@ -12,7 +12,7 @@
     {
       "file": "docs/diagrams/model-router.mmd",
       "title": "Which backend answers a prompt",
-      "alt": "A client sends a prompt to /ask or /ask/stream. The ModelRouter reads the model name: a model registered as custom goes to its own server, a cloud prefix (claude-, gpt-, o1-, o3-, gemini-) picks Anthropic, OpenAI or Gemini, and any other name, or none, goes to the local Ollama."
+      "alt": "A client sends a prompt to /ask or /ask/stream. The ModelRouter reads the model name: a cloud prefix (claude-, gpt-, o1-, o3-, gemini-) picks Anthropic, OpenAI or Gemini, and any other name, or none, goes to the local Ollama."
     }
   ]
 }
