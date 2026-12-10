@@ -1,0 +1,8 @@
+%% The ModelRouter: the prefix of the model name picks a cloud backend; anything else goes to the local Ollama.
+flowchart TD
+    client[client] -->|/ask| router[ModelRouter]
+    router -->|prefix| cloud[cloud]
+    router -->|other| ollama[Ollama]
+    cloud --> anthropic[Anthropic]
+    cloud --> openai[OpenAI]
+    cloud --> gemini[Gemini]
