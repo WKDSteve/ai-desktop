@@ -194,7 +194,7 @@ jobs:
         with:
           name: ai-desktop-setup
           path: dist
-      - uses: WKDSteve/appkit/release-kit/publish@34481d1690d839bca0912053068b61029c1e3c00 # v0.106.0
+      - uses: WKDSteve/appkit/release-kit/publish@93527c7320677b946029b030b00b1ccbf864c41a # v0.107.1
         with:
           token: ${{ github.token }}
           tag: ${{ github.ref_name }}
