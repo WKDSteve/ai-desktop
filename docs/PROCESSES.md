@@ -28,7 +28,8 @@ of its config folder runs, only opens that server's dashboard.
 | the Start menu link of the setup (and "Start ai-desktop now" at its end) | `app\ai-desktop-tray.exe` directly (the link sets the working folder); it opens the dashboard | its tray icon; Quit there, or `ai-desktop stop`, ends the server |
 | `ai-desktop start` / `open` (the command in the terminal, `src/cli_run.cpp`) | `CreateProcessW` of `ai-desktop-tray.exe --background` next to it, nothing inherited, no console flags (a GUI program gets no console); `open` then opens the dashboard itself. A copy without `ai-desktop-tray.exe` starts `ai-desktop.exe` with `CREATE_NEW_CONSOLE`, never hidden. Only the tests set `AI_DESKTOP_NO_CONSOLE=1`, which starts `ai-desktop.exe` with `CREATE_NO_WINDOW`, so a test run on a runner opens no window and no tray icon. Elsewhere `fork`, `setsid` and `execv` with the output in `server.log` | its tray icon |
 | `ai-desktop.cmd` (the launcher of `scripts/setup.ps1` and of the setup), or `ai-desktop` with no command in a terminal | `cmd.exe` runs the script, which starts `app\ai-desktop.exe` without putting `app\` (the runtime DLLs) on `PATH` | the terminal it was typed in; Ctrl+C ends the server. `cmd.exe` is the parent of ai-desktop, not its child |
-| the tile of hub-desktop | `ai-desktop.exe` through `appkit_core::launch` with a console of its own (`Window::NewConsole`), until the hub starts `ai-desktop-tray.exe --background` instead | its console |
+| the tile of hub-desktop | `ai-desktop-tray.exe --background` next to the `ai-desktop.exe` it finds, through `appkit_core::launch` with `Window::Default`; the hub opens the dashboard once the server answers | its tray icon |
+| the tile of an older hub-desktop, or of one that finds no `ai-desktop-tray.exe` | `ai-desktop.exe` through `appkit_core::launch` with a console of its own (`Window::NewConsole`) | its console |
 
 | What ai-desktop-tray opens | When | How |
 | --- | --- | --- |
