@@ -3,8 +3,10 @@
 ; It packs the output of scripts/setup.ps1 -- <StageDir>\app (binary, runtime
 ; DLLs, dashboard) and <StageDir>\ai-desktop.cmd -- so an installed copy has exactly
 ; the layout a setup.ps1 install has. The server serves the dashboard next to its
-; binary from any working directory; the Start-menu shortcut still starts it in
-; <app>\app, and ai-desktop.cmd keeps <app>\app (runtime DLLs) off PATH.
+; binary from any working directory. The Start-menu shortcut starts ai-desktop-tray.exe
+; (the server without a console window: a tray icon, its log in server.log of the
+; config folder; docs/PROCESSES.md) in <app>\app; ai-desktop.cmd keeps <app>\app
+; (runtime DLLs) off PATH for the command in the terminal.
 ;
 ; Per-user install (no admin rights, no UAC prompt). The optional "add to PATH"
 ; task edits the user PATH only and undoes that on uninstall.
@@ -60,11 +62,11 @@ Type: files; Name: "{app}\loomai.cmd"
 Type: files; Name: "{autoprograms}\loomAI.lnk"
 
 [Icons]
-Name: "{autoprograms}\ai-desktop"; Filename: "{app}\app\ai-desktop.exe"; WorkingDir: "{app}\app"; IconFilename: "{app}\app\ai-desktop.ico"; Comment: "Start the local ai-desktop server on 127.0.0.1:8080"
-Name: "{autodesktop}\ai-desktop"; Filename: "{app}\app\ai-desktop.exe"; WorkingDir: "{app}\app"; IconFilename: "{app}\app\ai-desktop.ico"; Comment: "Start the local ai-desktop server on 127.0.0.1:8080"; Tasks: desktopicon
+Name: "{autoprograms}\ai-desktop"; Filename: "{app}\app\ai-desktop-tray.exe"; WorkingDir: "{app}\app"; IconFilename: "{app}\app\ai-desktop.ico"; Comment: "Start the local ai-desktop server on 127.0.0.1:8080 and open its dashboard"
+Name: "{autodesktop}\ai-desktop"; Filename: "{app}\app\ai-desktop-tray.exe"; WorkingDir: "{app}\app"; IconFilename: "{app}\app\ai-desktop.ico"; Comment: "Start the local ai-desktop server on 127.0.0.1:8080 and open its dashboard"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\app\ai-desktop.exe"; WorkingDir: "{app}\app"; Description: "Start ai-desktop now"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\app\ai-desktop-tray.exe"; WorkingDir: "{app}\app"; Description: "Start ai-desktop now"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]
 const

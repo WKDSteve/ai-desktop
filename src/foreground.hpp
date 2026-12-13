@@ -18,4 +18,9 @@ namespace ai_desktop::foreground {
 
 void show_job(int port, const std::string& job_id);
 
+// The dashboard for the tray icon of ai-desktop-tray and its start: the same window search, else the dashboard in the
+// default browser, logged in with a one-time ticket (Windows; the address only elsewhere). AI_DESKTOP_NO_BROWSER
+// (a value other than "" and "0") turns it off, as for `ai-desktop open` (the tests). Returns at once.
+void show_dashboard(int port);
+
 }  // namespace ai_desktop::foreground

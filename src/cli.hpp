@@ -86,9 +86,10 @@ std::string install_starters(const std::filesystem::path& dir, const std::string
 // empty. `*dir_removed` says whether it went. Returns "" or the problem.
 std::string uninstall_starters(const std::filesystem::path& dir, const std::string& command, bool* dir_removed);
 
-// How `start` and `open` give the server its console on Windows. Visible is the only way for people: the console is
-// how the server is operated (docs/PROCESSES.md). None is for the tests only (AI_DESKTOP_NO_CONSOLE=1), so a test run
-// on a runner opens no window that takes the focus.
+// How `start` and `open` start the server on Windows. Visible is the only way for people: ai-desktop-tray, whose tray
+// icon shows it (a copy without it: ai-desktop.exe in a console window of its own; docs/PROCESSES.md). None is for the
+// tests only (AI_DESKTOP_NO_CONSOLE=1): ai-desktop.exe with a console without a window, so a test run on a runner opens
+// no window and no tray icon.
 enum class ServerConsole { Visible, None };
 
 // The console for the value of AI_DESKTOP_NO_CONSOLE (`nullptr` when unset): None for a value other than "" and "0".

@@ -76,8 +76,9 @@ const STRINGS = {
     private_areas_placeholder: 'Bereiche, durch Komma getrennt',
     job_settings_saved: 'Gespeichert.',
     login_title: 'Nicht angemeldet',
-    login_hint: 'Öffne das Dashboard über die Kachel im Hub, den Link in der Konsole von ai-desktop ' +
-      '(Dashboard: …#ticket=…) oder einen Auftrag; nach einem Neustart von ai-desktop gilt die alte Anmeldung nicht mehr.',
+    login_hint: 'Öffne das Dashboard über das Tray-Symbol von ai-desktop, die Kachel im Hub, ai-desktop open, ' +
+      'den Link in seiner Konsole (Dashboard: …#ticket=…) oder einen Auftrag; nach einem Neustart von ai-desktop gilt ' +
+      'die alte Anmeldung nicht mehr.',
     job_meta: '{task_id} · Bereich {area} · aus {source} · Art {kind}',
     job_private: ' · privat',
     job_received: 'Auftrag erhalten: ',
@@ -170,8 +171,8 @@ const STRINGS = {
     private_areas_placeholder: 'areas, separated by commas',
     job_settings_saved: 'Saved.',
     login_title: 'Not logged in',
-    login_hint: 'Open the dashboard from its tile in the hub, the link in the console of ai-desktop ' +
-      '(Dashboard: …#ticket=…) or a job; after ai-desktop started again, the old login no longer holds.',
+    login_hint: 'Open the dashboard from the tray icon of ai-desktop, its tile in the hub, ai-desktop open, the link ' +
+      'in its console (Dashboard: …#ticket=…) or a job; after ai-desktop started again, the old login no longer holds.',
     job_meta: '{task_id} · area {area} · from {source} · kind {kind}',
     job_private: ' · private',
     job_received: 'Job received: ',

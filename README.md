@@ -38,7 +38,9 @@ Start-menu entry, and puts the `ai-desktop` command into new terminals (a starte
 `%LOCALAPPDATA%\appkit-family\bin`, the folder every app of the family shares; see
 "The command in the terminal" below).
 Start it from the Start menu or with `ai-desktop start --open`; it serves the dashboard on
-`http://127.0.0.1:8080/`. Uninstall via *Settings -> Apps*.
+`http://127.0.0.1:8080/` and runs without a console window: a tray icon shows that it runs (click: the dashboard;
+menu: the dashboard, its log, Quit), its output goes to `server.log` in the config folder. Uninstall via
+*Settings -> Apps*.
 
 The installer is not code-signed, so Windows SmartScreen may warn ("More info",
 then "Run anyway"). Each release also carries a `SHA256SUMS` file (v0.1.0: a
@@ -193,7 +195,7 @@ folder and its `PATH` entry with the last one). A terminal that was open during 
 
 ```text
 ai-desktop                    run the server in this terminal (Ctrl+C ends it); --port <n> as before
-ai-desktop start [--open]     start it in a console window of its own (closing the window ends it); --open opens the dashboard
+ai-desktop start [--open]     start it in the background (Windows: ai-desktop-tray, a tray icon, no console); --open opens the dashboard
 ai-desktop stop               end the running server (also: quit)
 ai-desktop status [--json]    is it running? port, pid, version; exit 0 running, 1 not running
 ai-desktop open               open the dashboard in the browser, starting the server when needed
@@ -207,7 +209,7 @@ exits 1. `ai-desktop cli-install` / `cli-uninstall` are what the setup calls to 
 the starters (`APPKIT_FAMILY_DIR` moves the folder). Not for the Tricentis workstation, where ai-desktop is never
 installed.
 
-ai-desktop starts no other program; how it is started and why its console stays visible:
+ai-desktop starts no other program; how it is started, and why it has a tray icon instead of a console window:
 [docs/PROCESSES.md](docs/PROCESSES.md).
 
 ```bash
@@ -314,8 +316,9 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 
 The routes with an effect, and those that read jobs or settings (`/events`, `/decision`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
-control secret or a session token of the dashboard. The dashboard logs in with the link that ai-desktop prints on its
-console (`Dashboard: http://127.0.0.1:<port>/#ticket=...`) or opens for a job; see "The login of the dashboard" in
+control secret or a session token of the dashboard. The dashboard logs in with the link ai-desktop opens from its
+tray icon, from `ai-desktop open` or for a job, or the one it prints in a console
+(`Dashboard: http://127.0.0.1:<port>/#ticket=...`); see "The login of the dashboard" in
 [docs/JOBS.md](docs/JOBS.md).
 
 `/health`:

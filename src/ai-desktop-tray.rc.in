@@ -1,0 +1,2 @@
+// The icon of ai-desktop-tray (src/tray.cpp loads resource 1); CMakeLists.txt fills in the absolute path.
+1 ICON "@AI_DESKTOP_ICON@"

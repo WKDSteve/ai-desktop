@@ -27,6 +27,7 @@
 #include "control_secret.hpp"
 #include "family.hpp"
 #include "process.hpp"
+#include "tray_text.hpp"
 
 namespace ai_desktop::cli {
 
@@ -36,17 +37,11 @@ using namespace std::chrono_literals;
 
 namespace {
 
-fs::path log_path(const fs::path& config_dir) { return config_dir / "server.log"; }
+fs::path log_path(const fs::path& config_dir) { return tray_text::log_path(config_dir); }
 
-// Where to look when a start fails: on Windows the server has a console window of its own, elsewhere a log file.
-std::string where_to_look(const fs::path& config_dir) {
-#ifdef _WIN32
-    (void)config_dir;
-    return "";
-#else
-    return " (see " + log_path(config_dir).string() + ")";
-#endif
-}
+// Where to look when a start fails: the log of the server (ai-desktop-tray on Windows, the background server
+// elsewhere; the console of the fallback on Windows also shows it).
+std::string where_to_look(const fs::path& config_dir) { return " (see " + log_path(config_dir).string() + ")"; }
 
 // Whether /health on `port` answers as ai-desktop (and, when `instance` is given, as that instance); `*version` is
 // what it says.
@@ -105,29 +100,33 @@ std::wstring widen(const std::string& text) {
 }
 #endif
 
-// The server in its own place. Windows: a console window of its own, visible, with nothing inherited from this
-// process -- the same as the tile of hub-desktop (docs/PROCESSES.md): a process that stays is never hidden
-// (no CREATE_NO_WINDOW, no DETACHED_PROCESS), closing the window ends the server, `ai-desktop stop` does too.
-// Only the tests (AI_DESKTOP_NO_CONSOLE=1) start it with a console that has no window: a test run on a runner must not
-// open a window that takes the focus of the person at the machine.
-// Elsewhere it is a session of its own with its output in `log`.
+// The server in its own place. Windows: ai-desktop-tray.exe next to this program with --background (the dashboard is
+// opened by `open`, not by the server), nothing inherited from this process. It is a program of the GUI subsystem:
+// no console window, its tray icon shows that it runs and ends it, its output goes to `log` (docs/PROCESSES.md). A
+// build without it (a copy of ai-desktop.exe alone) gets the old way, a console window of its own (never hidden).
+// Only the tests (AI_DESKTOP_NO_CONSOLE=1) start ai-desktop.exe itself with a console that has no window: a test run
+// on a runner opens no window and no tray icon. Elsewhere it is a session of its own with its output in `log`.
 bool spawn_server(const std::string& exe, const std::vector<std::string>& args, const fs::path& log,
                   Spawned* spawned, std::string* error) {
 #ifdef _WIN32
     (void)log;
-    std::wstring command = widen(process::quote_windows_arg(exe));
+    const bool tests = server_console(std::getenv("AI_DESKTOP_NO_CONSOLE")) == ServerConsole::None;
+    const fs::path tray = fs::path(exe).parent_path() / "ai-desktop-tray.exe";
+    std::error_code ec;
+    const bool use_tray = !tests && fs::is_regular_file(tray, ec);
+    const std::string program = use_tray ? tray.string() : exe;
+    std::wstring command = widen(process::quote_windows_arg(program));
+    if (use_tray) command += L" --background";
     for (const auto& arg : args) command += L" " + widen(process::quote_windows_arg(arg));
 
-    const DWORD console = server_console(std::getenv("AI_DESKTOP_NO_CONSOLE")) == ServerConsole::None
-                              ? CREATE_NO_WINDOW
-                              : CREATE_NEW_CONSOLE;
+    const DWORD console = tests ? CREATE_NO_WINDOW : use_tray ? 0 : CREATE_NEW_CONSOLE;
     STARTUPINFOW startup{};
     startup.cb = sizeof startup;
     PROCESS_INFORMATION info{};
     const BOOL ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
                                    console | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &info);
     if (!ok) {
-        *error = "cannot start " + exe + " (error " + std::to_string(GetLastError()) + ")";
+        *error = "cannot start " + program + " (error " + std::to_string(GetLastError()) + ")";
         return false;
     }
     CloseHandle(info.hThread);
@@ -189,9 +188,7 @@ Status to_status(const family::HubRecord& record, const fs::path& config_dir) {
     status.pid = record.pid;
     status.instance = record.instance;
     status.config_dir = config_dir.string();
-#ifndef _WIN32
     status.log_file = log_path(config_dir).string();
-#endif
     return status;
 }
 
@@ -351,9 +348,7 @@ int do_status(const Parsed& parsed, const std::string& version) {
     } else {
         status.version = version;
         status.config_dir = config_dir.string();
-#ifndef _WIN32
         status.log_file = log_path(config_dir).string();
-#endif
     }
     if (parsed.json) {
         std::cout << status_json(status) << "\n";
@@ -395,6 +390,14 @@ int do_cli_uninstall() {
 }
 
 }  // namespace
+
+bool open_if_running(bool open) {
+    const fs::path config_dir = family::config_dir();
+    family::HubRecord record;
+    if (!find_running(config_dir, &record)) return false;
+    if (open) open_dashboard(record, config_dir);
+    return true;
+}
 
 std::string own_executable(const char* argv0) {
 #ifdef _WIN32

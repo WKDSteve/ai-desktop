@@ -16,16 +16,24 @@ server, the dashboard it serves, the calls to the model providers over HTTP) run
 There is no `system`, `popen` or `cmd.exe`/`sh` anywhere in `src/`: a `.cmd` for Claude Code or the tasks command is
 refused instead of run through a shell. Any other process started by ai-desktop is a bug.
 
-How it is started, and what stays visible on purpose:
+How it is started, and what stays visible on purpose. There are two programs of the same server on Windows:
+`ai-desktop.exe`, a console program (the command in the terminal, and the server run in a terminal), and
+`ai-desktop-tray.exe`, the same server built for the GUI subsystem (`src/tray.cpp`): no console window, a tray icon
+(click: the dashboard; menu: the dashboard, the log, Quit), its output in `server.log` of the config folder (the last
+run's in `server.log.old`), an error before the icon exists in a message box. A second start of it, when the server
+of its config folder runs, only opens that server's dashboard.
 
 | Who starts it | How | Window |
 | --- | --- | --- |
-| the Start menu link of the setup | `app\ai-desktop.exe` directly (the link sets the working folder) | its console: the server runs in it and ends when you close it |
-| `ai-desktop.cmd` (the launcher of `scripts/setup.ps1` and of the setup) | `cmd.exe` runs the script, which starts `app\ai-desktop.exe` without putting `app\` (the runtime DLLs) on `PATH` | the console of the script; `cmd.exe` is the parent of ai-desktop, not its child |
-| the tile of hub-desktop | `ai-desktop.exe` through `appkit_core::launch` with a console of its own (`Window::NewConsole`) | its console |
-| `ai-desktop start` / `open` (the command in the terminal, `src/cli_run.cpp`) | `CreateProcessW` of its own `ai-desktop.exe` with `CREATE_NEW_CONSOLE`, nothing inherited, not hidden and not detached (the same case as the tile: a server in its console, `RS-08` (b)); only the tests set `AI_DESKTOP_NO_CONSOLE=1`, which takes `CREATE_NO_WINDOW` instead, so a test run on a runner opens no window; elsewhere `fork`, `setsid` and `execv` with the output in `server.log` | its console; closing it, or `ai-desktop stop` (`POST /shutdown` with the control secret), ends the server |
+| the Start menu link of the setup (and "Start ai-desktop now" at its end) | `app\ai-desktop-tray.exe` directly (the link sets the working folder); it opens the dashboard | its tray icon; Quit there, or `ai-desktop stop`, ends the server |
+| `ai-desktop start` / `open` (the command in the terminal, `src/cli_run.cpp`) | `CreateProcessW` of `ai-desktop-tray.exe --background` next to it, nothing inherited, no console flags (a GUI program gets no console); `open` then opens the dashboard itself. A copy without `ai-desktop-tray.exe` starts `ai-desktop.exe` with `CREATE_NEW_CONSOLE`, never hidden. Only the tests set `AI_DESKTOP_NO_CONSOLE=1`, which starts `ai-desktop.exe` with `CREATE_NO_WINDOW`, so a test run on a runner opens no window and no tray icon. Elsewhere `fork`, `setsid` and `execv` with the output in `server.log` | its tray icon |
+| `ai-desktop.cmd` (the launcher of `scripts/setup.ps1` and of the setup), or `ai-desktop` with no command in a terminal | `cmd.exe` runs the script, which starts `app\ai-desktop.exe` without putting `app\` (the runtime DLLs) on `PATH` | the terminal it was typed in; Ctrl+C ends the server. `cmd.exe` is the parent of ai-desktop, not its child |
+| the tile of hub-desktop | `ai-desktop.exe` through `appkit_core::launch` with a console of its own (`Window::NewConsole`), until the hub starts `ai-desktop-tray.exe --background` instead | its console |
 
-The console window is how the server is operated (a named exception of the plan "no visible
-shell and background processes", rule `RS-08` (b) of the native ruleset): it is never started
-hidden, and closing it ends the server. `conhost.exe` (or Windows Terminal) belongs to that
-console.
+| What ai-desktop-tray opens | When | How |
+| --- | --- | --- |
+| the log in the person's editor | "Open log" in the tray menu | `ShellExecuteW` of `server.log`: the editor is the person's, not a child that ai-desktop ends |
+
+No server process stays without something the person can see: ai-desktop-tray has its tray icon (also again after
+Explorer restarted), the console program its console. Neither is ever started hidden. When Windows ends the session,
+ai-desktop-tray takes its `hub.json`, its control secret and its agents' processes away as Ctrl+C does in a console.

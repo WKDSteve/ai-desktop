@@ -111,4 +111,17 @@ void show_job(int port, const std::string& job_id) {
     std::thread([url] { show(url); }).detach();
 }
 
+void show_dashboard(int port) {
+    if (const char* off = std::getenv("AI_DESKTOP_NO_BROWSER"); off && *off && std::string(off) != "0") {
+        return;
+    }
+    std::string url = "http://127.0.0.1:" + std::to_string(port) + "/";
+#ifdef _WIN32
+    if (const std::string ticket = session::new_ticket(); !ticket.empty()) {
+        url += "#ticket=" + ticket;
+    }
+#endif
+    std::thread([url] { show(url); }).detach();
+}
+
 }  // namespace ai_desktop::foreground

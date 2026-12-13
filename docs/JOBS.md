@@ -407,9 +407,12 @@ token (`Authorization: Bearer <token>`), which it gets for a ticket:
 
 Where the page gets its ticket:
 
-- the **console** of ai-desktop shows `Dashboard: http://127.0.0.1:<port>/#ticket=<hex>`, a ticket good while the server
-  runs and more than once (the person may click it again after closing the browser). Only a console gets it: when
-  stdout goes to a file or a pipe, the line names the plain address;
+- the **tray icon** of ai-desktop-tray (Windows: a click, or "Open dashboard"; also its start from the Start menu)
+  opens the dashboard with a one-time ticket (`/#ticket=<hex>`), as `ai-desktop open` does;
+- a **console** of ai-desktop (the server run in a terminal) shows `Dashboard: http://127.0.0.1:<port>/#ticket=<hex>`, a
+  ticket good while the server runs and more than once (the person may click it again after closing the browser). Only
+  a console gets it: when stdout goes to a file (ai-desktop-tray's `server.log`) or a pipe, the line names the plain
+  address;
 - the address ai-desktop opens for a **new job** carries a one-time ticket (`/#job=<id>&ticket=<hex>`), on Windows. On
   Linux and macOS the command line of `xdg-open`/`open` and of the browser can be read by other accounts
   (`/proc/<pid>/cmdline`), so no ticket goes there; the page then asks for the console's link;

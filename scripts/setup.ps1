@@ -275,9 +275,11 @@ function Get-LocalJson([string]$Url) {
 }
 
 function Get-RunningInstall {
-    # An installed ai-desktop.exe that is still running keeps its file locked.
-    $exe = Join-Path $AppDir 'ai-desktop.exe'
-    return @(Get-Process ai-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })
+    # An installed ai-desktop.exe or ai-desktop-tray.exe (the server without a console) that is still running keeps
+    # its file locked.
+    $exes = @((Join-Path $AppDir 'ai-desktop.exe'), (Join-Path $AppDir 'ai-desktop-tray.exe'))
+    return @(Get-Process ai-desktop, ai-desktop-tray -ErrorAction SilentlyContinue |
+        Where-Object { $p = $_.Path; $exes | Where-Object { $_ -ieq $p } })
 }
 
 # The build needs the MinGW bin directory on PATH. Restore the caller's PATH
@@ -298,7 +300,7 @@ try {
             throw "$AppDir is a junction or symlink; refusing to delete through it. Remove it by hand."
         }
         if (Get-RunningInstall) {
-            throw 'ai-desktop.exe from this installation is still running. Stop it first (Ctrl+C in its console).'
+            throw 'ai-desktop from this installation is still running. Stop it first (Quit in its tray icon, or ai-desktop stop).'
         }
         # The program takes its own starters away (and the folder when it is the last one), so before it goes.
         & (Join-Path $AppDir 'ai-desktop.exe') cli-uninstall | Out-Null
@@ -493,7 +495,7 @@ try {
     # -----------------------------------------------------------------------
     Write-Step "Installing to $Prefix"
     if (Get-RunningInstall) {
-        throw 'ai-desktop.exe from this installation is running and locks its files. Stop it, then rerun.'
+        throw 'ai-desktop from this installation is running and locks its files. Stop it (ai-desktop stop), then rerun.'
     }
     Invoke-Native $cmake @('--install', $BuildDir, '--prefix', $AppDir)
 
@@ -505,6 +507,7 @@ try {
     $queue = New-Object System.Collections.Generic.Queue[string]
     $seen = @{}
     $queue.Enqueue((Join-Path $AppDir 'ai-desktop.exe'))
+    $queue.Enqueue((Join-Path $AppDir 'ai-desktop-tray.exe'))
     while ($queue.Count -gt 0) {
         $binary = $queue.Dequeue()
         foreach ($line in (& $objdump -p $binary)) {

@@ -100,9 +100,11 @@ function Stop-InstalledServer {
     # ShouldProcess answers $true unless -WhatIf is in effect or a confirmation is due ($ConfirmPreference at
     # or below the impact); the callers pass -Confirm:$false, so the plain run is unchanged whatever the profile sets.
     if (-not $PSCmdlet.ShouldProcess($InstallDir, 'Stop the installed server and its launcher')) { return }
-    $exe = Join-Path $InstallDir 'app\ai-desktop.exe'
-    Get-Process ai-desktop -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -ieq $exe } |
+    # ai-desktop.exe (the launcher's server) and ai-desktop-tray.exe (the server that `start` and the Start menu link
+    # start, without a console).
+    $exes = @((Join-Path $InstallDir 'app\ai-desktop.exe'), (Join-Path $InstallDir 'app\ai-desktop-tray.exe'))
+    Get-Process ai-desktop, ai-desktop-tray -ErrorAction SilentlyContinue |
+        Where-Object { $p = $_.Path; $exes | Where-Object { $_ -ieq $p } } |
         Stop-Process -Force
     # The launcher (cmd.exe running ai-desktop.cmd) is a process of its own with the app directory as its working
     # directory. When its server is closed by a break, as the setup does to update a running one, cmd asks
@@ -179,7 +181,7 @@ function Assert-CommandInstalled {
 }
 
 function Assert-InstalledLayout {
-    foreach ($rel in @('app\ai-desktop.exe', 'app\dashboard\index.html', 'ai-desktop.cmd', 'unins000.exe')) {
+    foreach ($rel in @('app\ai-desktop.exe', 'app\ai-desktop-tray.exe', 'app\dashboard\index.html', 'ai-desktop.cmd', 'unins000.exe')) {
         Assert-That (Test-Path (Join-Path $InstallDir $rel)) "missing $rel"
     }
     Assert-That (@(Get-ChildItem (Join-Path $InstallDir 'app') -Filter *.dll).Count -gt 0) 'no runtime DLLs next to ai-desktop.exe'
@@ -222,8 +224,9 @@ function Start-InstalledServer {
 }
 
 function Get-InstalledServer {
-    $exe = Join-Path $InstallDir 'app\ai-desktop.exe'
-    return @(Get-Process ai-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })
+    $exes = @((Join-Path $InstallDir 'app\ai-desktop.exe'), (Join-Path $InstallDir 'app\ai-desktop-tray.exe'))
+    return @(Get-Process ai-desktop, ai-desktop-tray -ErrorAction SilentlyContinue |
+        Where-Object { $p = $_.Path; $exes | Where-Object { $_ -ieq $p } })
 }
 
 # A run that failed after installing never got to the uninstall below: its copy and its user PATH entry are still

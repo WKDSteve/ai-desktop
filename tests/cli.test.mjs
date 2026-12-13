@@ -19,8 +19,8 @@ function hermeticEnv(extra = {}) {
     AI_DESKTOP_OLLAMA_HOST: "http://127.0.0.1:9",
     AI_DESKTOP_SECRET_BACKEND: "file",
     AI_DESKTOP_NO_BROWSER: "1",
-    // `start` and `open` give the server a console without a window (src/cli.hpp, server_console): a test run on a
-    // runner opens no window that takes the focus. People always get the visible console.
+    // `start` and `open` start ai-desktop.exe itself with a console without a window (src/cli.hpp, server_console),
+    // not ai-desktop-tray: a test run on a runner opens no window and no tray icon. People get the tray program.
     AI_DESKTOP_NO_CONSOLE: "1",
     AI_DESKTOP_JOBS_FOREGROUND: "0",
     AI_DESKTOP_JOBS: "",
@@ -90,7 +90,7 @@ describe("ai-desktop in the terminal", () => {
     }
   });
 
-  it("start runs it in a console window of its own, status sees it, stop ends it, a second start is no second server", async () => {
+  it("start runs it in the background, status sees it, stop ends it, a second start is no second server", async () => {
     await withBackground(async ({ configDir, port, env }) => {
       const started = ai(["start"], env);
       assert.equal(started.code, 0, started.err);
@@ -161,11 +161,53 @@ describe("ai-desktop in the terminal", () => {
   });
 });
 
-describe("the console of a started server", () => {
-  // The switch is read where the server is started, and only there: without it the server gets CREATE_NEW_CONSOLE.
+// ai-desktop-tray (Windows): the server without a console, as the Start menu link and `start` run it. Started here
+// directly with --background (no browser), in the same throw-away config folder; a tray icon shows while it runs.
+describe("ai-desktop-tray", () => {
+  const trayPath = path.join(path.dirname(binaryPath()), "ai-desktop-tray.exe");
+  const skip = !isWindows ? "Windows only" : !existsSync(trayPath) ? "no ai-desktop-tray.exe next to the binary" : false;
+
+  it("serves, writes its log to server.log, a second start is no second server, stop ends it", { skip }, async () => {
+    await withBackground(async ({ configDir, port, env }) => {
+      writeFileSync(path.join(configDir, "server.log"), "the last run\n");
+      const tray = spawn(trayPath, ["--background"], { env: hermeticEnv(env), cwd: os.tmpdir(), stdio: "ignore" });
+      try {
+        let health = null;
+        for (let i = 0; i < 100 && !health; i++) {
+          health = await request(port, { pathname: "/health" }).catch(() => null);
+          if (!health) await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.equal(health?.status, 200);
+        const record = JSON.parse(readFileSync(path.join(configDir, "hub.json"), "utf8"));
+        assert.equal(record.pid, tray.pid);
+        assert.equal(readFileSync(path.join(configDir, "server.log.old"), "utf8"), "the last run\n");
+        const log = readFileSync(path.join(configDir, "server.log"), "utf8");
+        assert.match(log, /=== ai-desktop Framework ===/);
+        assert.ok(!log.includes("ticket"), "no ticket goes into the log");
+
+        const second = spawnSync(trayPath, ["--background"], { env: hermeticEnv(env), cwd: os.tmpdir(), timeout: 30000 });
+        assert.equal(second.status, 0);
+        assert.equal(JSON.parse(readFileSync(path.join(configDir, "hub.json"), "utf8")).pid, tray.pid);
+
+        const ended = new Promise((resolve) => tray.once("exit", resolve));
+        assert.equal(ai(["stop"], env).code, 0);
+        assert.equal(await ended, 0);
+        assert.ok(!existsSync(path.join(configDir, "hub.json")), "hub.json goes with the server");
+      } finally {
+        if (tray.exitCode === null) tray.kill();
+      }
+    });
+  });
+});
+
+describe("the window of a started server", () => {
+  // The switch is read where the server is started, and only there: without it `start` starts ai-desktop-tray (no
+  // console; its tray icon), and only a build without that program gets CREATE_NEW_CONSOLE.
   it("start takes CREATE_NO_WINDOW only from AI_DESKTOP_NO_CONSOLE, and these tests set it", () => {
     const source = readFileSync(path.join(repoRoot, "src", "cli_run.cpp"), "utf8");
-    assert.match(source, /server_console\(std::getenv\("AI_DESKTOP_NO_CONSOLE"\)\) == ServerConsole::None\s*\?\s*CREATE_NO_WINDOW\s*:\s*CREATE_NEW_CONSOLE/);
+    assert.match(source, /const bool tests = server_console\(std::getenv\("AI_DESKTOP_NO_CONSOLE"\)\) == ServerConsole::None;/);
+    assert.match(source, /const bool use_tray = !tests && fs::is_regular_file\(tray, ec\);/);
+    assert.match(source, /tests \? CREATE_NO_WINDOW : use_tray \? 0 : CREATE_NEW_CONSOLE/);
     assert.equal(hermeticEnv().AI_DESKTOP_NO_CONSOLE, "1");
   });
 });

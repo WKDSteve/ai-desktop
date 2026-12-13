@@ -36,8 +36,9 @@ MSYS2. Er installiert für den aktuellen Benutzer (keine Administratorrechte),
 legt einen Startmenü-Eintrag an und macht `ai-desktop` zum Befehl in neuen Terminals (ein
 Starter in `%LOCALAPPDATA%\appkit-family\bin`, dem Ordner, den alle Apps der Familie teilen; siehe „Der Befehl im
 Terminal“ unten). Start über das Startmenü oder mit `ai-desktop start --open`; das Dashboard
-läuft dann auf `http://127.0.0.1:8080/`. Deinstallation über *Einstellungen ->
-Apps*.
+läuft dann auf `http://127.0.0.1:8080/`, ohne Konsolenfenster: ein Tray-Symbol zeigt, dass der Server läuft (Klick:
+das Dashboard; Menü: Dashboard, Log, Beenden), seine Ausgabe steht in `server.log` im Config-Ordner. Deinstallation
+über *Einstellungen -> Apps*.
 
 Der Installer ist nicht codesigniert, Windows SmartScreen kann deshalb warnen
 ("Weitere Informationen", dann "Trotzdem ausführen"). Jedes Release enthält
@@ -175,7 +176,7 @@ offen war, sieht den neuen `PATH` nicht: ein neues öffnen.
 
 ```text
 ai-desktop                    den Server in diesem Terminal laufen lassen (Strg+C beendet ihn); --port <n> wie bisher
-ai-desktop start [--open]     in einem eigenen Konsolenfenster starten (Schließen beendet ihn); --open öffnet das Dashboard
+ai-desktop start [--open]     im Hintergrund starten (Windows: ai-desktop-tray, Tray-Symbol, keine Konsole); --open öffnet das Dashboard
 ai-desktop stop               den laufenden Server beenden (auch: quit)
 ai-desktop status [--json]    läuft er? Port, PID, Version; Exit 0 läuft, 1 läuft nicht
 ai-desktop open               das Dashboard im Browser öffnen, den Server bei Bedarf starten
@@ -292,7 +293,8 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 Die Routen mit Wirkung und die, die Aufträge oder Einstellungen lesen (`/events`, `/decision`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/jobs` außer `POST /jobs`), verlangen `Authorization: Bearer` mit dem
 Kontroll-Geheimnis oder einem Sitzungs-Token des Dashboards. Das Dashboard meldet sich über den Link an, den ai-desktop
-in seiner Konsole zeigt (`Dashboard: http://127.0.0.1:<port>/#ticket=...`) oder für einen Auftrag öffnet; siehe „The
+über sein Tray-Symbol, `ai-desktop open` oder für einen Auftrag öffnet, oder den es in einer Konsole zeigt
+(`Dashboard: http://127.0.0.1:<port>/#ticket=...`); siehe „The
 login of the dashboard“ in [docs/JOBS.md](docs/JOBS.md).
 
 `/health`:

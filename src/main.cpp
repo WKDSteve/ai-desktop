@@ -13,6 +13,7 @@
 #include <sstream>
 #include <functional>
 #include <iterator>
+#include <algorithm>
 #include <string_view>
 
 #include "httplib.h"
@@ -21,6 +22,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
+#include <shellapi.h>
 #else
 #include <pthread.h>
 #include <signal.h>
@@ -46,6 +48,10 @@
 #include "secrets.hpp"
 #include "session.hpp"
 #include "usage.hpp"
+#ifdef AI_DESKTOP_TRAY
+#include "tray.hpp"
+#include "tray_text.hpp"
+#endif
 
 using json = nlohmann::json;
 
@@ -487,6 +493,44 @@ void run_simulation_agent() {
 }
 
 // ---------------------------------------------------------------------------
+// ai-desktop-tray (Windows): the same server, built for the GUI subsystem, so it has no console window. Its output
+// goes to <config dir>/server.log, an error before the tray icon exists to a message box, and the icon is how it is
+// seen and ended (src/tray.hpp, docs/PROCESSES.md). ai-desktop.exe stays the program of the terminal.
+// ---------------------------------------------------------------------------
+#ifdef AI_DESKTOP_TRAY
+constexpr bool kTray = true;
+
+// stdout and stderr into the log of this run (the last run's goes to server.log.old). Without a config folder the
+// output is lost, as it would be in a console nobody looks at; the server runs anyway.
+void log_to_file() {
+    const std::filesystem::path dir = ai_desktop::family::config_dir();
+    if (dir.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path log = ai_desktop::tray_text::log_path(dir);
+    ai_desktop::tray_text::rotate_log(log);
+    if (_wfreopen(log.c_str(), L"a", stdout)) setvbuf(stdout, nullptr, _IONBF, 0);
+    if (_wfreopen(log.c_str(), L"a", stderr)) setvbuf(stderr, nullptr, _IONBF, 0);
+}
+
+void open_log() {
+    const std::filesystem::path log = ai_desktop::tray_text::log_path(ai_desktop::family::config_dir());
+    ShellExecuteW(nullptr, L"open", log.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+#else
+constexpr bool kTray = false;
+#endif
+
+// An error that ends the start: to stderr, and in ai-desktop-tray also into a message box (it has no console).
+int fail(const std::string& message, int code) {
+    std::cerr << "ai-desktop: " << message << "\n" << std::flush;
+#ifdef AI_DESKTOP_TRAY
+    ai_desktop::tray::show_error(message);
+#endif
+    return code;
+}
+
+// ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
 // Validators for the dashboard files. cpp-httplib sends no ETag, Last-Modified or Cache-Control for a mount point, so a
@@ -526,18 +570,37 @@ static bool dashboard_not_modified(const httplib::Request& req, httplib::Respons
 }
 
 int main(int argc, char** argv) {
+    std::vector<std::string> args(argv + 1, argv + argc);
+    // ai-desktop-tray only: --background starts it without opening the dashboard (`ai-desktop start`, a hub that
+    // opens the page itself); without it a start opens the dashboard, as a click on the Start menu link should.
+#ifdef AI_DESKTOP_TRAY
+    const auto background_flag = std::remove(args.begin(), args.end(), std::string("--background"));
+    const bool background = background_flag != args.end();
+    args.erase(background_flag, args.end());
+#endif
     {
         // `ai-desktop start|stop|status|open|--version|--help ...` (src/cli.hpp); no command or only --port is the server.
-        const std::vector<std::string> args(argv + 1, argv + argc);
         const ai_desktop::cli::Parsed parsed = ai_desktop::cli::parse(args);
         if (parsed.command == ai_desktop::cli::Command::Invalid) {
-            std::cerr << "ai-desktop: " << parsed.error << " (ai-desktop --help)\n";
-            return ai_desktop::cli::kExitUsage;
+            return fail(parsed.error + " (ai-desktop --help)", ai_desktop::cli::kExitUsage);
         }
         if (parsed.command != ai_desktop::cli::Command::Serve) {
+            if (kTray) {
+                return fail("ai-desktop-tray is the server only; the commands are those of ai-desktop.exe in a terminal",
+                            ai_desktop::cli::kExitUsage);
+            }
             return ai_desktop::cli::run(parsed, ai_desktop::cli::own_executable(argv[0]), AI_DESKTOP_VERSION);
         }
     }
+#ifdef AI_DESKTOP_TRAY
+    {
+        // A second start of ai-desktop-tray (the Start menu link clicked again): the server of this config folder
+        // runs already, so the click means "show me the dashboard", not "port taken". Before the log moves: that
+        // file is the running server's.
+        if (ai_desktop::cli::open_if_running(!background)) return 0;
+        log_to_file();
+    }
+#endif
     use_utf8_console();
 
     // Port: --port N wins over AI_DESKTOP_PORT, default 8080 (what ai.nvim expects).
@@ -550,24 +613,22 @@ int main(int argc, char** argv) {
         port_text = env_port;
         have_port = true;
     }
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        if (arg == "--port" && i + 1 < argc) {
-            port_text = argv[++i];
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string& arg = args[i];
+        if (arg == "--port" && i + 1 < args.size()) {
+            port_text = args[++i];
             have_port = true;
         } else if (arg.rfind("--port=", 0) == 0) {
             port_text = arg.substr(7);
             have_port = true;
         } else {
-            std::cerr << "ai-desktop: unknown argument '" << arg << "' (supported: --port N)\n";
-            return 2;
+            return fail("unknown argument '" + arg + "' (supported: --port N)", 2);
         }
     }
     if (have_port) {
         g_port = parse_port(port_text);
         if (g_port == 0) {
-            std::cerr << "ai-desktop: invalid port '" << port_text << "' (expected 1-65535)\n";
-            return 2;
+            return fail("invalid port '" + port_text + "' (expected 1-65535)", 2);
         }
     }
     const std::string base = "http://127.0.0.1:" + std::to_string(g_port);
@@ -578,9 +639,8 @@ int main(int argc, char** argv) {
     const std::string dashboard_dir = ai_desktop::paths::dashboard_dir(
         ai_desktop::legacy::env("AI_DESKTOP_DASHBOARD_DIR"), ai_desktop::paths::exe_dir());
     if (dashboard_dir.empty()) {
-        std::cerr << "ai-desktop: the folder of the program is unknown or cannot be named in the system's "
-                     "code page, so the dashboard is not found; set AI_DESKTOP_DASHBOARD_DIR." << std::endl;
-        return 1;
+        return fail("the folder of the program is unknown or cannot be named in the system's code page, so the "
+                    "dashboard is not found; set AI_DESKTOP_DASHBOARD_DIR.", 1);
     }
 
     std::cout << "=== ai-desktop Framework ===\n";
@@ -613,7 +673,8 @@ int main(int argc, char** argv) {
                << "\n";
     std::cout << "Herkunft:  Anfragen mit fremdem Origin-Header werden abgelehnt "
                   "(schuetzt vor einer bösartigen Webseite im selben Browser)\n";
-    std::cout << "Stoppen:   Ctrl+C\n\n" << std::flush;
+    std::cout << (kTray ? "Stoppen:   Tray-Symbol > Beenden, oder ai-desktop stop\n\n" : "Stoppen:   Ctrl+C\n\n")
+              << std::flush;
 
     httplib::Server svr;
 
@@ -637,9 +698,7 @@ int main(int argc, char** argv) {
 
     // Statische Dashboard-Dateien ausliefern
     if (!svr.set_mount_point("/", dashboard_dir)) {
-        std::cerr << "[FEHLER] Dashboard-Verzeichnis '" << dashboard_dir
-                  << "' nicht gefunden!\n";
-        return 1;
+        return fail("Dashboard-Verzeichnis '" + dashboard_dir + "' nicht gefunden!", 1);
     }
 
     // Reject any request whose Origin header names a foreign page before it
@@ -957,12 +1016,30 @@ int main(int argc, char** argv) {
     // is exactly what happened during ModelRouter testing when a stray leftover instance still held the port.
     svr.set_socket_options(exclusive_port);
     if (!svr.bind_to_port("127.0.0.1", g_port)) {
-        std::cerr << "ai-desktop: failed to bind 127.0.0.1:" << g_port << " (port already in use?)\n";
-        return 1;
+        return fail("failed to bind 127.0.0.1:" + std::to_string(g_port) + " (port already in use?)", 1);
     }
     announce_to_family(svr);
     // What an earlier ai-desktop left behind (a crash, a killed process): only now that the port is this server's.
     ai_desktop::jobs_api::sweep_worktrees();
+
+#ifdef AI_DESKTOP_TRAY
+    {
+        ai_desktop::tray::Hooks hooks;
+        hooks.port = g_port;
+        hooks.open_dashboard = [] { ai_desktop::foreground::show_dashboard(g_port); };
+        hooks.open_log = open_log;
+        const auto end = [&svr] {
+            leave_family();
+            svr.stop();
+        };
+        hooks.quit = end;
+        hooks.end_session = end;
+        if (!ai_desktop::tray::start(std::move(hooks))) {
+            std::cerr << "ai-desktop: no tray icon (no taskbar?); `ai-desktop stop` ends the server\n";
+        }
+    }
+    if (!background) ai_desktop::foreground::show_dashboard(g_port);
+#endif
 
     // Simulations-Agent in eigenem Thread starten
     std::thread sim(run_simulation_agent);
@@ -973,6 +1050,9 @@ int main(int argc, char** argv) {
     leave_family();
     running = false;
     sim.join();
+#ifdef AI_DESKTOP_TRAY
+    ai_desktop::tray::stop();
+#endif
 
     if (!listen_ok) {
         std::cerr << "ai-desktop: the server on 127.0.0.1:" << g_port << " stopped with an error\n";

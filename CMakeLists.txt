@@ -30,6 +30,7 @@ add_library(ai_desktop_core STATIC
     src/models.cpp
     src/paths.cpp
     src/process.cpp
+    src/tray_text.cpp
     src/providers.cpp
     src/review.cpp
     src/draft.cpp
@@ -50,8 +51,10 @@ else()
     target_link_libraries(ai_desktop_core PUBLIC Threads::Threads)
 endif()
 
-add_executable(ai-desktop
-    src/main.cpp
+# The server and the commands of the terminal, everything but main(): one library for both programs, ai-desktop
+# (the terminal's, a console program) and, on Windows, ai-desktop-tray (the same server in the GUI subsystem: no
+# console window, a tray icon; src/tray.hpp).
+add_library(ai_desktop_server STATIC
     src/api.cpp
     src/catalog.cpp
     src/cli_run.cpp
@@ -62,12 +65,15 @@ add_executable(ai-desktop
     src/anthropic_client.cpp
     src/gemini_client.cpp
 )
-target_include_directories(ai-desktop PRIVATE src)
+target_include_directories(ai_desktop_server PUBLIC src)
+target_link_libraries(ai_desktop_server PUBLIC ai_desktop_core third_party_headers)
+
+add_executable(ai-desktop src/main.cpp)
 # The version the server reports in hub.json: the release and the rolling build pass the number of the
 # installer (scripts/setup.ps1 -Version), a build by hand says 0.0.0.
 set(AI_DESKTOP_VERSION "0.0.0" CACHE STRING "The version of ai-desktop (X.Y.Z)")
 target_compile_definitions(ai-desktop PRIVATE AI_DESKTOP_VERSION="${AI_DESKTOP_VERSION}")
-target_link_libraries(ai-desktop PRIVATE ai_desktop_core third_party_headers)
+target_link_libraries(ai-desktop PRIVATE ai_desktop_server)
 
 # The cloud ModelRouter backends (openai/anthropic/gemini) talk to real
 # HTTPS endpoints, unlike ollama_client's localhost-only HTTP -- cpp-httplib
@@ -77,14 +83,28 @@ target_link_libraries(ai-desktop PRIVATE ai_desktop_core third_party_headers)
 # but the binary must still link successfully regardless of which keys are
 # set at runtime.
 find_package(OpenSSL REQUIRED)
-target_compile_definitions(ai-desktop PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
-target_link_libraries(ai-desktop PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+target_compile_definitions(ai_desktop_server PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
+target_link_libraries(ai_desktop_server PUBLIC OpenSSL::SSL OpenSSL::Crypto)
 
 if(WIN32)
-    target_link_libraries(ai-desktop PRIVATE ws2_32 crypt32 shell32 ole32) # shell32/ole32: foreground.cpp
+    target_link_libraries(ai_desktop_server PUBLIC ws2_32 crypt32 shell32 ole32) # shell32/ole32: foreground.cpp
 else()
     find_package(Threads REQUIRED)
-    target_link_libraries(ai-desktop PRIVATE Threads::Threads)
+    target_link_libraries(ai_desktop_server PUBLIC Threads::Threads)
+endif()
+
+# ai-desktop-tray (Windows): main.cpp again with AI_DESKTOP_TRAY, in the GUI subsystem (-mwindows; MinGW keeps main()
+# as the entry point), with the icon of the app as resource 1 (the tray, Explorer, the Start menu link).
+if(WIN32)
+    enable_language(RC)
+    set(AI_DESKTOP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/ai-desktop.ico")
+    configure_file(src/ai-desktop-tray.rc.in ${CMAKE_CURRENT_BINARY_DIR}/ai-desktop-tray.rc @ONLY)
+    add_executable(ai-desktop-tray WIN32 src/main.cpp src/tray.cpp ${CMAKE_CURRENT_BINARY_DIR}/ai-desktop-tray.rc)
+    target_compile_definitions(ai-desktop-tray PRIVATE AI_DESKTOP_TRAY AI_DESKTOP_VERSION="${AI_DESKTOP_VERSION}")
+    target_link_libraries(ai-desktop-tray PRIVATE ai_desktop_server user32)
+    if(MSVC)
+        target_link_options(ai-desktop-tray PRIVATE /ENTRY:mainCRTStartup)
+    endif()
 endif()
 
 # Unit tests (plain asserts, no framework): `ctest --test-dir build`. The HTTP
@@ -111,6 +131,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_providers.cpp
         tests/unit/test_secrets.cpp
         tests/unit/test_session.cpp
+        tests/unit/test_tray_text.cpp
         tests/unit/test_usage.cpp
         tests/unit/test_worktree.cpp
     )
@@ -144,6 +165,9 @@ add_dependencies(ai-desktop-dashboard ai-desktop)
 # scripts/setup.ps1 and scripts/setup.sh install into <prefix>/app and write a
 # launcher that keeps <prefix>/app (on Windows with the runtime DLLs) off PATH.
 install(TARGETS ai-desktop RUNTIME DESTINATION .)
+if(WIN32)
+    install(TARGETS ai-desktop-tray RUNTIME DESTINATION .)
+endif()
 install(DIRECTORY dashboard DESTINATION .)
 
 if(AI_DESKTOP_BUILD_TESTS)
