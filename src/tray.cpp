@@ -8,6 +8,7 @@
 #include <windowsx.h>
 
 #include <future>
+#include <iostream>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -24,6 +25,8 @@ constexpr UINT_PTR kOpen = 1;
 constexpr UINT_PTR kLog = 2;
 constexpr UINT_PTR kQuit = 3;
 constexpr wchar_t kClass[] = L"ai-desktop-tray";
+constexpr UINT_PTR kRetryTimer = 1;
+constexpr UINT kRetryMs = 2000;
 
 Hooks g_hooks;
 tray_text::Labels g_labels;
@@ -41,9 +44,11 @@ std::wstring widen(const std::string& text) {
 }
 
 // The icon of the program (src/ai-desktop-tray.rc, resource 1) in the size of the tray; the default icon without it.
+// LR_SHARED: the system owns the handle, so the adds after an Explorer restart load no new one and none leaks.
 HICON load_icon() {
-    const auto icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
-                                                    GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+    const auto icon =
+        static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
     return icon ? icon : LoadIconW(nullptr, MAKEINTRESOURCEW(32512));  // IDI_APPLICATION, in its wide form
 }
 
@@ -111,10 +116,14 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     }
     if (g_taskbar_created != 0 && message == g_taskbar_created) {
-        add_icon(window);
+        if (add_icon(window)) KillTimer(window, kRetryTimer);
         return 0;
     }
     switch (message) {
+        case WM_TIMER:
+            // The icon could not be added yet (a start at logon, before Explorer's taskbar is there).
+            if (wparam == kRetryTimer && add_icon(window)) KillTimer(window, kRetryTimer);
+            return 0;
         case WM_COMMAND:
             switch (LOWORD(wparam)) {
                 case kOpen:
@@ -141,6 +150,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             DestroyWindow(window);
             return 0;
         case WM_DESTROY:
+            KillTimer(window, kRetryTimer);
             remove_icon(window);
             PostQuitMessage(0);
             return 0;
@@ -166,10 +176,12 @@ void run(std::promise<bool> ready) {
         return;
     }
     g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+    // Without a taskbar yet (a start at logon) the window stays and adds the icon as soon as it can: on
+    // TaskbarCreated, and on a timer in case that message came before this window existed. A server without its icon
+    // would run unseen.
     if (!add_icon(window)) {
-        DestroyWindow(window);
-        ready.set_value(false);
-        return;
+        std::cerr << "ai-desktop: no taskbar yet; the tray icon follows as soon as there is one\n" << std::flush;
+        SetTimer(window, kRetryTimer, kRetryMs, nullptr);
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);

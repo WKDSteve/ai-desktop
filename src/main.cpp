@@ -1016,6 +1016,14 @@ int main(int argc, char** argv) {
     // is exactly what happened during ModelRouter testing when a stray leftover instance still held the port.
     svr.set_socket_options(exclusive_port);
     if (!svr.bind_to_port("127.0.0.1", g_port)) {
+#ifdef AI_DESKTOP_TRAY
+        // Two starts close together (a double click on the desktop link): the other one has the port and writes its
+        // hub.json right after its bind; then this click only opens its dashboard, as a later second start does.
+        for (int i = 0; i < 20; ++i) {
+            if (ai_desktop::cli::open_if_running(!background)) return 0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+#endif
         return fail("failed to bind 127.0.0.1:" + std::to_string(g_port) + " (port already in use?)", 1);
     }
     announce_to_family(svr);
@@ -1028,14 +1036,18 @@ int main(int argc, char** argv) {
         hooks.port = g_port;
         hooks.open_dashboard = [] { ai_desktop::foreground::show_dashboard(g_port); };
         hooks.open_log = open_log;
-        const auto end = [&svr] {
+        // Quit only stops the server: main() then ends the agents and takes hub.json away after listen() returns,
+        // so the icon's thread is not blocked while the agents stop. At the end of the session Windows ends the
+        // process soon after WM_ENDSESSION returns, so that cleanup runs there and then (as on_console_event).
+        hooks.quit = [&svr] { svr.stop(); };
+        hooks.end_session = [&svr] {
             leave_family();
             svr.stop();
         };
-        hooks.quit = end;
-        hooks.end_session = end;
         if (!ai_desktop::tray::start(std::move(hooks))) {
-            std::cerr << "ai-desktop: no tray icon (no taskbar?); `ai-desktop stop` ends the server\n";
+            // No window for the icon: nothing would show that the server runs or end it.
+            leave_family();
+            return fail("cannot create the window of the tray icon; ai-desktop does not run unseen", 1);
         }
     }
     if (!background) ai_desktop::foreground::show_dashboard(g_port);
@@ -1055,8 +1067,7 @@ int main(int argc, char** argv) {
 #endif
 
     if (!listen_ok) {
-        std::cerr << "ai-desktop: the server on 127.0.0.1:" << g_port << " stopped with an error\n";
-        return 1;
+        return fail("the server on 127.0.0.1:" + std::to_string(g_port) + " stopped with an error", 1);
     }
     return 0;
 }

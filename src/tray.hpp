@@ -12,12 +12,13 @@ struct Hooks {
     int port = 0;
     std::function<void()> open_dashboard;  // the default item, and a click on the icon
     std::function<void()> open_log;
-    std::function<void()> quit;         // the item "Quit": the server ends (its listen() returns)
+    std::function<void()> quit;         // the item "Quit": the server ends (its listen() returns); must not block
     std::function<void()> end_session;  // logoff or shutdown of Windows: the process may be ended once this returns
 };
 
-// Shows the icon from a thread of its own (its window and message loop). False when there is no icon (no tray, no
-// window); the server then still runs, and `ai-desktop stop` ends it.
+// Shows the icon from a thread of its own (its window and message loop). Without a taskbar yet (a start at logon) the
+// window stays and adds the icon once Explorer is there. False only when the window cannot be made: then there is no
+// way to show or end the server, and it should not run.
 bool start(Hooks hooks);
 
 // Takes the icon away and ends its thread; safe to call when start() failed or was never called.

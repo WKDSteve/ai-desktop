@@ -39,9 +39,19 @@ namespace {
 
 fs::path log_path(const fs::path& config_dir) { return tray_text::log_path(config_dir); }
 
-// Where to look when a start fails: the log of the server (ai-desktop-tray on Windows, the background server
-// elsewhere; the console of the fallback on Windows also shows it).
-std::string where_to_look(const fs::path& config_dir) { return " (see " + log_path(config_dir).string() + ")"; }
+// Where to look when a start fails: the log, when the server started writes one (ai-desktop-tray on Windows, the
+// background server elsewhere). The console fallback on Windows shows its output in its own window, and the tests'
+// server writes none: no file is named that the start never wrote.
+std::string where_to_look(const fs::path& config_dir, bool writes_log) {
+    return writes_log ? " (see " + log_path(config_dir).string() + ")" : "";
+}
+
+// The log file for `status`: only one that exists (a server run in a terminal, or the console fallback, writes none).
+std::string existing_log(const fs::path& config_dir) {
+    std::error_code ec;
+    const fs::path log = log_path(config_dir);
+    return fs::is_regular_file(log, ec) ? log.string() : "";
+}
 
 // Whether /health on `port` answers as ai-desktop (and, when `instance` is given, as that instance); `*version` is
 // what it says.
@@ -85,6 +95,7 @@ bool find_running(const fs::path& config_dir, family::HubRecord* record) {
 
 struct Spawned {
     std::uint32_t pid = 0;
+    bool writes_log = false;  // the server started writes its output to log_path (where_to_look)
 #ifdef _WIN32
     HANDLE handle = nullptr;
 #endif
@@ -131,6 +142,7 @@ bool spawn_server(const std::string& exe, const std::vector<std::string>& args, 
     }
     CloseHandle(info.hThread);
     spawned->pid = info.dwProcessId;
+    spawned->writes_log = use_tray;
     spawned->handle = info.hProcess;
     return true;
 #else
@@ -158,6 +170,7 @@ bool spawn_server(const std::string& exe, const std::vector<std::string>& args, 
         _exit(127);
     }
     spawned->pid = static_cast<std::uint32_t>(pid);
+    spawned->writes_log = true;
     return true;
 #endif
 }
@@ -188,7 +201,7 @@ Status to_status(const family::HubRecord& record, const fs::path& config_dir) {
     status.pid = record.pid;
     status.instance = record.instance;
     status.config_dir = config_dir.string();
-    status.log_file = log_path(config_dir).string();
+    status.log_file = existing_log(config_dir);
     return status;
 }
 
@@ -218,13 +231,15 @@ int ensure_running(const Parsed& parsed, const std::string& self_exe, const fs::
         if (has_exited(spawned)) {
             release(spawned);
             std::cerr << "ai-desktop: the server ended right after it started (port taken?)"
-                      << where_to_look(config_dir) << "\n";
+                      << where_to_look(config_dir, spawned.writes_log) << "\n";
             return kExitFailed;
         }
         std::this_thread::sleep_for(100ms);
     }
+    const bool writes_log = spawned.writes_log;
     release(spawned);
-    std::cerr << "ai-desktop: the server did not answer within 20 seconds" << where_to_look(config_dir) << "\n";
+    std::cerr << "ai-desktop: the server did not answer within 20 seconds" << where_to_look(config_dir, writes_log)
+              << "\n";
     return kExitFailed;
 }
 
@@ -348,7 +363,7 @@ int do_status(const Parsed& parsed, const std::string& version) {
     } else {
         status.version = version;
         status.config_dir = config_dir.string();
-        status.log_file = log_path(config_dir).string();
+        status.log_file = existing_log(config_dir);
     }
     if (parsed.json) {
         std::cout << status_json(status) << "\n";
