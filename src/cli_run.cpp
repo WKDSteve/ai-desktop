@@ -406,12 +406,12 @@ int do_cli_uninstall() {
 
 }  // namespace
 
-bool open_if_running(bool open) {
+int open_if_running(bool open, int wanted_port) {
     const fs::path config_dir = family::config_dir();
     family::HubRecord record;
-    if (!find_running(config_dir, &record)) return false;
-    if (open) open_dashboard(record, config_dir);
-    return true;
+    if (!find_running(config_dir, &record)) return 0;
+    if (open && (wanted_port == 0 || wanted_port == record.port)) open_dashboard(record, config_dir);
+    return record.port;
 }
 
 std::string own_executable(const char* argv0) {

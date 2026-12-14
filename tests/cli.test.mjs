@@ -167,7 +167,7 @@ describe("ai-desktop-tray", () => {
   const trayPath = path.join(path.dirname(binaryPath()), "ai-desktop-tray.exe");
   const skip = !isWindows ? "Windows only" : !existsSync(trayPath) ? "no ai-desktop-tray.exe next to the binary" : false;
 
-  it("serves, writes its log to server.log, a second start is no second server, stop ends it", { skip }, async () => {
+  it("serves, writes its log to server.log, a second start is no second server, another port is a conflict, stop ends it", { skip }, async () => {
     await withBackground(async ({ configDir, port, env }) => {
       writeFileSync(path.join(configDir, "server.log"), "the last run\n");
       const tray = spawn(trayPath, ["--background"], { env: hermeticEnv(env), cwd: os.tmpdir(), stdio: "ignore" });
@@ -187,6 +187,19 @@ describe("ai-desktop-tray", () => {
 
         const second = spawnSync(trayPath, ["--background"], { env: hermeticEnv(env), cwd: os.tmpdir(), timeout: 30000 });
         assert.equal(second.status, 0);
+        assert.equal(JSON.parse(readFileSync(path.join(configDir, "hub.json"), "utf8")).pid, tray.pid);
+
+        // A port asked for that is not the running server's is a conflict, not a quiet open of the other one; with no
+        // port asked for, the running one is the answer.
+        const other = String(await freePort());
+        const conflict = spawnSync(trayPath, ["--background", "--port", other], {
+          env: hermeticEnv(env), cwd: os.tmpdir(), encoding: "utf8", timeout: 30000,
+        });
+        assert.equal(conflict.status, 1);
+        assert.match(conflict.stderr, new RegExp(`runs on port ${port} already, not on ${other}`));
+        const { AI_DESKTOP_PORT: _unset, ...anyPort } = env;
+        const any = spawnSync(trayPath, ["--background"], { env: hermeticEnv(anyPort), cwd: os.tmpdir(), timeout: 30000 });
+        assert.equal(any.status, 0);
         assert.equal(JSON.parse(readFileSync(path.join(configDir, "hub.json"), "utf8")).pid, tray.pid);
 
         const ended = new Promise((resolve) => tray.once("exit", resolve));

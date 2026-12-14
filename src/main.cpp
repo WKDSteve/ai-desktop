@@ -14,6 +14,8 @@
 #include <functional>
 #include <iterator>
 #include <algorithm>
+#include <cstdlib>
+#include <optional>
 #include <string_view>
 
 #include "httplib.h"
@@ -525,7 +527,10 @@ constexpr bool kTray = false;
 int fail(const std::string& message, int code) {
     std::cerr << "ai-desktop: " << message << "\n" << std::flush;
 #ifdef AI_DESKTOP_TRAY
-    ai_desktop::tray::show_error(message);
+    // Not in the tests (AI_DESKTOP_NO_CONSOLE=1, src/cli.hpp): a message box would wait for a click no one makes.
+    if (ai_desktop::cli::server_console(std::getenv("AI_DESKTOP_NO_CONSOLE")) == ai_desktop::cli::ServerConsole::Visible) {
+        ai_desktop::tray::show_error(message);
+    }
 #endif
     return code;
 }
@@ -592,15 +597,6 @@ int main(int argc, char** argv) {
             return ai_desktop::cli::run(parsed, ai_desktop::cli::own_executable(argv[0]), AI_DESKTOP_VERSION);
         }
     }
-#ifdef AI_DESKTOP_TRAY
-    {
-        // A second start of ai-desktop-tray (the Start menu link clicked again): the server of this config folder
-        // runs already, so the click means "show me the dashboard", not "port taken". Before the log moves: that
-        // file is the running server's.
-        if (ai_desktop::cli::open_if_running(!background)) return 0;
-        log_to_file();
-    }
-#endif
     use_utf8_console();
 
     // Port: --port N wins over AI_DESKTOP_PORT, default 8080 (what ai.nvim expects).
@@ -631,6 +627,23 @@ int main(int argc, char** argv) {
             return fail("invalid port '" + port_text + "' (expected 1-65535)", 2);
         }
     }
+#ifdef AI_DESKTOP_TRAY
+    // A second start of ai-desktop-tray (the Start menu link clicked again): the server of this config folder runs
+    // already, so the click means "show me the dashboard", not "port taken". A port asked for (--port,
+    // AI_DESKTOP_PORT) that is not the running server's is a conflict: opening the other one would hide that this
+    // start did not happen. The exit code of this start when that server runs, nothing when none runs.
+    const auto already_running = [&]() -> std::optional<int> {
+        const int running = ai_desktop::cli::open_if_running(!background, have_port ? g_port : 0);
+        if (running == 0) return std::nullopt;
+        if (!have_port || running == g_port) return 0;
+        return fail("the server of this config folder runs on port " + std::to_string(running) + " already, not on " +
+                        std::to_string(g_port) + " (ai-desktop stop ends it)",
+                    1);
+    };
+    // Before the log moves: that file is the running server's.
+    if (const auto code = already_running()) return *code;
+    log_to_file();
+#endif
     const std::string base = "http://127.0.0.1:" + std::to_string(g_port);
 
     // The dashboard lies next to the program, not in the working directory, so the
@@ -1020,7 +1033,7 @@ int main(int argc, char** argv) {
         // Two starts close together (a double click on the desktop link): the other one has the port and writes its
         // hub.json right after its bind; then this click only opens its dashboard, as a later second start does.
         for (int i = 0; i < 20; ++i) {
-            if (ai_desktop::cli::open_if_running(!background)) return 0;
+            if (const auto code = already_running()) return *code;
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
 #endif

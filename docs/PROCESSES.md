@@ -21,7 +21,8 @@ How it is started, and what stays visible on purpose. There are two programs of 
 `ai-desktop-tray.exe`, the same server built for the GUI subsystem (`src/tray.cpp`): no console window, a tray icon
 (click: the dashboard; menu: the dashboard, the log, Quit), its output in `server.log` of the config folder (the last
 run's in `server.log.old`), an error before the icon exists in a message box. A second start of it, when the server
-of its config folder runs, only opens that server's dashboard.
+of its config folder runs, only opens that server's dashboard; one that asks for another port (`--port`,
+`AI_DESKTOP_PORT`) says so and ends with 1.
 
 | Who starts it | How | Window |
 | --- | --- | --- |
