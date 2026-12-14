@@ -14,6 +14,7 @@
 #include <functional>
 #include <iterator>
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <string_view>
@@ -504,7 +505,20 @@ constexpr bool kTray = true;
 
 // stdout and stderr into the log of this run (the last run's goes to server.log.old). Without a config folder the
 // output is lost, as it would be in a console nobody looks at; the server runs anyway.
+bool g_logging_to_file = false;
+
+// One line at the end of server.log, for an error before log_to_file(); the folder is not made for it.
+void append_to_log(const std::string& line) {
+    const std::filesystem::path dir = ai_desktop::family::config_dir();
+    if (dir.empty()) return;
+    if (FILE* file = _wfopen(ai_desktop::tray_text::log_path(dir).c_str(), L"a")) {
+        std::fputs((line + "\n").c_str(), file);
+        std::fclose(file);
+    }
+}
+
 void log_to_file() {
+    g_logging_to_file = true;
     const std::filesystem::path dir = ai_desktop::family::config_dir();
     if (dir.empty()) return;
     std::error_code ec;
@@ -527,10 +541,13 @@ constexpr bool kTray = false;
 int fail(const std::string& message, int code) {
     std::cerr << "ai-desktop: " << message << "\n" << std::flush;
 #ifdef AI_DESKTOP_TRAY
-    // Not in the tests (AI_DESKTOP_NO_CONSOLE=1, src/cli.hpp): a message box would wait for a click no one makes.
-    if (ai_desktop::cli::server_console(std::getenv("AI_DESKTOP_NO_CONSOLE")) == ai_desktop::cli::ServerConsole::Visible) {
-        ai_desktop::tray::show_error(message);
-    }
+    // Before log_to_file() stderr leads nowhere (a GUI program): the line goes to the end of server.log as it is, not
+    // rotated, as that file may be the running server's.
+    if (!g_logging_to_file) append_to_log("ai-desktop: " + message);
+    // Not in the tests (AI_DESKTOP_NO_DIALOG, a value other than "" and "0"): a message box would wait for a click
+    // no one makes.
+    const char* no_dialog = std::getenv("AI_DESKTOP_NO_DIALOG");
+    if (!no_dialog || !*no_dialog || std::string(no_dialog) == "0") ai_desktop::tray::show_error(message);
 #endif
     return code;
 }
@@ -605,6 +622,7 @@ int main(int argc, char** argv) {
     // to the default.
     std::string port_text;
     bool have_port = false;
+    bool port_argument = false;  // --port given on this start, not only AI_DESKTOP_PORT of the environment
     if (const char* env_port = ai_desktop::legacy::env("AI_DESKTOP_PORT")) {
         port_text = env_port;
         have_port = true;
@@ -614,9 +632,11 @@ int main(int argc, char** argv) {
         if (arg == "--port" && i + 1 < args.size()) {
             port_text = args[++i];
             have_port = true;
+            port_argument = true;
         } else if (arg.rfind("--port=", 0) == 0) {
             port_text = arg.substr(7);
             have_port = true;
+            port_argument = true;
         } else {
             return fail("unknown argument '" + arg + "' (supported: --port N)", 2);
         }
@@ -629,15 +649,16 @@ int main(int argc, char** argv) {
     }
 #ifdef AI_DESKTOP_TRAY
     // A second start of ai-desktop-tray (the Start menu link clicked again): the server of this config folder runs
-    // already, so the click means "show me the dashboard", not "port taken". A port asked for (--port,
-    // AI_DESKTOP_PORT) that is not the running server's is a conflict: opening the other one would hide that this
-    // start did not happen. The exit code of this start when that server runs, nothing when none runs.
+    // already, so the click means "show me the dashboard", not "port taken". A --port of this start that is not the
+    // running server's is a conflict: opening the other one would hide that this start did not happen. Only --port:
+    // AI_DESKTOP_PORT is the environment of every start, not a wish of this one (a server started with another
+    // --port is still the one to open). The exit code of this start when that server runs, nothing when none runs.
     const auto already_running = [&]() -> std::optional<int> {
-        const int running = ai_desktop::cli::open_if_running(!background, have_port ? g_port : 0);
+        const int running = ai_desktop::cli::open_if_running(!background, port_argument ? g_port : 0);
         if (running == 0) return std::nullopt;
-        if (!have_port || running == g_port) return 0;
+        if (!port_argument || running == g_port) return 0;
         return fail("the server of this config folder runs on port " + std::to_string(running) + " already, not on " +
-                        std::to_string(g_port) + " (ai-desktop stop ends it)",
+                        std::to_string(g_port) + "; quit it from its tray icon (or: ai-desktop stop) and start again",
                     1);
     };
     // Before the log moves: that file is the running server's.

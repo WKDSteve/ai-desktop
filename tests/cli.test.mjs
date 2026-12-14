@@ -22,6 +22,8 @@ function hermeticEnv(extra = {}) {
     // `start` and `open` start ai-desktop.exe itself with a console without a window (src/cli.hpp, server_console),
     // not ai-desktop-tray: a test run on a runner opens no window and no tray icon. People get the tray program.
     AI_DESKTOP_NO_CONSOLE: "1",
+    // ai-desktop-tray shows no message box for an error (it would wait for a click); the error is in stderr.
+    AI_DESKTOP_NO_DIALOG: "1",
     AI_DESKTOP_JOBS_FOREGROUND: "0",
     AI_DESKTOP_JOBS: "",
     OPENAI_API_KEY: "",
@@ -189,17 +191,23 @@ describe("ai-desktop-tray", () => {
         assert.equal(second.status, 0);
         assert.equal(JSON.parse(readFileSync(path.join(configDir, "hub.json"), "utf8")).pid, tray.pid);
 
-        // A port asked for that is not the running server's is a conflict, not a quiet open of the other one; with no
-        // port asked for, the running one is the answer.
+        // A --port that is not the running server's is a conflict, not a quiet open of the other one, and it is in
+        // server.log too (no console); with no --port, or only AI_DESKTOP_PORT of the environment, the running one is
+        // the answer.
         const other = String(await freePort());
         const conflict = spawnSync(trayPath, ["--background", "--port", other], {
           env: hermeticEnv(env), cwd: os.tmpdir(), encoding: "utf8", timeout: 30000,
         });
         assert.equal(conflict.status, 1);
         assert.match(conflict.stderr, new RegExp(`runs on port ${port} already, not on ${other}`));
-        const { AI_DESKTOP_PORT: _unset, ...anyPort } = env;
-        const any = spawnSync(trayPath, ["--background"], { env: hermeticEnv(anyPort), cwd: os.tmpdir(), timeout: 30000 });
-        assert.equal(any.status, 0);
+        assert.match(readFileSync(path.join(configDir, "server.log"), "utf8"), new RegExp(`ai-desktop: the server of this config folder runs on port ${port} already`));
+        // "" counts as unset, also when the shell running the tests sets AI_DESKTOP_PORT.
+        for (const value of ["", other]) {
+          const any = spawnSync(trayPath, ["--background"], {
+            env: hermeticEnv({ ...env, AI_DESKTOP_PORT: value }), cwd: os.tmpdir(), timeout: 30000,
+          });
+          assert.equal(any.status, 0, `AI_DESKTOP_PORT=${value}`);
+        }
         assert.equal(JSON.parse(readFileSync(path.join(configDir, "hub.json"), "utf8")).pid, tray.pid);
 
         const ended = new Promise((resolve) => tray.once("exit", resolve));
