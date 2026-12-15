@@ -68,7 +68,7 @@ jobs:
       sha: ${{ steps.prepare.outputs.sha }}
     steps:
       - id: prepare
-        uses: WKDSteve/appkit/release-kit/prepare@93527c7320677b946029b030b00b1ccbf864c41a # v0.107.1
+        uses: WKDSteve/appkit/release-kit/prepare@8c56bb15be53dc9c13d1239c96ff08d3a7d7fcc2 # v0.109.0
         with:
           sha: ${{ github.event.inputs.sha }}
           channels: latest
@@ -148,7 +148,7 @@ jobs:
           pattern: rolling-*
           path: dist
           merge-multiple: true
-      - uses: WKDSteve/appkit/release-kit/publish@93527c7320677b946029b030b00b1ccbf864c41a # v0.107.1
+      - uses: WKDSteve/appkit/release-kit/publish@8c56bb15be53dc9c13d1239c96ff08d3a7d7fcc2 # v0.109.0
         with:
           token: ${{ github.token }}
           tag: latest
