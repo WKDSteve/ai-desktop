@@ -152,6 +152,31 @@ TEST(image_check_svg_refuses_scripts_and_references) {
     CHECK(!image::check_svg(with(deep)).empty());
 }
 
+TEST(image_check_svg_bounds_use) {
+    // A copy of a shape, also several, and of a group of shapes: kept.
+    CHECK_EQ(image::check_svg(with("<g id=\"a\"><rect width=\"1\" height=\"1\"/></g><use href=\"#a\"/>"
+                                   "<use href=\"#a\" x=\"2\"/>")),
+             std::string());
+    // A copy of a group of copies grows exponentially when drawn (each level 10 times the one below).
+    std::string bomb = "<g id=\"l0\"><rect width=\"1\" height=\"1\"/></g>";
+    for (int level = 1; level <= 3; ++level) {
+        bomb += "<g id=\"l" + std::to_string(level) + "\">";
+        for (int k = 0; k < 10; ++k) bomb += "<use href=\"#l" + std::to_string(level - 1) + "\"/>";
+        bomb += "</g>";
+    }
+    CHECK(!image::check_svg(with(bomb)).empty());
+    // Even one level of it, and a <use> that points to a <use> (also before it is defined).
+    CHECK(!image::check_svg(with("<g id=\"a\"><rect width=\"1\" height=\"1\"/></g><g id=\"b\"><use href=\"#a\"/></g>"
+                                 "<use href=\"#b\"/>"))
+               .empty());
+    CHECK(!image::check_svg(with("<use href=\"#u\"/><use id=\"u\" href=\"#g\"/>")).empty());
+    // A flat row of copies, one more than the bound.
+    std::string row = "<g id=\"a\"><rect width=\"1\" height=\"1\"/></g>";
+    for (std::size_t k = 0; k < image::kMaxSvgUses; ++k) row += "<use href=\"#a\"/>";
+    CHECK(!image::check_svg(with(row)).empty());  // kGood holds a <use> already: kMaxSvgUses + 1 in all
+    CHECK(!image::check_svg(with("<use href=\"\"/>")).empty());
+}
+
 TEST(image_base64_round_trip_and_refusals) {
     for (const std::string& text : {std::string(""), std::string("f"), std::string("fo"), std::string("foo"),
                                    std::string("foob"), std::string("\x89PNG\r\n\x1a\n\0\xff", 10)}) {

@@ -200,6 +200,48 @@ describe("an image job with the default backend (an SVG of a local model)", () =
     assert.ok(!existsSync(job.image.file));
   });
 
+  it("the picture routes want a proof and the own host, and know which job and which file", async () => {
+    answer = GOOD_SVG;
+    const job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal(job.image.state, "ready");
+    assert.equal((await server.post(`/jobs/${job.id}/image/accept`, {}, NO_AUTH)).status, 401);
+    const rebind = { Host: `rebind.example:${server.port}` };
+    assert.equal((await server.get(`/jobs/${job.id}/image`, rebind)).status, 403);
+    assert.equal((await server.post(`/jobs/${job.id}/image/accept`, {}, rebind)).status, 403);
+    assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {}, rebind)).status, 403);
+    assert.ok(existsSync(job.image.file), "a refused answer leaves the picture");
+    for (const route of ["accept", "reject"]) {
+      assert.equal((await server.post(`/jobs/no-such-job/image/${route}`, {})).status, 404);
+    }
+    assert.equal((await server.get("/jobs/no-such-job/image")).status, 404);
+    // The file went away under ai-desktop: accepting says so and hands over nothing.
+    rmSync(job.image.file);
+    const gone = await server.post(`/jobs/${job.id}/image/accept`, {});
+    assert.equal(gone.status, 409, gone.text);
+    assert.equal(gone.json?.data, undefined);
+    assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {})).status, 200);
+  });
+
+  it("a new run of the job removes the picture of the run before", async () => {
+    answer = GOOD_SVG;
+    const job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    const first = job.image.file;
+    assert.ok(existsSync(first));
+    const again = await server.post(`/jobs/${job.id}/run`, {});
+    assert.equal(again.status, 200, again.text);
+    const next = await until(server, job.id);
+    assert.equal(next.status, "done", JSON.stringify(next));
+    assert.ok(!existsSync(first), "the picture of the first run is gone");
+    assert.notEqual(next.image.file, first);
+    assert.ok(existsSync(next.image.file));
+    assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {})).status, 200);
+  });
+
+  it("refuses a prompt longer than 2000 bytes", async () => {
+    assert.equal((await server.post("/jobs", body({ markdown: "ä".repeat(1001) }))).status, 400);
+    assert.equal((await server.post("/jobs", body({ markdown: "a".repeat(2000) }))).status, 201);
+  });
+
   it("an SVG with a script or an outside reference is not kept", async () => {
     const before = pictures(server).length;
     for (const svg of [
@@ -303,6 +345,14 @@ describe("an image job with image_backend = openai (a stand-in of the Images API
     assert.equal(images.seen.length, calls + 1);
   });
 
+  it("a usage of another type counts as 0 and never loses a good picture", async () => {
+    reply = () => ({ body: { data: [{ b64_json: PNG_B64 }], usage: { input_tokens: null, output_tokens: "34" } } });
+    const job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal(job.status, "done", JSON.stringify(job));
+    assert.equal(job.image.format, "png");
+    assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {})).status, 200);
+  });
+
   it("an error or an answer that is no PNG fails the job and keeps no file", async () => {
     const before = pictures(server).length;
     reply = () => ({ status: 400, body: { error: { message: "billing hard limit reached" } } });
@@ -313,6 +363,70 @@ describe("an image job with image_backend = openai (a stand-in of the Images API
     job = await until(server, (await server.post("/jobs", body())).json.job_id);
     assert.equal(job.status, "failed");
     assert.match(job.error, /not a PNG/);
+    reply = () => ({ body: { data: [{ b64_json: "not base64 !" }] } });
+    job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal(job.status, "failed");
+    assert.match(job.error, /not base64/);
+    reply = () => ({ body: { data: [{ b64_json: "A".repeat(12 * 1024 * 1024) }] } });
+    job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal(job.status, "failed");
+    assert.match(job.error, /larger than the limit/);
+    reply = () => ({ body: { data: [] } });
+    job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal(job.status, "failed");
+    assert.match(job.error, /holds no picture/);
     assert.equal(pictures(server).length, before);
   });
 });
+
+// The question of a private area must not depend on how models::resolve sees the name: gpt-image goes to OpenAI
+// (run_image) also when a prefix override leaves it out or a custom model takes its id.
+for (const [what, env, customModels] of [
+  ["AI_DESKTOP_PREFIXES_OPENAI leaves gpt-image out", { AI_DESKTOP_PREFIXES_OPENAI: "gpt-4,o1-" }, []],
+  ["a custom model of provider ollama is called gpt-image-1", {}, [{ id: "gpt-image-1", provider: "ollama" }]],
+]) {
+  describe(`a private image job for OpenAI waits for a yes when ${what}`, () => {
+    let root;
+    let server;
+    let images;
+
+    before(async () => {
+      root = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-image-private-"));
+      images = await startImagesMock(() => ({ body: { data: [{ b64_json: PNG_B64 }] } }));
+      const configDir = path.join(root, "config");
+      mkdirSync(configDir);
+      writeFileSync(
+        path.join(configDir, "config.json"),
+        JSON.stringify({ version: 1, settings: {}, custom_models: customModels }),
+      );
+      server = await startServer({
+        configDir,
+        env: {
+          AI_DESKTOP_JOBS_PER_MINUTE: "1000",
+          AI_DESKTOP_IMAGE_BACKEND: "openai",
+          AI_DESKTOP_PRIVATE_AREAS: "kunde",
+          OPENAI_API_KEY: "test-key-not-real",
+          AI_DESKTOP_OPENAI_BASE_URL: `http://127.0.0.1:${images.port}`,
+          ...env,
+        },
+      });
+    });
+    after(async () => {
+      await server?.stop();
+      await images?.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("holds the job and sends nothing", async () => {
+      for (const model of [undefined, "gpt-image-1", "gpt-image-1-mini"]) {
+        const res = await server.post("/jobs", body({ area: "kunde", task_id: "kunde/x", ...(model ? { model } : {}) }));
+        assert.equal(res.status, 201, res.text);
+        assert.equal(res.json.status, "needs_confirmation", `${model}: ${res.text}`);
+        const held = await server.post(`/jobs/${res.json.job_id}/run`, {});
+        assert.equal(held.status, 409, held.text);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(images.seen.length, 0, "nothing went to OpenAI");
+    });
+  });
+}

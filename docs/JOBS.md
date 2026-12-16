@@ -340,7 +340,8 @@ that asked).
      `gpt-image-1-mini`, 1024x1024, `quality: low`, a PNG with a transparent background) with the key of
      `OPENAI_API_KEY`. It costs money (about 0.01 $ a picture at quality low) and the prompt goes to OpenAI. Only
      with this setting does a model `gpt-image-*` run at all; with `svg` it fails before anything is sent. A private
-     area waits for the person's yes first, as every job does. `AI_DESKTOP_OPENAI_BASE_URL` (an origin) points the
+     area waits for the person's yes first, as every job does; a model `gpt-image-*` counts as a cloud model there
+     whatever a custom model of that id or `AI_DESKTOP_PREFIXES_OPENAI` says. `AI_DESKTOP_OPENAI_BASE_URL` (an origin) points the
      call elsewhere (a proxy, the stand-in of the tests); a key goes over plain http to this machine only.
 2. **The SVG and its check.** The prompt asks for one SVG document with a `viewBox` of the size, only shapes, no
    script, style, image, link or animation; the request's text stands in a fence of its own, as data. ai-desktop
@@ -349,7 +350,8 @@ that asked).
    above, one root `<svg>` with `xmlns="http://www.w3.org/2000/svg"` and a `viewBox`; the elements `svg g defs symbol
    use title desc path circle ellipse rect line polyline polygon text tspan stop linearGradient radialGradient
    clipPath mask` and the attributes of drawing (geometry, paint, text, gradients, `id`, `class`, `style`,
-   `transform`, ...) only; no `on...` attribute; `href`/`xlink:href` only to `#id`, `url()` only to `#id`; no
+   `transform`, ...) only; no `on...` attribute; `href`/`xlink:href` only to `#id`, `url()` only to `#id`; at most
+   32 `<use>`, none pointing to an element that holds a `<use>` (a copy of copies grows exponentially when drawn); no
    `javascript:`, `data:`, `http(s):`, `file:`, `@import` or `expression(` in any value; no DOCTYPE, entity, CDATA
    section or processing instruction (an XML declaration at the start is allowed), no character reference but
    `&amp; &lt; &gt; &quot; &apos;`. An answer that fails the check keeps no file: the job is `done` with

@@ -35,6 +35,8 @@ constexpr std::size_t kMaxPromptBytes = 2000;
 constexpr std::size_t kMaxSvgBytes = 64 * 1024;
 constexpr std::size_t kMaxSvgElements = 4000;
 constexpr std::size_t kMaxSvgDepth = 64;
+// At most this many <use> elements, none pointing to one that holds a <use> (check_svg).
+constexpr std::size_t kMaxSvgUses = 32;
 // A PNG of OpenAI (1024x1024) is about 1-3 MiB.
 constexpr std::size_t kMaxPngBytes = 8 * 1024 * 1024;
 
@@ -76,7 +78,8 @@ std::string extract_svg(const std::string& output);
 // the jobs, one root `<svg>` with xmlns of SVG and a viewBox; only the elements and attributes of an allow-list (shapes,
 // groups, gradients, clip paths, text); no `on...` attribute, no style element, no DOCTYPE, entity, CDATA or
 // processing instruction (an XML declaration at the very start is allowed); `href` only to `#id` of this document;
-// no `url(...)` but `url(#id)`; no character reference but `&amp; &lt; &gt; &quot; &apos;`.
+// no `url(...)` but `url(#id)`; no character reference but `&amp; &lt; &gt; &quot; &apos;`; at most kMaxSvgUses
+// `<use>`, none pointing to an element that holds a `<use>`.
 std::string check_svg(const std::string& svg);
 
 // "" when `bytes` start like a PNG and are at most kMaxPngBytes, else why not.

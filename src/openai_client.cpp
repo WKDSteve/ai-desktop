@@ -305,13 +305,15 @@ ImageResult generate_image(const std::string& prompt, const std::string& model, 
         result.error = endpoint.label + ": HTTP " + std::to_string(res->status);
         return result;
     }
-    const json data = parsed.value("data", json::array());
-    if (!data.is_array() || data.empty() || !data[0].is_object() || !data[0].contains("b64_json") ||
-        !data[0]["b64_json"].is_string()) {
+    // By reference: the picture is megabytes of base64, a copy of `data` would copy it.
+    const auto data = parsed.find("data");
+    const json* first = data != parsed.end() && data->is_array() && !data->empty() ? &(*data)[0] : nullptr;
+    const auto b64 = first && first->is_object() ? first->find("b64_json") : parsed.end();
+    if (!first || !first->is_object() || b64 == first->end() || !b64->is_string()) {
         result.error = endpoint.label + ": the answer holds no picture (data[0].b64_json)";
         return result;
     }
-    const std::string& encoded = data[0]["b64_json"].get_ref<const std::string&>();
+    const std::string& encoded = b64->get_ref<const std::string&>();
     if (encoded.size() > image::kMaxPngBytes / 3 * 4 + 8) {
         result.error = endpoint.label + ": the picture is larger than the limit";
         return result;
@@ -325,10 +327,15 @@ ImageResult generate_image(const std::string& prompt, const std::string& model, 
         result.error = endpoint.label + ": " + error;
         return result;
     }
-    const json usage = parsed.value("usage", json::object());
-    if (usage.is_object()) {
-        result.input_tokens = usage.value("input_tokens", 0L);
-        result.output_tokens = usage.value("output_tokens", 0L);
+    // The picture is paid for and good: a usage field of another type (null, a string) counts as 0 and never
+    // loses it (json::value would throw).
+    if (const auto usage = parsed.find("usage"); usage != parsed.end() && usage->is_object()) {
+        const auto tokens = [&usage](const char* name) {
+            const auto it = usage->find(name);
+            return it != usage->end() && it->is_number_integer() ? it->get<long>() : 0L;
+        };
+        result.input_tokens = tokens("input_tokens");
+        result.output_tokens = tokens("output_tokens");
     }
     result.png = std::move(png);
     result.ok = true;

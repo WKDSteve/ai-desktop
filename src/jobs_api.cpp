@@ -634,7 +634,9 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const s
     if (!job) {
         return {404, "no such job"};
     }
-    const bool local = models::resolve(model).local;
+    // run_image sends an image model of OpenAI to OpenAI whatever models::resolve says, so such a model is never
+    // local here: neither a custom model of that id nor AI_DESKTOP_PREFIXES_OPENAI may skip the question.
+    const bool local = models::resolve(model).local && !image::is_openai_model(model);
     if (!confirmed && !jobs::may_send(job->is_private, local)) {
         // hold() refuses a job that runs (also one started since the get() above); only a held job is announced.
         if (jobs::store().hold(id, model).ok()) {

@@ -602,30 +602,42 @@ bool Store::set_image(const std::string& id, std::uint64_t run, const json& imag
 }
 
 config::Status Store::answer_image(const std::string& id, bool accept, std::string* bytes, json* image) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    Job* job = find_locked(id);
-    if (!job) {
-        return {404, "no such job"};
-    }
-    if (job->status != Status::Done || job->image_file.empty() || !job->image.is_object()) {
-        return {409, "the job has no picture waiting for an answer"};
-    }
-    if (accept) {
-        std::string data;
-        if (!image::read_file(job->image_file, data)) {
-            return {409, "the file of the picture is gone"};
+    // The file (up to kMaxPngBytes) is read and removed outside the lock: only its path is taken under it, and the
+    // answer counts only if the job still holds that file afterwards (a second answer, a new run or a removal of
+    // the job in between wins, and this one gets 409).
+    std::string file;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Job* job = find_locked(id);
+        if (!job) {
+            return {404, "no such job"};
         }
-        if (bytes) {
-            *bytes = std::move(data);
+        if (job->status != Status::Done || job->image_file.empty() || !job->image.is_object()) {
+            return {409, "the job has no picture waiting for an answer"};
+        }
+        file = job->image_file;
+    }
+    std::string data;
+    if (accept && !image::read_file(file, data)) {
+        return {409, "the file of the picture is gone"};
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        Job* job = find_locked(id);
+        if (!job || job->image_file != file) {
+            return {409, "the job has no picture waiting for an answer"};
+        }
+        job->image_file.clear();
+        job->image["state"] = accept ? "accepted" : "rejected";
+        job->image.erase("file");
+        job->updated = usage::now_iso8601();
+        if (image) {
+            *image = job->image;
         }
     }
-    image::remove_file(job->image_file);
-    job->image_file.clear();
-    job->image["state"] = accept ? "accepted" : "rejected";
-    job->image.erase("file");
-    job->updated = usage::now_iso8601();
-    if (image) {
-        *image = job->image;
+    image::remove_file(file);
+    if (accept && bytes) {
+        *bytes = std::move(data);
     }
     return {};
 }

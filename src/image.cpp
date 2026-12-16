@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <system_error>
 
@@ -85,6 +86,9 @@ std::string value_error(const std::string& name, const std::string& value) {
             return "attribute " + name + " must point to #id of this document";
         }
     }
+    // A deny-list on top of the allow-lists, not the safety itself: an <img> loads nothing an SVG names, and
+    // GET /jobs/<id>/image serves it with the CSP default-src 'none' and sandbox. Not every way to name a resource
+    // in CSS is in it (image("//host/x")).
     for (const char* bad : {"javascript:", "vbscript:", "data:", "http:", "https:", "file:", "@import", "expression(", "image-set(", "src(",
                             "<", "\\"}) {
         if (low.find(bad) != std::string::npos) {
@@ -213,7 +217,15 @@ std::string check_svg(const std::string& svg) {
         return "the SVG " + error;
     }
     std::vector<std::string> open;
+    // The id of each open element ("" without one), beside `open`.
+    std::vector<std::string> open_ids;
     std::size_t elements = 0;
+    // <use> copies what it points to when it is drawn: a <use> of a group of <use>s of a group ... grows
+    // exponentially from a small file. So at most kMaxSvgUses of them, and none may point to an element that holds a
+    // <use> (or is one): a copy never copies again.
+    std::size_t uses = 0;
+    std::set<std::string> holds_use;
+    std::vector<std::string> use_targets;
     bool root_seen = false;
     bool root_closed = false;
     std::size_t i = 0;
@@ -279,6 +291,7 @@ std::string check_svg(const std::string& svg) {
                 return "the end tag of " + name + " does not match";
             }
             open.pop_back();
+            open_ids.pop_back();
             if (open.empty()) {
                 root_closed = true;
             }
@@ -298,6 +311,8 @@ std::string check_svg(const std::string& svg) {
         bool has_xmlns = false;
         bool has_viewbox = false;
         std::vector<std::string> seen;
+        std::string id_value;
+        std::string href_value;
         bool self_closing = false;
         while (true) {
             const std::size_t before = j;
@@ -360,6 +375,11 @@ std::string check_svg(const std::string& svg) {
                 return "the attribute " + attr + " twice in <" + name + ">";
             }
             seen.push_back(attr);
+            if (attr == "id") {
+                id_value = value;
+            } else if (attr == "href" || attr == "xlink:href") {
+                href_value = value.size() > 1 ? value.substr(1) : "";  // value_error below wants #id
+            }
             if (attr == "xmlns") {
                 if (value != "http://www.w3.org/2000/svg") {
                     return "xmlns must be http://www.w3.org/2000/svg";
@@ -392,8 +412,25 @@ std::string check_svg(const std::string& svg) {
         if (++elements > kMaxSvgElements) {
             return "more than " + std::to_string(kMaxSvgElements) + " elements";
         }
+        if (name == "use") {
+            if (++uses > kMaxSvgUses) {
+                return "more than " + std::to_string(kMaxSvgUses) + " <use> elements";
+            }
+            if (!href_value.empty()) {
+                use_targets.push_back(href_value);
+            }
+            if (!id_value.empty()) {
+                holds_use.insert(id_value);
+            }
+            for (const std::string& above : open_ids) {
+                if (!above.empty()) {
+                    holds_use.insert(above);
+                }
+            }
+        }
         if (!self_closing) {
             open.push_back(name);
+            open_ids.push_back(id_value);
             if (open.size() > kMaxSvgDepth) {
                 return "elements nested deeper than " + std::to_string(kMaxSvgDepth);
             }
@@ -407,6 +444,11 @@ std::string check_svg(const std::string& svg) {
     }
     if (!open.empty()) {
         return "the element <" + open.back() + "> does not end";
+    }
+    for (const std::string& target : use_targets) {
+        if (holds_use.count(target) != 0) {
+            return "a <use> points to #" + target + ", which holds a <use> itself";
+        }
     }
     return "";
 }
