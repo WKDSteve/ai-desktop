@@ -1063,6 +1063,7 @@ int main(int argc, char** argv) {
     announce_to_family(svr);
     // What an earlier ai-desktop left behind (a crash, a killed process): only now that the port is this server's.
     ai_desktop::jobs_api::sweep_worktrees();
+    ai_desktop::jobs_api::sweep_images();
 
 #ifdef AI_DESKTOP_TRAY
     {

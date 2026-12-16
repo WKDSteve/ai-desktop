@@ -53,4 +53,8 @@ void shutdown();
 // server that holds it.
 void sweep_worktrees();
 
+// Removes the pictures of image jobs an earlier run left (an end without cleanup); call it before the server takes
+// requests.
+void sweep_images();
+
 }  // namespace ai_desktop::jobs_api

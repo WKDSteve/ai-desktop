@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "config.hpp"
+#include "image.hpp"
 #include "nlohmann/json.hpp"
 
 // Jobs from the other apps of the family (tasks-desktop, tasks.nvim): a task, as Markdown, handed to ai-desktop either
@@ -44,7 +45,7 @@ enum class Mode { Prefill, Run };
 // What the job asks for. `handoff` (the default) hands over a task to work on; the others are named now so the
 // channel stays one, and get their own prompts in tasks of their own: until then they run with the prompt of a
 // hand-over and the dashboard shows the kind.
-constexpr const char* kKinds[] = {"handoff", "review-done", "draft-task", "prepare-decision", "split-plan"};
+constexpr const char* kKinds[] = {"handoff", "review-done", "draft-task", "prepare-decision", "split-plan", "image"};
 bool valid_kind(const std::string& kind);
 
 // What a family app sends. `markdown` is the task file; the other fields say where it comes from.
@@ -60,6 +61,7 @@ struct Request {
     std::string model;     // optional: the model of a run; "" = default_model of the settings
     bool private_hint = false;  // the caller knows the area is private
     nlohmann::json choices;     // draft-task only: the values the vault allows (draft::parse_choices); else null
+    image::Options image;       // image only: size and style (image::parse_options)
 };
 
 // Checks text against the rules of tools/check-control-chars.py: valid UTF-8, no C0 control but (with
@@ -106,6 +108,9 @@ struct Job {
     std::string draft_error; // draft-task: why the answer gave no draft
     nlohmann::json summary;  // handoff: the checked summary of the run (src/summary.hpp), once it ended with one
     std::string summary_error; // handoff: why the run gave no summary
+    nlohmann::json image;      // image: the metadata of the picture (image::metadata), its `state` as the caller answered
+    std::string image_file;    // image: the file of the picture while it waits for an answer; "" after it
+    std::string image_error;   // image: why the run gave no picture
     std::string created;     // UTC, YYYY-MM-DDTHH:MM:SSZ
     std::string updated;
 };
@@ -146,6 +151,13 @@ public:
     void set_draft(const std::string& id, std::uint64_t run, const nlohmann::json& draft, const std::string& error);
     // Keeps the summary of a running handoff (or why there is none); call it before finish().
     void set_summary(const std::string& id, std::uint64_t run, const nlohmann::json& summary, const std::string& error);
+    // Keeps the picture of a running image job (its file and metadata, or why there is none); call it before
+    // finish(). False when the run is no longer current (cancelled, removed, run again): the caller removes its file.
+    bool set_image(const std::string& id, std::uint64_t run, const nlohmann::json& image, const std::string& file,
+                   const std::string& error);
+    // The caller's answer to a picture: `accept` hands over its bytes (`bytes`, `image` with state accepted), a
+    // rejection only removes it. Either way the file goes. 404 unknown job, 409 when it has no picture waiting.
+    config::Status answer_image(const std::string& id, bool accept, std::string* bytes, nlohmann::json* image);
     // Cancels a running job: 404 unknown, 409 when it does not run.
     config::Status cancel(const std::string& id);
 

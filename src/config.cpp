@@ -51,6 +51,9 @@ constexpr SettingDef kSettings[] = {
     {"claude_cli", "AI_DESKTOP_CLAUDE_CLI", ""},
     {"tasks_cli", "AI_DESKTOP_TASKS_CLI", ""},
     {"testing_cli", "AI_DESKTOP_TESTING_CLI", ""},
+    // How an image job draws (docs/JOBS.md "Images"): "svg", an SVG of a local model (the prompt stays on this
+    // machine), or "openai", OpenAI's Images API (gpt-image; costs money, the prompt goes to OpenAI).
+    {"image_backend", "AI_DESKTOP_IMAGE_BACKEND", "svg"},
 };
 
 // Largest context window accepted; current models top out at about a million tokens.
@@ -318,6 +321,10 @@ Status validate(const std::string& key, std::string& value) {
             if (c < 0x20 || c == 0x7f) {
                 return {400, key + ": must not contain control characters"};
             }
+        }
+    } else if (key == "image_backend") {
+        if (value != "svg" && value != "openai") {
+            return {400, "image_backend: must be one of svg, openai"};
         }
     } else if (key == "jobs") {
         if (value != "on" && value != "off") {

@@ -104,6 +104,9 @@ export async function startServer({ env = {}, args = [], port, configDir, bin = 
       AI_DESKTOP_JOBS: "",
       AI_DESKTOP_PRIVATE_AREAS: "",
       AI_DESKTOP_JOBS_MODEL: "",
+      // An image job draws an SVG with a local model unless a test names the backend; OpenAI is only ever a stand-in.
+      AI_DESKTOP_IMAGE_BACKEND: "",
+      AI_DESKTOP_OPENAI_BASE_URL: "",
       // The default model of the machine the tests run on (a developer's or a runner's user environment) must not
       // reach the server: a test that wants one names it in `env`.
       AI_DESKTOP_DEFAULT_MODEL: "",

@@ -19,10 +19,12 @@
 #include "config.hpp"
 #include "control_secret.hpp"
 #include "draft.hpp"
+#include "image.hpp"
 #include "jobs.hpp"
 #include "legacy.hpp"
 #include "models.hpp"
 #include "ollama_client.hpp"
+#include "openai_client.hpp"
 #include "process.hpp"
 #include "review.hpp"
 #include "session.hpp"
@@ -88,10 +90,15 @@ bool dashboard_or_secret(const httplib::Request& req, httplib::Response& res, co
     return false;
 }
 
-// The model of a job that names none: jobs_model (claude-code unless set), else default_model.
-std::string model_or_default(const std::string& model) {
+// The model of a job that names none: jobs_model (claude-code unless set), else default_model. An image job draws
+// with the backend of the setting image_backend: the first model of OpenAI's Images API, else default_model (an SVG).
+std::string model_or_default(const std::string& model, const std::string& kind) {
     if (!model.empty()) {
         return model;
+    }
+    if (kind == image::kKind) {
+        return config::effective("image_backend") == image::kBackendOpenAI ? image::kOpenAIModels[0]
+                                                                           : ollama::default_model();
     }
     const std::string jobs_model = config::effective("jobs_model");
     return jobs_model.empty() ? ollama::default_model() : jobs_model;
@@ -445,6 +452,89 @@ void run_draft(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
     jobs::store().finish(id, run, error);
 }
 
+// Keeps the picture of a run in its file and in the job; a run that is no longer current removes its file again.
+void keep_image(const std::string& id, std::uint64_t run, const jobs::Job& job, const std::string& format,
+                const std::string& bytes, int width, const std::string& backend, const std::string& model) {
+    std::string path;
+    if (const std::string error = image::write_file(id, run, format, bytes, path); !error.empty()) {
+        jobs::store().set_image(id, run, nullptr, "", error);
+        return;
+    }
+    const nlohmann::json meta = image::metadata(format, bytes, path, job.request.image, width, backend, model);
+    if (!jobs::store().set_image(id, run, meta, path, "")) {
+        image::remove_file(path);
+    }
+}
+
+// An image (`image`, src/image.hpp). The model decides the backend: a model of OpenAI's Images API only when the
+// setting image_backend is openai, else an SVG of a local model. Nothing is sent to a service outside this machine
+// without that setting, whatever model the job names. The picture is kept as a file until the caller answers.
+void run_image(const HooksPtr& hooks, const std::string& id, std::uint64_t run, const jobs::Job& job) {
+    const jobs::Request& request = job.request;
+    const std::string& model = job.model;
+    // The dashboard may have changed the prompt since the job came: the bounds of POST /jobs once more.
+    if (request.markdown.size() > image::kMaxPromptBytes ||
+        request.markdown.find_first_not_of(" \t\r\n") == std::string::npos) {
+        jobs::store().finish(id, run, "the prompt of an image is 1 to " + std::to_string(image::kMaxPromptBytes) +
+                                          " bytes: nothing was sent");
+        return;
+    }
+    if (image::is_openai_model(model)) {
+        if (config::effective("image_backend") != image::kBackendOpenAI) {
+            jobs::store().finish(id, run, "the setting image_backend is not openai, so the prompt goes to no service "
+                                          "outside this machine: nothing was sent");
+            return;
+        }
+        jobs::store().describe(id, run, "model", "image: OpenAI Images API, " + model + ", quality low", nullptr);
+        const auto started = std::chrono::steady_clock::now();
+        const openai::ImageResult result =
+            openai::generate_image(image::openai_prompt(request.markdown, request.image), model, image::kOpenAISize,
+                                   180000, openai::images_endpoint());
+        const long duration_ms = static_cast<long>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+        if (hooks->usage) {
+            hooks->usage("openai", model, result.ok, result.input_tokens, result.output_tokens, duration_ms);
+        }
+        if (!still_running(id, run)) {
+            return;
+        }
+        if (!result.ok) {
+            jobs::store().finish(id, run, result.error);
+            return;
+        }
+        jobs::store().append(id, run,
+                             "▸ PNG " + std::to_string(image::kOpenAISize) + "x" + std::to_string(image::kOpenAISize) +
+                                 ", " + std::to_string(result.png.size()) + " bytes\n");
+        keep_image(id, run, job, "png", result.png, image::kOpenAISize, image::kBackendOpenAI, model);
+        jobs::store().finish(id, run, "");
+        return;
+    }
+    if (!models::resolve(model).local) {
+        jobs::store().finish(id, run, "an image is drawn as SVG by a local model only, and " + model +
+                                          " is not local: nothing was sent");
+        return;
+    }
+    jobs::store().describe(id, run, "model", "image: SVG of " + model, nullptr);
+    const std::string error =
+        run_once(hooks, id, run, image::svg_prompt(request.markdown, request.image), image::svg_system(), model);
+    if (!error.empty()) {
+        jobs::store().finish(id, run, error);
+        return;
+    }
+    const auto now = jobs::store().get(id);
+    if (!now) {
+        return;
+    }
+    const std::string svg = image::extract_svg(now->output);
+    if (const std::string why = image::check_svg(svg); !why.empty()) {
+        // The run answered: it is done, but without a picture, and says why (as a draft says draft_error).
+        jobs::store().set_image(id, run, nullptr, "", why);
+    } else {
+        keep_image(id, run, job, "svg", svg, request.image.size, image::kBackendSvg, model);
+    }
+    jobs::store().finish(id, run, "");
+}
+
 // The run of a job that Store::start() moved to Running, on a thread of its own: a review, Claude Code for the agent
 // model (when it, the tasks command and its brief are there), else one answer of the model.
 void run_job(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
@@ -460,6 +550,10 @@ void run_job(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
     }
     if (request.kind == draft::kKind) {
         run_draft(hooks, id, run, *job);
+        return;
+    }
+    if (request.kind == image::kKind) {
+        run_image(hooks, id, run, *job);
         return;
     }
     if (!agent::is_agent_model(model)) {
@@ -623,7 +717,9 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         const bool is_draft = request.kind == draft::kKind;
         const bool is_private = is_draft || jobs::is_private(request.area, request.private_hint);
         const bool run = request.mode == jobs::Mode::Run;
-        const std::string model = model_or_default(request.model);
+        // A picture is answered to the app that asked, as a draft is.
+        const bool to_caller = is_draft || request.kind == image::kKind;
+        const std::string model = model_or_default(request.model, request.kind);
         const std::string id = jobs::store().add(std::move(request), is_private);
         json out = {{"job_id", id}, {"private", is_private}};
         if (run) {
@@ -639,8 +735,8 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         if (const auto job = jobs::store().get(id)) {
             out["status"] = jobs::status_name(job->status);
         }
-        // A draft is answered to the form that asked; the dashboard does not come to the front for it.
-        if (!is_draft) {
+        // A draft or a picture is answered to the app that asked; the dashboard does not come to the front for it.
+        if (!to_caller) {
             hooks->show(id);
         }
         api::send_json(res, 201, out);
@@ -711,7 +807,9 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         }
         const bool confirmed = body.contains("confirm_private") && body["confirm_private"] == true;
         const std::string id = req.matches[1].str();
-        const config::Status st = run_or_hold(hooks, id, model_or_default(model), confirmed, markdown);
+        const auto before = jobs::store().get(id);
+        const std::string kind = before ? before->request.kind : std::string();
+        const config::Status st = run_or_hold(hooks, id, model_or_default(model, kind), confirmed, markdown);
         if (!st.ok()) {
             json error = {{"error", {{"message", st.message}}}};
             if (const auto job = jobs::store().get(id)) {
@@ -744,6 +842,58 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         res.status = 204;
     });
 
+    // The picture of an image job while it waits for an answer: its bytes, for the caller to show as <img> (never as a
+    // document: the headers forbid scripts, sniffing and caching).
+    server.Get(std::string("/jobs/") + kIdPattern + "/image", [hooks](const httplib::Request& req,
+                                                                      httplib::Response& res) {
+        if (!own_host(req, res, hooks->port) || !dashboard_or_secret(req, res, *hooks)) {
+            return;
+        }
+        const auto job = jobs::store().get(req.matches[1].str());
+        if (!job) {
+            api::send_error(res, 404, "no such job");
+            return;
+        }
+        std::string bytes;
+        if (job->image_file.empty() || !job->image.is_object() || !image::read_file(job->image_file, bytes)) {
+            api::send_error(res, 404, "the job has no picture waiting for an answer");
+            return;
+        }
+        // In place of the dashboard's policy (main.cpp puts it, and nosniff, on every answer before the handler):
+        // opened as a document, the picture runs nothing and reaches nothing.
+        res.headers.erase("Content-Security-Policy");
+        res.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        res.set_header("Cache-Control", "no-store");
+        res.set_header("Content-Disposition", "attachment");
+        res.set_content(bytes, job->image.value("media_type", "application/octet-stream"));
+    });
+
+    // The caller's answer to a picture. accept: its bytes in base64 and the metadata; the caller writes them where it
+    // keeps them (ai-desktop never writes into a vault). reject: nothing is kept. Either way the file goes.
+    for (const char* answer : {"accept", "reject"}) {
+        const bool accept = std::string(answer) == "accept";
+        server.Post(std::string("/jobs/") + kIdPattern + "/image/" + answer,
+                    [hooks, accept](const httplib::Request& req, httplib::Response& res) {
+                        if (!own_host(req, res, hooks->port) || !dashboard_or_secret(req, res, *hooks)) {
+                            return;
+                        }
+                        const std::string id = req.matches[1].str();
+                        std::string bytes;
+                        nlohmann::json meta;
+                        if (const auto st = jobs::store().answer_image(id, accept, &bytes, &meta); !st.ok()) {
+                            api::send_error(res, st.http, st.message);
+                            return;
+                        }
+                        hooks->event("job", "jobs", id);
+                        json out = {{"job_id", id}, {"image", meta}};
+                        if (accept) {
+                            out["data"] = image::base64_encode(bytes);
+                        }
+                        res.set_header("Cache-Control", "no-store");
+                        api::send_json(res, 200, out);
+                    });
+    }
+
     // Stops a running job: an agent's process tree ends, one answer is no longer shown.
     server.Post(std::string("/jobs/") + kIdPattern + "/cancel", [hooks](const httplib::Request& req,
                                                                         httplib::Response& res) {
@@ -774,12 +924,28 @@ void shutdown() {
         }
     }
     try {
+        // The pictures waiting for an answer: the jobs end with the server, so nobody can answer them any more.
+        image::sweep();
+    } catch (...) {
+        // The next start sweeps again.
+    }
+    try {
         for (const auto& line : worktree::sweep(worktree_root(), "the end of ai-desktop")) {
             std::cout << "ai-desktop: " << line << "\n";
         }
     } catch (const std::exception& e) {
         // The console handler calls this: nothing may escape. The next start sweeps again.
         std::cerr << "ai-desktop: removing the worktrees of the jobs failed: " << e.what() << "\n";
+    }
+}
+
+void sweep_images() {
+    try {
+        if (const std::size_t removed = image::sweep(); removed > 0) {
+            std::cout << "ai-desktop: removed " << removed << " picture(s) of image jobs of an earlier run\n";
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "ai-desktop: removing the pictures of earlier image jobs failed: " << e.what() << "\n";
     }
 }
 

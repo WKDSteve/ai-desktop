@@ -37,10 +37,11 @@ Content-Type: application/json
 | `vault` | yes | the folder of the vault, one line, up to 1024 bytes (shown and passed on, never opened by ai-desktop) |
 | `area` | yes | `[A-Za-z0-9._-]`, up to 100 bytes; empty for a `draft-task` whose area is not chosen yet |
 | `mode` | yes | `prefill` (stands in the dashboard, nothing runs) or `run` (runs at once) |
-| `kind` | no | `handoff` (default), `review-done`, `draft-task`, `prepare-decision`, `split-plan`; see below |
+| `kind` | no | `handoff` (default), `review-done`, `draft-task`, `prepare-decision`, `split-plan`, `image`; see below |
 | `model` | no | the model of a run: `claude-code` (or `claude-code:<model>`) runs Claude Code with the brief of the tasks family, any other model answers once (see "Runs"); empty: the setting `jobs_model` (`claude-code` unless set) |
 | `private` | no | `true` when the caller knows the area is private (see "Private areas") |
 | `choices` | `draft-task` only | the values the vault allows: `{areas, kinds, tags?, categories?, plans?}`, see "Drafts"; refused on any other kind |
+| `image` | `image` only, optional | `{size?, style?}`: `size` 64, 128, 256 (default), 512 or 1024 pixels, `style` `badge` (the only one); see "Images"; refused on any other kind |
 
 Every text is valid UTF-8 and holds no control or invisible character, the same rule as
 `tools/check-control-chars.py`: no C0 control (in `markdown` line feed, carriage return and tab are allowed), no DEL,
@@ -50,7 +51,8 @@ field is refused. The whole body is at most 320 KiB.
 `kind` names what the job asks for, so the family has one channel: `handoff` hands over a task to work on,
 `review-done` checks a finished task against its acceptance (see "Reviews"), `prepare-decision` prepares a task that
 waits for a decision (see "Decisions"), `split-plan` splits a plan into task drafts (see "Splitting a plan"),
-`draft-task` turns a free text into the fields of a new task (see "Drafts").
+`draft-task` turns a free text into the fields of a new task (see "Drafts"), `image` draws a small badge from a short
+prompt (see "Images").
 
 Answer `201`:
 
@@ -84,7 +86,8 @@ that is not local; the job waits in the dashboard, `note` says why). A `run` whi
 
 All of them refuse a foreign `Host` (`403`) and a request without the proof they want (`401`; see "The login of the
 dashboard"). The jobs live in memory only: a task can be private, so nothing of it is
-written to disk, and the jobs are gone when the server ends (at most 100; the oldest that does not run goes first).
+written to disk (only the picture of an image job waits in a file of its own until it is answered, see "Images"), and
+the jobs are gone when the server ends (at most 100; the oldest that does not run goes first).
 A run is metadata in the usage log like every `/ask/stream` (never its text); a run of Claude Code is logged with
 the provider `claude-code` and the tokens of its result.
 
@@ -321,6 +324,67 @@ title, or a control character (the character rule above) makes the whole draft i
 nothing is filled in. The caller checks the values once more against its own lists (they may have changed), fills its
 form, and the person creates the task with the form's own button: ai-desktop never writes a task.
 
+## Images (`kind: image`)
+
+A short prompt (`markdown`, at most 2000 bytes, not empty: "ein roter Stern auf einem Pferd") becomes a square badge
+(`src/image.cpp`), for a caller such as tasks-desktop to accept or reject. `task_id`, `title`, `vault` and `area` say
+what the badge is for, as in every job; the dashboard does not come to the front for it (the answer goes to the app
+that asked).
+
+1. **The backend.** The setting `image_backend` (`AI_DESKTOP_IMAGE_BACKEND`) decides, and the default keeps the
+   prompt on this machine:
+   - `svg` (default): a language model draws an SVG. The model is the job's `model`, else `default_model`; it must be
+     local (Ollama, or a custom model on a loopback address), else the job fails with "nothing was sent". Free, and
+     the prompt never leaves the machine.
+   - `openai`: OpenAI's Images API (`POST /v1/images/generations`, model `gpt-image-1` unless the job names
+     `gpt-image-1-mini`, 1024x1024, `quality: low`, a PNG with a transparent background) with the key of
+     `OPENAI_API_KEY`. It costs money (about 0.01 $ a picture at quality low) and the prompt goes to OpenAI. Only
+     with this setting does a model `gpt-image-*` run at all; with `svg` it fails before anything is sent. A private
+     area waits for the person's yes first, as every job does. `AI_DESKTOP_OPENAI_BASE_URL` (an origin) points the
+     call elsewhere (a proxy, the stand-in of the tests); a key goes over plain http to this machine only.
+2. **The SVG and its check.** The prompt asks for one SVG document with a `viewBox` of the size, only shapes, no
+   script, style, image, link or animation; the request's text stands in a fence of its own, as data. ai-desktop
+   takes the document from the first `<svg` to the last `</svg>` of the answer and keeps it only when it passes an
+   allow-list (`image::check_svg`): at most 64 KiB and 4000 elements, nested at most 64 deep, the character rule
+   above, one root `<svg>` with `xmlns="http://www.w3.org/2000/svg"` and a `viewBox`; the elements `svg g defs symbol
+   use title desc path circle ellipse rect line polyline polygon text tspan stop linearGradient radialGradient
+   clipPath mask` and the attributes of drawing (geometry, paint, text, gradients, `id`, `class`, `style`,
+   `transform`, ...) only; no `on...` attribute; `href`/`xlink:href` only to `#id`, `url()` only to `#id`; no
+   `javascript:`, `data:`, `http(s):`, `file:`, `@import` or `expression(` in any value; no DOCTYPE, entity, CDATA
+   section or processing instruction (an XML declaration at the start is allowed), no character reference but
+   `&amp; &lt; &gt; &quot; &apos;`. An answer that fails the check keeps no file: the job is `done` with
+   `image_error` saying why (as a draft has `draft_error`). A PNG of OpenAI must start with the signature of PNG and
+   be at most 8 MiB.
+3. **The file.** The picture is written to `<config>/images/<job id>-<run>.svg|png` and the job shows its metadata
+   (in the list too):
+
+```json
+"image": {
+  "schema": "ai-desktop-image/1", "state": "ready",
+  "format": "svg", "media_type": "image/svg+xml", "file": "C:/Users/.../ai-desktop/images/3f9c0a1b2c3d4e5f-1.svg",
+  "bytes": 812, "size": 256, "width": 256, "height": 256, "style": "badge",
+  "backend": "svg", "model": "llama3.1:8b-q5_K_M", "created": "2026-12-16T09:12:00Z"
+}
+```
+
+   `size` is what was asked, `width`/`height` what was drawn (an SVG scales; OpenAI draws 1024). `image_options`
+   repeats the request's `{size, style}`.
+4. **The answer of the caller** (the dashboard's session token or the control secret, like every route of a job):
+
+| Route | What |
+|---|---|
+| `GET /jobs/<id>/image` | the bytes while the picture waits (`404` after), with `Content-Type` of its format, `Cache-Control: no-store`, `Content-Disposition: attachment` and the policy `default-src 'none'; style-src 'unsafe-inline'; sandbox`: shown as `<img>` (or from a `blob:`), it is a picture; opened as a document, it runs nothing |
+| `POST /jobs/<id>/image/accept` | `{job_id, image, data}`: `data` the bytes in base64, `image.state` `accepted`; the file goes. The caller writes the bytes where it keeps them (tasks-desktop: in the vault, after the person's yes) |
+| `POST /jobs/<id>/image/reject` | `{job_id, image}` with `state` `rejected`; the file goes |
+
+   Both answers are once only (`409` after, or when the job has no picture). The file also goes when the job is put
+   away (`DELETE /jobs/<id>`), runs again, is pushed out of the store (100 jobs), and with the server's end; a start
+   after an end without cleanup removes what is left in the folder. **ai-desktop never writes a picture into a vault:**
+   nothing lands there without the caller's acceptance.
+
+Why a file and not the job's memory: a PNG is up to a few MiB and the caller may want to show it before it answers;
+the file lives in the person's config folder and only as long as the question is open.
+
 ## The control secret
 
 At every start ai-desktop makes 32 random bytes (the random source of the system: `BCryptGenRandom`, `/dev/urandom`)
@@ -381,6 +445,7 @@ against a program of the person that means harm.
 | `claude_cli` | `AI_DESKTOP_CLAUDE_CLI` | (PATH) | absolute path of Claude Code |
 | `tasks_cli` | `AI_DESKTOP_TASKS_CLI` | (PATH) | absolute path of the tasks command (`bin/tasks` of tasks.nvim) |
 | `testing_cli` | `AI_DESKTOP_TESTING_CLI` | (PATH) | absolute path of the testing command (`bin/testing` of testing.nvim), asked by a review for the hosted CI |
+| `image_backend` | `AI_DESKTOP_IMAGE_BACKEND` | `svg` | how an image job draws: `svg` (a local model, the prompt stays here) or `openai` (gpt-image, costs money, the prompt goes to OpenAI); see "Images" |
 
 The first two are in the dashboard under "Settings of the jobs"; all are in `GET/PUT /settings`.
 
@@ -455,6 +520,8 @@ dashboard"); an `Origin` proves nothing. Open on purpose: the ai.nvim contract (
 | A family app gone wrong | flood the dashboard, send huge or hostile text | 10 jobs a minute (counted after the secret, so a stranger cannot use them up), 320 KiB a body, 100 jobs kept, 2 runs at once; every text follows the character rule above (no bidi trick, no escape sequence for a terminal); the page shows the text as text only (Trusted Types, `textContent`/`value`). |
 | A stolen old secret | replay it | a new secret at every start; the file is removed at the end. |
 | A cloud provider | gets a private task | only after the person said yes in the dashboard; a local model needs no question. |
+| OpenAI's Images API | gets the prompt of a badge, costs money | only with the setting `image_backend = openai` (the default `svg` draws with a local model and refuses a cloud model before anything is sent); a private area asks first as above. |
+| A model's SVG | a picture that runs a script or loads something from outside when shown | the allow-list of "Images" (no script, style, event attribute, outside reference or entity), and the picture is meant to be shown as `<img>` only (which runs no script at all); its route answers with a sandbox policy, `nosniff` and as an attachment. |
 | A review that writes | the review agent changes the task or the code it checks | the session has only Read, Glob and Grep (`--tools`) and no MCP server (`--strict-mcp-config`), the writing ones are refused explicitly as well (`--disallowedTools`), no shell; ai-desktop runs only `git show` itself; the result goes to the task only after the person's yes. |
 | Focus theft | a job steals the focus at a bad moment | ai-desktop never takes the focus on its own: only with the right the sending app granted at the person's click. |
 | The agent (Claude Code) | it writes in the vault and the repository of the area, runs `tasks` and `git` (commit and push as the person) | it runs as the person, in the folders of the task (the file tools; see below for git): in the repository of the area only in a git worktree of its run (made from `origin/main`, removed at the end), so its file tools never reach the shared checkout and a careless `git add -A` cannot take another session's uncommitted work into its commit (it shares the repository's refs, config and hooks, so `git -C` still reaches the checkout), with the tools of its list (the shell tool only for `tasks`, `git` and the `ci commit` / `ci land` of the checks, no web tool, no MCP server; print mode refuses the rest) and the person's own Claude Code settings. **This is no sandbox:** `git` with `Write` can start any program as the person (and so can `scripts/test.sh ci commit`, since the agent can write that file of the repository), e.g. a hook it writes into `.git/hooks` and then triggers with `git commit`, `core.hooksPath`, `core.sshCommand` or an alias `!...` it sets with `git config` (`git -c` for one call and `git push --no-verify` are refused since 2026-11-21, which stops a mistake, not this), and git reaches any remote it is told to; so whatever such a program can do (network, files outside the task's folders), a steered agent can do too; it claims under its own name (`ai-desktop:<job>`), so a task it holds shows who; a claim of somebody else stops it (the brief says so). A run is started by a family app with the secret or by the person in the dashboard, never by a page. Stop ends it with its whole process tree (a job object on Windows, a process group elsewhere), and so does the end of ai-desktop. |

@@ -5,8 +5,11 @@
 
 #include <cstdlib>
 
+#include "config.hpp"
 #include "http_pool.hpp"
 #include "httplib.h"
+#include "image.hpp"
+#include "legacy.hpp"
 #include "net_util.hpp"
 #include "secrets.hpp"
 
@@ -254,6 +257,82 @@ std::string ask_stream(const std::string& prompt,
         }
     }
     return "";
+}
+
+Endpoint images_endpoint() {
+    Endpoint endpoint = default_endpoint();
+    if (const char* url = legacy::env("AI_DESKTOP_OPENAI_BASE_URL")) {
+        std::string origin = url;
+        if (config::normalize_http_origin(origin)) {
+            endpoint.base_url = origin;
+        }
+    }
+    return endpoint;
+}
+
+ImageResult generate_image(const std::string& prompt, const std::string& model, int size, int timeout_ms,
+                           const Endpoint& endpoint) {
+    ImageResult result;
+    if (endpoint.key_required && endpoint.api_key.empty()) {
+        result.error = endpoint.label + ": " + endpoint.missing_key_message;
+        return result;
+    }
+    if (std::string refused = key_transport_error(endpoint); !refused.empty()) {
+        result.error = refused;
+        return result;
+    }
+    const std::string edge = std::to_string(size);
+    const json body = {{"model", model},     {"prompt", prompt},           {"n", 1},
+                       {"size", edge + "x" + edge}, {"quality", "low"}, {"output_format", "png"},
+                       {"background", "transparent"}};
+    auto& cli = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto res = cli.Post(endpoint.path_prefix + "/images/generations", auth_headers(endpoint), body.dump(),
+                        "application/json");
+    if (!res) {
+        result.error = endpoint.label + ": " + httplib::to_string(res.error());
+        return result;
+    }
+    const json parsed = json::parse(res->body, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        result.error = endpoint.label + ": invalid JSON response (HTTP " + std::to_string(res->status) + ")";
+        return result;
+    }
+    if (parsed.contains("error")) {
+        result.error = endpoint.label + ": " + error_text(parsed["error"]);
+        return result;
+    }
+    if (res->status != 200) {
+        result.error = endpoint.label + ": HTTP " + std::to_string(res->status);
+        return result;
+    }
+    const json data = parsed.value("data", json::array());
+    if (!data.is_array() || data.empty() || !data[0].is_object() || !data[0].contains("b64_json") ||
+        !data[0]["b64_json"].is_string()) {
+        result.error = endpoint.label + ": the answer holds no picture (data[0].b64_json)";
+        return result;
+    }
+    const std::string& encoded = data[0]["b64_json"].get_ref<const std::string&>();
+    if (encoded.size() > image::kMaxPngBytes / 3 * 4 + 8) {
+        result.error = endpoint.label + ": the picture is larger than the limit";
+        return result;
+    }
+    std::string png;
+    if (!image::base64_decode(encoded, png)) {
+        result.error = endpoint.label + ": the picture is not base64";
+        return result;
+    }
+    if (std::string error = image::check_png(png); !error.empty()) {
+        result.error = endpoint.label + ": " + error;
+        return result;
+    }
+    const json usage = parsed.value("usage", json::object());
+    if (usage.is_object()) {
+        result.input_tokens = usage.value("input_tokens", 0L);
+        result.output_tokens = usage.value("output_tokens", 0L);
+    }
+    result.png = std::move(png);
+    result.ok = true;
+    return result;
 }
 
 }  // namespace ai_desktop::openai

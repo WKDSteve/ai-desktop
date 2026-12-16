@@ -465,7 +465,10 @@ verschicken, baut Gemini den Pfad direkt aus dem Modellnamen
   mit Folgen, eine Empfehlung, offene Fragen zum Beantworten mit einer Wahl; entscheiden tut die Person);
   `split-plan` schlägt die Task-Entwürfe vor, die einem Plan noch fehlen, und der Aufrufer legt nur die abgehakten an;
   `draft-task` macht aus einem Freitext die Felder einer neuen Task (eine Antwort ohne Werkzeuge, gegen die Werte des
-  Vaults geprüft, privat bis der Bereich gewählt ist; angelegt wird im Formular).
+  Vaults geprüft, privat bis der Bereich gewählt ist; angelegt wird im Formular); `image` zeichnet aus einem kurzen
+  Prompt ein kleines Badge: standardmäßig ein SVG eines lokalen Modells (geprüft, nur als `<img>` gezeigt), OpenAI
+  gpt-image nur mit der Einstellung `image_backend = openai`; die Datei bleibt, bis der Aufrufer sie annimmt (er
+  bekommt die Bytes) oder ablehnt (die Datei wird gelöscht).
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
 - `ollama_client.cpp` öffnet pro Request eine neue TCP-Verbindung zu Ollama

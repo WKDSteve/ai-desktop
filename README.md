@@ -484,7 +484,10 @@ body, Gemini builds the path directly from the model name
   waits for a decision the same way (options with consequences, a recommendation, open questions to answer with one
   choice; the person decides); `split-plan` proposes the task drafts a plan still needs, which the caller creates
   only when ticked; `draft-task` turns a free text into the fields of a new task (one answer without tools, checked
-  against the values of the vault, private until the area is chosen; the form creates it). Contract and threat model:
+  against the values of the vault, private until the area is chosen; the form creates it); `image` draws a small
+  badge from a short prompt: an SVG of a local model by default (checked, shown as `<img>` only), OpenAI's
+  gpt-image only with the setting `image_backend = openai`, kept as a file until the caller accepts it (it gets the
+  bytes) or rejects it (the file goes). Contract and threat model:
   [docs/JOBS.md](docs/JOBS.md); the programs ai-desktop starts: [docs/PROCESSES.md](docs/PROCESSES.md).
 - `ollama_client.cpp` opens a new TCP connection to Ollama per request
   instead of reusing one -- known, deliberately deferred (would need a

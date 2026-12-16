@@ -62,4 +62,20 @@ std::string ask_stream(const std::string& prompt,
                         const Endpoint& endpoint,
                         const std::function<void(const std::string&)>& on_delta);
 
+// One picture of OpenAI's Images API (POST <path_prefix>/images/generations): a gpt-image model, a square of `size`
+// pixels, quality low, a PNG with a transparent background. `png` holds the decoded bytes (checked to be a PNG).
+struct ImageResult {
+    bool ok = false;
+    std::string png;
+    std::string error;
+    long input_tokens = 0;
+    long output_tokens = 0;
+};
+ImageResult generate_image(const std::string& prompt, const std::string& model, int size, int timeout_ms,
+                           const Endpoint& endpoint);
+
+// The endpoint of the image jobs: OpenAI proper, or the origin of AI_DESKTOP_OPENAI_BASE_URL (a proxy, the stand-in of
+// the tests); an API key still goes over plain http to this machine only.
+Endpoint images_endpoint();
+
 }  // namespace ai_desktop::openai

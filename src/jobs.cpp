@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "draft.hpp"
+#include "image.hpp"
 #include "usage.hpp"
 
 using json = nlohmann::json;
@@ -194,7 +195,7 @@ config::Status parse_request(const json& body, Request& out) {
     }
     static const char* const kKnown[] = {"source", "task_id", "title", "markdown", "vault",
                                          "area",   "mode",    "kind",  "model",    "private",
-                                         "choices"};
+                                         "choices", "image"};
     for (const auto& item : body.items()) {
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return item.key() == k; }) ==
             std::end(kKnown)) {
@@ -231,7 +232,7 @@ config::Status parse_request(const json& body, Request& out) {
     if (r.kind.empty()) {
         r.kind = "handoff";
     } else if (!valid_kind(r.kind)) {
-        return {400, "'kind': expected handoff, review-done, draft-task, prepare-decision or split-plan"};
+        return {400, "'kind': expected handoff, review-done, draft-task, prepare-decision, split-plan or image"};
     }
     // A draft is made before its area is known: there the area may be empty (and the job counts as private).
     const bool is_draft = r.kind == draft::kKind;
@@ -245,6 +246,19 @@ config::Status parse_request(const json& body, Request& out) {
         if (!(st = draft::parse_choices(body["choices"], r.choices)).ok()) return st;
     } else if (body.contains("choices")) {
         return {400, "'choices' belongs to a draft-task only"};
+    }
+    if (r.kind == image::kKind) {
+        // The prompt of a picture is a short text, not a task file.
+        if (r.markdown.size() > image::kMaxPromptBytes) {
+            return {400, "'markdown': the prompt of an image is at most " + std::to_string(image::kMaxPromptBytes) +
+                             " bytes"};
+        }
+        if (r.markdown.find_first_not_of(" \t\r\n") == std::string::npos) {
+            return {400, "'markdown': the prompt of an image must not be empty"};
+        }
+        if (!(st = image::parse_options(body.contains("image") ? body["image"] : json(), r.image)).ok()) return st;
+    } else if (body.contains("image")) {
+        return {400, "'image' belongs to an image job only"};
     }
     if (!(st = string_field(body, "model", kMaxModelBytes, false, false, r.model)).ok()) return st;
     r.model = trimmed(r.model);
@@ -374,6 +388,15 @@ json to_json(const Job& job, bool with_text) {
     if (with_text && !job.summary_error.empty()) {
         out["summary_error"] = job.summary_error;
     }
+    if (job.request.kind == image::kKind) {
+        out["image_options"] = image::options_json(job.request.image);
+        if (!job.image.is_null()) {
+            out["image"] = job.image;
+        }
+        if (!job.image_error.empty()) {
+            out["image_error"] = job.image_error;
+        }
+    }
     if (with_text) {
         out["markdown"] = job.request.markdown;
         out["output"] = job.output;
@@ -419,6 +442,7 @@ std::string Store::add(Request request, bool is_private) {
         if (oldest == jobs_.end()) {
             break;  // cannot happen while kMaxRunning < kMaxJobs
         }
+        image::remove_file(oldest->image_file);
         jobs_.erase(oldest);
     }
     jobs_.push_back(std::move(job));
@@ -446,6 +470,7 @@ bool Store::remove(const std::string& id) {
     if (it == jobs_.end()) {
         return false;
     }
+    image::remove_file(it->image_file);
     jobs_.erase(it);
     return true;
 }
@@ -483,6 +508,11 @@ config::Status Store::start(const std::string& id, const std::string& model,
     job->draft_error.clear();
     job->summary = nullptr;
     job->summary_error.clear();
+    // A new run draws a new picture: the one of the last run gets no answer any more.
+    image::remove_file(job->image_file);
+    job->image_file.clear();
+    job->image = nullptr;
+    job->image_error.clear();
     job->brief = nullptr;
     job->updated = usage::now_iso8601();
     return {};
@@ -558,6 +588,48 @@ void Store::set_summary(const std::string& id, std::uint64_t run, const json& su
     job->summary_error = error;
 }
 
+bool Store::set_image(const std::string& id, std::uint64_t run, const json& image, const std::string& file,
+                      const std::string& error) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Job* job = find_locked(id);
+    if (!job || job->status != Status::Running || job->run != run) {
+        return false;
+    }
+    job->image = image;
+    job->image_file = file;
+    job->image_error = error;
+    return true;
+}
+
+config::Status Store::answer_image(const std::string& id, bool accept, std::string* bytes, json* image) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Job* job = find_locked(id);
+    if (!job) {
+        return {404, "no such job"};
+    }
+    if (job->status != Status::Done || job->image_file.empty() || !job->image.is_object()) {
+        return {409, "the job has no picture waiting for an answer"};
+    }
+    if (accept) {
+        std::string data;
+        if (!image::read_file(job->image_file, data)) {
+            return {409, "the file of the picture is gone"};
+        }
+        if (bytes) {
+            *bytes = std::move(data);
+        }
+    }
+    image::remove_file(job->image_file);
+    job->image_file.clear();
+    job->image["state"] = accept ? "accepted" : "rejected";
+    job->image.erase("file");
+    job->updated = usage::now_iso8601();
+    if (image) {
+        *image = job->image;
+    }
+    return {};
+}
+
 void Store::describe(const std::string& id, std::uint64_t run, const std::string& runner, const std::string& note,
                      const json& brief) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -587,6 +659,9 @@ config::Status Store::cancel(const std::string& id) {
 
 void Store::clear() {
     std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& job : jobs_) {
+        image::remove_file(job.image_file);
+    }
     jobs_.clear();
 }
 
