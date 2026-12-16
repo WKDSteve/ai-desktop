@@ -107,7 +107,8 @@ AskResult ask(const std::string& prompt,
         return result;
     }
 
-    auto& cli = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto lease = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto& cli = *lease;
     auto body = build_body(prompt, system, model, /*stream=*/false);
 
     auto res = cli.Post(chat_path(endpoint), auth_headers(endpoint), body.dump(), "application/json");
@@ -165,7 +166,8 @@ std::string ask_stream(const std::string& prompt,
         return refused;
     }
 
-    auto& cli = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto lease = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto& cli = *lease;
     auto body = build_body(prompt, system, model, /*stream=*/true);
 
     std::string buffer;
@@ -285,7 +287,8 @@ ImageResult generate_image(const std::string& prompt, const std::string& model, 
     const json body = {{"model", model},     {"prompt", prompt},           {"n", 1},
                        {"size", edge + "x" + edge}, {"quality", "low"}, {"output_format", "png"},
                        {"background", "transparent"}};
-    auto& cli = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto lease = ai_desktop::client_for(endpoint.base_url, timeout_ms);
+    auto& cli = *lease;
     auto res = cli.Post(endpoint.path_prefix + "/images/generations", auth_headers(endpoint), body.dump(),
                         "application/json");
     if (!res) {

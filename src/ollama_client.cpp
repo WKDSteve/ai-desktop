@@ -29,7 +29,7 @@ constexpr size_t kMaxLineBufferBytes = 1 << 20;  // 1 MiB
 // Keep-alive client for the *current* Ollama host (see http_pool.hpp). host()
 // is read on every request, so a host changed in the settings dialog takes
 // effect immediately instead of staying pinned to the first request's value.
-httplib::Client& client_for_thread(int timeout_ms) {
+ai_desktop::ClientLease client_for_thread(int timeout_ms) {
     return ai_desktop::client_for(host(), timeout_ms);
 }
 
@@ -141,7 +141,8 @@ AskResult ask(const std::string& prompt,
               int timeout_ms) {
     AskResult result;
 
-    auto& cli = client_for_thread(timeout_ms);
+    auto lease = client_for_thread(timeout_ms);
+    auto& cli = *lease;
     auto body = build_request(prompt, system, model, /*stream=*/false);
 
     auto res = cli.Post("/api/generate", body.dump(), "application/json");
@@ -179,7 +180,8 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& model,
                         int timeout_ms,
                         const std::function<void(const std::string&)>& on_delta) {
-    auto& cli = client_for_thread(timeout_ms);
+    auto lease = client_for_thread(timeout_ms);
+    auto& cli = *lease;
     auto body = build_request(prompt, system, model, /*stream=*/true);
 
     // Ollama streams NDJSON (one JSON object per line), not SSE -- reframe

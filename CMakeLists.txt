@@ -122,6 +122,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_config.cpp
         tests/unit/test_control_secret.cpp
         tests/unit/test_family.cpp
+        tests/unit/test_http_pool.cpp
         tests/unit/test_jobs.cpp
         tests/unit/test_models.cpp
         tests/unit/test_paths.cpp
