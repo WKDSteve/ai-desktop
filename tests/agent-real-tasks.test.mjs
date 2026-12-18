@@ -14,11 +14,20 @@ import { binaryPath, startServer } from "./helpers/server.mjs";
 const tasksCli = process.env.AI_DESKTOP_TEST_TASKS_CLI;
 const exe = process.platform === "win32" ? ".exe" : "";
 const fakeClaude = path.join(path.dirname(binaryPath()), `fake_claude${exe}`);
-const skip = !tasksCli
-  ? "AI_DESKTOP_TEST_TASKS_CLI is not set"
-  : !existsSync(fakeClaude)
-    ? "build the test doubles first"
-    : false;
+// Locally the test is optional; job native of ci.yml sets AI_DESKTOP_REQUIRE_REAL_TASKS=1, and there it must run, never
+// skip silently (pr.yml does not set it: the pull-request run has no tasks.nvim checkout).
+const inCi = process.env.AI_DESKTOP_REQUIRE_REAL_TASKS === "1";
+const skip = inCi
+  ? false
+  : !tasksCli
+    ? "AI_DESKTOP_TEST_TASKS_CLI is not set"
+    : !existsSync(fakeClaude)
+      ? "build the test doubles first"
+      : false;
+if (inCi) {
+  assert.ok(tasksCli, "CI must set AI_DESKTOP_TEST_TASKS_CLI (job native of ci.yml, tools/tasks-nvim.pin)");
+  assert.ok(existsSync(fakeClaude), "the test doubles must be built before the API tests");
+}
 
 function tasks(vault, args) {
   const script = path.join(path.dirname(tasksCli), "..", "scripts", "tasks.lua");

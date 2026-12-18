@@ -11,7 +11,8 @@
 #              that installs the app, and PSScriptAnalyzer on scripts/ and installer/.
 #   native     (Windows) scripts/setup.ps1 (MSYS2 / MinGW-w64): vendors the two header-only dependencies, builds,
 #              installs into a throw-away prefix and smoke-tests the installed copy against GET /health; then the unit
-#              tests (ctest) and the API tests (Node), which start the real binary on a free port. It hands the binary
+#              tests (ctest) and the API tests (Node), which start the real binary on a free port, one of them
+#              against the real tasks.nvim at the commits of tools/tasks-nvim.pin. It hands the binary
 #              on to dashboard, and so it also runs when only dashboard needs to.
 #   dashboard  (Windows) the dashboard in Chrome against that binary (Playwright, axe).
 #   defender   (the author's self-hosted Windows runner) Microsoft Defender of that machine does not report the install
@@ -180,6 +181,40 @@ jobs:
           $env:PATH = '${{ steps.msys2.outputs.msys2-location }}\mingw64\bin;' + $env:PATH
           ctest --test-dir build --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The real tasks command for tests/agent-real-tasks.test.mjs: tasks.nvim and lib.nvim at the commits of
+      # tools/tasks-nvim.pin (both public), and nvim on PATH. action-setup-vim unpacks its zip with `unzip -q`, which
+      # the Windows image no longer has (rhysd/action-setup-vim#84): an unzip.cmd on PATH hands it to tar.exe.
+      - name: tasks.nvim and lib.nvim at the pinned commits
+        run: |
+          pin() { sed -n "s/^$1 *= *//p" tools/tasks-nvim.pin | tr -d '\r'; }
+          git clone --quiet https://github.com/WKDSteve/tasks.nvim "$RUNNER_TEMP/tasks.nvim"
+          git -C "$RUNNER_TEMP/tasks.nvim" checkout --quiet "$(pin tasks_commit)"
+          git clone --quiet https://github.com/WKDSteve/lib.nvim "$RUNNER_TEMP/lib.nvim"
+          git -C "$RUNNER_TEMP/lib.nvim" checkout --quiet "$(pin lib_commit)"
+          echo "AI_DESKTOP_TEST_TASKS_CLI=$RUNNER_TEMP/tasks.nvim/bin/tasks" >> "$GITHUB_ENV"
+          echo "LIB_NVIM_DIR=$RUNNER_TEMP/lib.nvim" >> "$GITHUB_ENV"
+          echo "AI_DESKTOP_REQUIRE_REAL_TASKS=1" >> "$GITHUB_ENV"
+      - name: unzip shim for action-setup-vim
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'unzip'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content -Path (Join-Path $dir 'unzip.cmd') -Encoding ascii -Value @(
+            '@echo off',
+            'if "%~1"=="-q" shift',
+            '"%SystemRoot%\System32\tar.exe" -xf "%~1"'
+          )
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
+      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1
+        with:
+          neovim: true
+          version: v0.12.6
+      - name: nvim is on PATH
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')
+          nvim --version | Select-Object -First 1
 
       - name: API tests (Node, the real binary)
         if: ${{ !cancelled() }}

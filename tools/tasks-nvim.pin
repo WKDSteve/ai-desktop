@@ -1,0 +1,11 @@
+# The tasks.nvim (and the lib.nvim it needs) that tests/agent-real-tasks.test.mjs runs against in CI: job `native` of
+# ci.yml clones both at these commits and points AI_DESKTOP_TEST_TASKS_CLI at bin/tasks of the first. The test checks
+# ai-desktop against the real `tasks agent-brief`; the other tests use the fake_tasks stand-in, so only this pin
+# notices a change of the brief's JSON.
+#
+# To move the pin: set both commits (tasks.nvim: a commit with `agent-brief`; lib.nvim: the one tasks.nvim's
+# engine.lock-style pin in tasks-desktop names, or the commit tasks.nvim's CI ran with), then run the test locally:
+#
+#     AI_DESKTOP_TEST_TASKS_CLI=<tasks.nvim>/bin/tasks LIB_NVIM_DIR=<lib.nvim> node --test tests/agent-real-tasks.test.mjs
+tasks_commit = d5b65ced59bcad36a84e45e75d1ade9399d5ddd3
+lib_commit   = 31bc860c4c743626b178dc1c5b7f0f9e98618254
