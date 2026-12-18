@@ -259,6 +259,9 @@ jobs:
           $env:PATH = '${{ steps.msys2.outputs.msys2-location }}\mingw64\bin;' + $env:PATH
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Every CSS feature of the dashboard against the target of .mwgrc (Biome's useBaseline, biome.jsonc): a gate.
+          pnpm lint:css
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

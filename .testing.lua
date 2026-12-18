@@ -51,7 +51,7 @@ return {
         "install-runners",
       },
       full = { "quick", "vendor", "configure", "build", "ctest", "api-test" },
-      browser = { "vendor", "configure", "build", "e2e-install", "e2e" },
+      browser = { "vendor", "configure", "build", "e2e-install", "lint-css", "e2e" },
     },
     steps = {
       ["tools-test"] = {
@@ -97,6 +97,8 @@ return {
         run = { pnpm, "--dir", "e2e", "install", "--frozen-lockfile", "--prefer-offline" },
         timeout = "10m",
       },
+      -- every CSS feature of the dashboard against the target of .mwgrc (Biome useBaseline)
+      ["lint-css"] = { run = { pnpm, "--dir", "e2e", "lint:css" }, timeout = "5m" },
       e2e = { run = { pnpm, "--dir", "e2e", "test" }, timeout = "30m" },
     },
   },

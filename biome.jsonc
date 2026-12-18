@@ -1,0 +1,28 @@
+// Biome checks one thing here: that the CSS of the dashboard uses only features of the browser target, Baseline
+// "widely" available (`.mwgrc` of the repository; e2e/lint/baseline.test.mjs keeps both the same). Code inside `@supports`
+// is not checked: that is the feature detection a newer feature needs. Formatting and every other rule stay off.
+//
+//   pnpm lint:css        (in e2e/: e2e/lint/baseline.test.mjs starts Biome from this folder, holds the target and probes the rule)
+{
+  "$schema": "./e2e/node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": false },
+  "files": {
+    "includes": ["dashboard/**/*.css"]
+  },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "suspicious": {
+        "useBaseline": {
+          "level": "error",
+          "options": {
+            "available": "widely"
+          }
+        }
+      }
+    }
+  }
+}

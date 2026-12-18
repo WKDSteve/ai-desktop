@@ -20,6 +20,9 @@ API tests, and the hygiene checks:
 `python tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css`,
 `python tools/check-dashboard-size.py` (size budget of `dashboard/`, raised on purpose in the commit that needs more),
 `python tools/check-release-kit-pin.py`, `python tools/check-install-runners.py`.
+`pnpm lint:css` (in `e2e/`, job `dashboard`): every CSS feature of `dashboard/` against the target of `.mwgrc`, Biome's
+`useBaseline` (`biome.jsonc` at the root, exact devDependency in `e2e/`). A newer feature stands behind `@supports`; the
+code inside it is not checked.
 Colours in the dashboard come from `palette.css` tokens only.
 
 ## Commits
