@@ -186,8 +186,9 @@ export async function startServer({ env = {}, args = [], port, configDir, bin = 
       const fragment = (hash ? hash + "&" : "") + "ticket=" + res.json.ticket;
       return `http://127.0.0.1:${usedPort}/#${fragment}`;
     },
-    async stop() {
-      if (child.exitCode === null) child.kill();
+    // `hard`: SIGKILL, so the server gets no chance to clean up (on Windows kill() is always hard).
+    async stop({ hard = false } = {}) {
+      if (child.exitCode === null) child.kill(hard ? "SIGKILL" : undefined);
       await exited;
       if (ownsConfigDir) rmSync(usedConfigDir, { recursive: true, force: true });
     },

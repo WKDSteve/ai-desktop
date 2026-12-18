@@ -211,7 +211,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       id = res.json.job_id;
       await waitFor(server, id, (j) => /tasks sleep/.test(j.output || ""));
     } finally {
-      await server.stop(); // a hard kill: no cleanup of its own
+      await server.stop({ hard: true }); // a hard kill: no cleanup of its own
     }
     const dir = path.join(w.worktrees, `job-${id}-1`);
     const branch = `ai-desktop/job-${id}-1`;
@@ -285,7 +285,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
 
   for (const [name, setup, pattern] of [
     ["a hook of the repository refuses it", (w) => {
-      writeFileSync(path.join(w.checkout, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho refused by the hook >&2\nexit 1\n");
+      writeFileSync(path.join(w.checkout, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho refused by the hook >&2\nexit 1\n", { mode: 0o755 });
     }, /could not be saved \(git commit failed: refused by the hook\); the worktree stays/],
     ["the signature fails", (w) => {
       // Signing on (after the world's own commits), with a gpg that is not there: never committed unsigned.
