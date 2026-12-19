@@ -75,75 +75,86 @@ export const NO_AUTH = Object.freeze({ Authorization: undefined });
 
 // Starts the server; resolves once /health answers. `env` overrides the
 // hermetic defaults, `args` are passed on the command line.
-export async function startServer({ env = {}, args = [], port, configDir, bin = binaryPath() } = {}) {
+export async function startServer({ env = {}, args = [], port, configDir, bin = binaryPath(), pickPort = freePort } = {}) {
   if (!existsSync(bin)) {
     throw new Error(`ai-desktop binary not found at ${bin} (build it first, or set AI_DESKTOP_BIN)`);
   }
-  const usedPort = port ?? (await freePort());
   const ownsConfigDir = !configDir;
   const usedConfigDir = configDir ?? mkdtempSync(path.join(os.tmpdir(), "ai-desktop-test-"));
 
-  const child = spawn(bin, args, {
-    // Run from somewhere that is NOT the repo, so the tests prove that
-    // AI_DESKTOP_DASHBOARD_DIR works and nothing relies on ./dashboard.
-    cwd: os.tmpdir(),
-    env: {
-      ...process.env,
-      AI_DESKTOP_PORT: String(usedPort),
-      AI_DESKTOP_CONFIG_DIR: usedConfigDir,
-      AI_DESKTOP_DASHBOARD_DIR: path.join(repoRoot, "dashboard"),
-      AI_DESKTOP_OLLAMA_HOST: "http://127.0.0.1:9", // nothing listens on the discard port
-      // Keys saved by a test go into <config dir>/secrets.json, never into the
-      // developer's real Windows Credential Manager.
-      AI_DESKTOP_SECRET_BACKEND: "file",
-      OPENAI_API_KEY: "",
-      ANTHROPIC_API_KEY: "",
-      GEMINI_API_KEY: "",
-      // A job brings the dashboard to the front (opens the browser); never in a test.
-      AI_DESKTOP_JOBS_FOREGROUND: "0",
-      AI_DESKTOP_JOBS: "",
-      AI_DESKTOP_PRIVATE_AREAS: "",
-      AI_DESKTOP_JOBS_MODEL: "",
-      // An image job draws an SVG with a local model unless a test names the backend; OpenAI is only ever a stand-in.
-      AI_DESKTOP_IMAGE_BACKEND: "",
-      AI_DESKTOP_OPENAI_BASE_URL: "",
-      // The default model of the machine the tests run on (a developer's or a runner's user environment) must not
-      // reach the server: a test that wants one names it in `env`.
-      AI_DESKTOP_DEFAULT_MODEL: "",
-      // A job of the model claude-code must never start the real Claude Code of the machine: a path that does not
-      // exist (the job then answers once); tests/agent-jobs.test.mjs names its stand-in instead.
-      AI_DESKTOP_CLAUDE_CLI: path.join(os.tmpdir(), "ai-desktop-tests-no-claude", "claude.exe"),
-      AI_DESKTOP_TASKS_CLI: "",
-      // Nor the testing command of the machine (a review asks it for the hosted CI, which reaches GitHub): a path that
-      // does not exist (the review then says "not checked"); tests/review-jobs.test.mjs names its stand-in instead.
-      AI_DESKTOP_TESTING_CLI: path.join(os.tmpdir(), "ai-desktop-tests-no-testing", "testing.exe"),
-      ...env,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let output = "";
-  child.stdout.on("data", (c) => (output += c));
-  child.stderr.on("data", (c) => (output += c));
+  let usedPort;
+  let child;
+  let output;
+  let exited;
+  for (let attempt = 0; ; attempt++) {
+    usedPort = port ?? (await pickPort());
+    child = spawn(bin, args, {
+      // Run from somewhere that is NOT the repo, so the tests prove that
+      // AI_DESKTOP_DASHBOARD_DIR works and nothing relies on ./dashboard.
+      cwd: os.tmpdir(),
+      env: {
+        ...process.env,
+        AI_DESKTOP_PORT: String(usedPort),
+        AI_DESKTOP_CONFIG_DIR: usedConfigDir,
+        AI_DESKTOP_DASHBOARD_DIR: path.join(repoRoot, "dashboard"),
+        AI_DESKTOP_OLLAMA_HOST: "http://127.0.0.1:9", // nothing listens on the discard port
+        // Keys saved by a test go into <config dir>/secrets.json, never into the
+        // developer's real Windows Credential Manager.
+        AI_DESKTOP_SECRET_BACKEND: "file",
+        OPENAI_API_KEY: "",
+        ANTHROPIC_API_KEY: "",
+        GEMINI_API_KEY: "",
+        // A job brings the dashboard to the front (opens the browser); never in a test.
+        AI_DESKTOP_JOBS_FOREGROUND: "0",
+        AI_DESKTOP_JOBS: "",
+        AI_DESKTOP_PRIVATE_AREAS: "",
+        AI_DESKTOP_JOBS_MODEL: "",
+        // An image job draws an SVG with a local model unless a test names the backend; OpenAI is only ever a stand-in.
+        AI_DESKTOP_IMAGE_BACKEND: "",
+        AI_DESKTOP_OPENAI_BASE_URL: "",
+        // The default model of the machine the tests run on (a developer's or a runner's user environment) must not
+        // reach the server: a test that wants one names it in `env`.
+        AI_DESKTOP_DEFAULT_MODEL: "",
+        // A job of the model claude-code must never start the real Claude Code of the machine: a path that does not
+        // exist (the job then answers once); tests/agent-jobs.test.mjs names its stand-in instead.
+        AI_DESKTOP_CLAUDE_CLI: path.join(os.tmpdir(), "ai-desktop-tests-no-claude", "claude.exe"),
+        AI_DESKTOP_TASKS_CLI: "",
+        // Nor the testing command of the machine (a review asks it for the hosted CI, which reaches GitHub): a path that
+        // does not exist (the review then says "not checked"); tests/review-jobs.test.mjs names its stand-in instead.
+        AI_DESKTOP_TESTING_CLI: path.join(os.tmpdir(), "ai-desktop-tests-no-testing", "testing.exe"),
+        ...env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    output = "";
+    child.stdout.on("data", (c) => (output += c));
+    child.stderr.on("data", (c) => (output += c));
 
-  const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+    exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
 
-  const deadline = Date.now() + 15000;
-  let ready = false;
-  while (Date.now() < deadline && child.exitCode === null) {
-    try {
-      const res = await request(usedPort, { pathname: "/health" });
-      if (res.status === 200) {
-        ready = true;
-        break;
+    const deadline = Date.now() + 15000;
+    let ready = false;
+    while (Date.now() < deadline && child.exitCode === null) {
+      try {
+        const res = await request(usedPort, { pathname: "/health" });
+        // Our server's own answer: another test process's mock may hold the port and answer 200 to anything.
+        if (res.status === 200 && res.json?.status === "ready") {
+          ready = true;
+          break;
+        }
+      } catch {
+        // not listening yet
       }
-    } catch {
-      // not listening yet
+      await new Promise((r) => setTimeout(r, 100));
     }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  if (!ready) {
+    if (ready) break;
+    const died = child.exitCode !== null;
     child.kill();
-    throw new Error(`server did not become ready; output:\n${output}`);
+    // The port was taken between freePort() and the start (a parallel test process): the server then exits at
+    // once; try another port. A port named by the caller is not ours to change.
+    if (port !== undefined || attempt >= 4 || !died) {
+      throw new Error(`server did not become ready; output:\n${output}`);
+    }
   }
 
   // The management API wants a proof (src/session.hpp): the tests send the control secret, as a family app does,

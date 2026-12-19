@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
+import http from "node:http";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -144,6 +145,29 @@ describe("server basics", () => {
 });
 
 describe("--port and error handling", () => {
+  // The helper must not take the answer of another process's mock on its port for its own server: a parallel test
+  // process can bind the port between freePort() and the start (docs: the flaky `200 !== 201`).
+  it("startServer does not take a foreign answer on its port for its own readiness", async () => {
+    const decoy = http.createServer((_req, res) => res.end("{}"));
+    await new Promise((resolve) => decoy.listen(0, "127.0.0.1", resolve));
+    const taken = decoy.address().port;
+    try {
+      await assert.rejects(startServer({ port: taken }), /did not become ready/);
+      // A port the helper chose itself is replaced by another one.
+      const ports = [taken, await freePort()];
+      const server = await startServer({ pickPort: async () => ports.shift() });
+      try {
+        assert.notEqual(server.port, taken);
+        assert.equal((await server.get("/health")).json.status, "ready");
+      } finally {
+        await server.stop();
+      }
+    } finally {
+      decoy.closeAllConnections();
+      await new Promise((resolve) => decoy.close(resolve));
+    }
+  });
+
   // startServer() polls `port`; AI_DESKTOP_PORT is overridden to a different value,
   // so the server only answers there if the command-line flag won.
   for (const [label, makeArgs] of [
