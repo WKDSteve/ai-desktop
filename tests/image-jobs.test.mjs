@@ -43,9 +43,9 @@ function startImagesMock(reply) {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       seen.push({ url: req.url, authorization: req.headers.authorization, body: JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") });
-      const { status = 200, body } = reply();
+      const { status = 200, body, raw } = reply();
       res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
+      res.end(raw ?? JSON.stringify(body));
     });
   });
   return new Promise((resolve) =>
@@ -351,6 +351,22 @@ describe("an image job with image_backend = openai (a stand-in of the Images API
     assert.equal(job.status, "done", JSON.stringify(job));
     assert.equal(job.image.format, "png");
     assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {})).status, 200);
+  });
+
+  it("an answer far beyond the limit is cut off while it is read and still reaches the usage log", async () => {
+    const logFile = path.join(server.configDir, "usage.jsonl");
+    const failed = () =>
+      (existsSync(logFile) ? readFileSync(logFile, "utf8") : "")
+        .split("\n")
+        .filter((line) => line.includes('"gpt-image-1"') && line.includes('"ok":false')).length;
+    const before = failed();
+    // Not JSON on purpose: a client that buffers the whole answer first would fail with "invalid JSON response",
+    // only one that stops reading at the limit says "larger than the limit".
+    reply = () => ({ raw: "x".repeat(40 * 1024 * 1024) });
+    const job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal(job.status, "failed", JSON.stringify(job));
+    assert.match(job.error, /larger than the limit/);
+    assert.equal(failed(), before + 1, "the paid, aborted call is in the usage log");
   });
 
   it("an error or an answer that is no PNG fails the job and keeps no file", async () => {

@@ -3,7 +3,9 @@
 
 #include "openai_client.hpp"
 
+#include <cstdint>
 #include <cstdlib>
+#include <string>
 
 #include "config.hpp"
 #include "http_pool.hpp"
@@ -289,13 +291,36 @@ ImageResult generate_image(const std::string& prompt, const std::string& model, 
                        {"background", "transparent"}};
     auto lease = ai_desktop::client_for(endpoint.base_url, timeout_ms);
     auto& cli = *lease;
-    auto res = cli.Post(endpoint.path_prefix + "/images/generations", auth_headers(endpoint), body.dump(),
-                        "application/json");
+    // The answer is read through a content receiver that stops at the limit: a service behind
+    // AI_DESKTOP_OPENAI_BASE_URL (or a fault at OpenAI) cannot make the server buffer an unbounded body. The base64 of
+    // the largest picture plus a few KiB of JSON around it is all a good answer can hold.
+    constexpr std::size_t kMaxAnswerBytes = image::kMaxPngBytes / 3 * 4 + 8 + 16 * 1024;
+    std::string answer;
+    bool too_large = false;
+    httplib::Request request;
+    request.method = "POST";
+    request.path = endpoint.path_prefix + "/images/generations";
+    request.headers = auth_headers(endpoint);
+    request.set_header("Content-Type", "application/json");
+    request.body = body.dump();
+    request.content_receiver = [&](const char* data, std::size_t length, std::uint64_t, std::uint64_t) {
+        if (answer.size() + length > kMaxAnswerBytes) {
+            too_large = true;
+            return false;
+        }
+        answer.append(data, length);
+        return true;
+    };
+    auto res = cli.send(request);
+    if (too_large) {
+        result.error = endpoint.label + ": the picture is larger than the limit";
+        return result;
+    }
     if (!res) {
         result.error = endpoint.label + ": " + httplib::to_string(res.error());
         return result;
     }
-    const json parsed = json::parse(res->body, nullptr, false);
+    const json parsed = json::parse(answer, nullptr, false);
     if (parsed.is_discarded() || !parsed.is_object()) {
         result.error = endpoint.label + ": invalid JSON response (HTTP " + std::to_string(res->status) + ")";
         return result;
