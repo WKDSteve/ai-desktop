@@ -436,6 +436,28 @@ landet -- anders als OpenAI/Anthropic, die `model` sicher im JSON-Body
 verschicken, baut Gemini den Pfad direkt aus dem Modellnamen
 (`/v1beta/models/<model>:generateContent`).
 
+### Fallback-Kette
+
+Ein Request kann von einem Modell auf das nächste ausweichen, etwa erst lokales Ollama, dann ein Cloud-Modell. Die Kette
+steht auf zwei Wegen:
+
+- je Request: `"model": "llama3.1:8b", "fallback": ["claude-haiku-4-5"]` (bis zu 7 weitere Modelle; der Request
+  stimmt damit zu);
+- als Standard: die Einstellung `fallback_chain` (`PUT /settings`, `AI_DESKTOP_FALLBACK_CHAIN`), kommagetrennt, etwa
+  `llama3.1:8b,claude-haiku-4-5` (bis zu 8 Modelle). Sie beantwortet einen Request, der **kein** Modell nennt.
+
+Ein vom Client genanntes Modell ohne `fallback`-Liste weicht nie auf ein anderes aus: ein stiller Wechsel in die Cloud
+kostet Geld. Fehler, Timeout und Nichterreichbarkeit führen zum nächsten Modell; ein fehlender API-Schlüssel oder ein
+abgelehnter Request ebenso, aber ohne Cooldown. Ein Stream weicht nur aus, solange er noch keinen Text gesendet hat. Die
+Antwort eines Kettenrequests nennt `model` (das Modell, das geantwortet hat) und nach einem Wechsel `fallback_from`
+(`[{"model", "error_kind"}]`); ein Stream meldet jeden Versuch als Event `{"model": "...", "fallback_from": [...]}`
+vor dem Text. Die Zeile des Usage-Logs nennt das antwortende Modell und `fallback_from` (das zuerst ausgefallene Modell).
+
+Ein ausgefallenes Backend pausiert: `fallback_cooldown_s` Sekunden (Vorgabe 30, `AI_DESKTOP_FALLBACK_COOLDOWN_S`), mit
+jedem Fehler in Folge verdoppelt bis höchstens 10 Minuten, beendet vom ersten Erfolg. Pausieren alle Modelle einer
+Kette, wird das versucht, dessen Pause zuerst endet. `/health` zeigt `fallback.chain`, `fallback.cooldown_s` und
+`fallback.cooling` (`[{"model", "failures", "retry_in_s"}]`). Der Cooldown lebt nur im laufenden Server.
+
 ## Stand / was fehlt
 
 - Kein Auth/API-Key für den Server selbst nötig. Das reine Binden auf

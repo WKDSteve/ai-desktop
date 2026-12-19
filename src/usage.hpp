@@ -36,6 +36,7 @@ struct Event {
     bool stream = false;
     bool ok = false;
     std::string error_kind;  // "" when ok; e.g. backend_error, invalid_request, no_key
+    std::string fallback_from;  // the model that failed first when a fallback chain answered ("" = no switch)
     std::int64_t prompt_tokens = 0;
     std::int64_t completion_tokens = 0;
     std::int64_t duration_ms = 0;

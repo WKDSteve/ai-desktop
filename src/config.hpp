@@ -43,6 +43,10 @@ std::string effective(const std::string& key);
 // default (32768).
 int ollama_num_ctx();
 
+// Base cooldown in seconds of a failed fallback-chain backend ("fallback_cooldown_s", 1..3600); a malformed
+// value yields the built-in default (30).
+int fallback_cooldown_seconds();
+
 // Every setting as {"<key>": {"value", "source": "env|config|default",
 // "locked": bool, "default": "..."}}.
 nlohmann::json settings_json();

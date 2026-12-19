@@ -457,6 +457,28 @@ URL -- unlike OpenAI/Anthropic, which send `model` safely inside the JSON
 body, Gemini builds the path directly from the model name
 (`/v1beta/models/<model>:generateContent`).
 
+### Fallback chain
+
+A request may fall back from one model to the next, e.g. local Ollama first, then a cloud model. Two ways to name
+the chain:
+
+- per request: `"model": "llama3.1:8b", "fallback": ["claude-haiku-4-5"]` (up to 7 more models; the request opts in);
+- as the default: the setting `fallback_chain` (`PUT /settings`, `AI_DESKTOP_FALLBACK_CHAIN`), comma-separated,
+  e.g. `llama3.1:8b,claude-haiku-4-5` (up to 8 models). It answers a request that names **no** model.
+
+A model the client names without a `fallback` list never falls back to another one: a silent switch to a cloud model
+costs money. An error, a timeout or an unreachable backend moves to the next model; a missing API key or a refused
+request moves on too, without a cooldown. A stream falls back only while it has sent no text yet. The answer of a chain
+request carries `model` (the model that answered) and, after a switch, `fallback_from`
+(`[{"model", "error_kind"}]`); a stream announces each try as an event `{"model": "...", "fallback_from": [...]}`
+ahead of its text. The usage log line of the request names the model that answered and `fallback_from` (the first
+model that failed).
+
+A backend that failed sits out a cooldown: `fallback_cooldown_s` seconds (default 30, `AI_DESKTOP_FALLBACK_COOLDOWN_S`),
+doubling with every failure in a row up to 10 minutes, ended by the first success. If every model of a chain cools
+down, the one that is due first is tried. `/health` shows `fallback.chain`, `fallback.cooldown_s` and
+`fallback.cooling` (`[{"model", "failures", "retry_in_s"}]`). The cooldown lives in the running server only.
+
 ## Status / what's missing
 
 - No auth/API key needed for the server itself. `127.0.0.1`-only binding

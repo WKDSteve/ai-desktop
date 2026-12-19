@@ -25,6 +25,7 @@ add_library(ai_desktop_core STATIC
     src/ci_status.cpp
     src/config.cpp
     src/control_secret.cpp
+    src/fallback.cpp
     src/family.cpp
     src/jobs.cpp
     src/models.cpp
@@ -121,6 +122,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_ci_status.cpp
         tests/unit/test_config.cpp
         tests/unit/test_control_secret.cpp
+        tests/unit/test_fallback.cpp
         tests/unit/test_family.cpp
         tests/unit/test_http_pool.cpp
         tests/unit/test_jobs.cpp

@@ -3,6 +3,7 @@
 
 #include "config.hpp"
 
+#include "fallback.hpp"
 #include "jobs.hpp"
 #include "legacy.hpp"
 
@@ -39,6 +40,11 @@ constexpr SettingDef kSettings[] = {
     // picks a default that depends on the GPU -- 4096 on a 12 GB card -- and
     // silently drops the beginning of a longer prompt. "0" sends none.
     {"ollama_num_ctx", "AI_DESKTOP_OLLAMA_NUM_CTX", "32768"},
+    // The fallback chain (src/fallback.hpp): models, comma-separated, that answer a request which names no model of
+    // its own -- the first that works. Empty: no chain. A cooldown (seconds, doubling per failure in a row) keeps a
+    // backend that failed out of the way.
+    {"fallback_chain", "AI_DESKTOP_FALLBACK_CHAIN", ""},
+    {"fallback_cooldown_s", "AI_DESKTOP_FALLBACK_COOLDOWN_S", "30"},
     {"language", nullptr, "de"},
     // Jobs from the other apps of the family (POST /jobs, docs/JOBS.md): "on" takes them, "off" refuses them.
     {"jobs", "AI_DESKTOP_JOBS", "on"},
@@ -58,6 +64,25 @@ constexpr SettingDef kSettings[] = {
 
 // Largest context window accepted; current models top out at about a million tokens.
 constexpr long kMaxNumCtx = 1048576;
+
+// A whole number of seconds from 1 to 3600, digits only.
+bool parse_cooldown_seconds(const std::string& text, int& out) {
+    if (text.empty() || text.size() > 4) {
+        return false;
+    }
+    int value = 0;
+    for (char c : text) {
+        if (c < '0' || c > '9') {
+            return false;
+        }
+        value = value * 10 + (c - '0');
+    }
+    if (value < 1 || value > 3600) {
+        return false;
+    }
+    out = value;
+    return true;
+}
 
 // A whole number of tokens from 0 to kMaxNumCtx, digits only (no sign, no blanks).
 bool parse_num_ctx(const std::string& text, int& out) {
@@ -322,6 +347,17 @@ Status validate(const std::string& key, std::string& value) {
                 return {400, key + ": must not contain control characters"};
             }
         }
+    } else if (key == "fallback_chain") {
+        value = trimmed(value);
+        if (const auto problem = fallback::chain_error(value); !problem.empty()) {
+            return {400, "fallback_chain: " + problem};
+        }
+    } else if (key == "fallback_cooldown_s") {
+        value = trimmed(value);
+        int parsed = 0;
+        if (!parse_cooldown_seconds(value, parsed)) {
+            return {400, "fallback_cooldown_s: expected a whole number of seconds from 1 to 3600"};
+        }
     } else if (key == "image_backend") {
         if (value != "svg" && value != "openai") {
             return {400, "image_backend: must be one of svg, openai"};
@@ -509,6 +545,16 @@ std::string effective(const std::string& key) {
         return stored[key].get<std::string>();
     }
     return def->fallback;
+}
+
+int fallback_cooldown_seconds() {
+    int parsed = 0;
+    if (parse_cooldown_seconds(trimmed(effective("fallback_cooldown_s")), parsed)) {
+        return parsed;
+    }
+    // A malformed environment value or a hand-edited file: the built-in default.
+    parse_cooldown_seconds(find_setting("fallback_cooldown_s")->fallback, parsed);
+    return parsed;
 }
 
 int ollama_num_ctx() {

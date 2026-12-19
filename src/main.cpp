@@ -38,6 +38,7 @@
 #include "cli.hpp"
 #include "cli_run.hpp"
 #include "control_secret.hpp"
+#include "fallback.hpp"
 #include "family.hpp"
 #include "foreground.hpp"
 #include "gemini_client.hpp"
@@ -169,6 +170,47 @@ std::string route_ask_stream(const std::string& prompt,
 }
 
 // ---------------------------------------------------------------------------
+// Fallback chain (src/fallback.hpp). A request names its chain with "fallback" (the models after the one in "model"),
+// or, when it names no model at all, the setting "fallback_chain" is the chain. A request that names a model and no
+// "fallback" is answered by that model alone: a silent change of model could cost money.
+// ---------------------------------------------------------------------------
+std::vector<std::string> chain_of(const json& body) {
+    const std::string model = body.value("model", "");
+    if (body.contains("fallback") && body["fallback"].is_array() && !body["fallback"].empty()) {
+        std::vector<std::string> chain{model};
+        for (const auto& name : body["fallback"]) {
+            const auto next = name.get<std::string>();
+            if (std::find(chain.begin(), chain.end(), next) == chain.end()) {
+                chain.push_back(next);
+            }
+        }
+        return chain;
+    }
+    if (model.empty()) {
+        auto chain = ai_desktop::fallback::parse_chain(ai_desktop::config::effective("fallback_chain"));
+        if (chain.size() > 1) {
+            return chain;
+        }
+    }
+    return {};
+}
+
+json attempts_json(const std::vector<ai_desktop::fallback::Attempt>& failed) {
+    json out = json::array();
+    for (const auto& attempt : failed) {
+        out.push_back({{"model", attempt.model}, {"error_kind", attempt.error_kind}});
+    }
+    return out;
+}
+
+std::string first_failed(const std::vector<ai_desktop::fallback::Attempt>& failed) {
+    if (failed.empty()) {
+        return "";
+    }
+    return failed.front().model.empty() ? "default" : failed.front().model;
+}
+
+// ---------------------------------------------------------------------------
 // Usage log: every /ask and /ask/stream request leaves one metadata line in
 // <config dir>/usage.jsonl (provider, model, tokens, duration, outcome; never
 // any text). Recording must not be able to fail a response, so a write error
@@ -176,16 +218,7 @@ std::string route_ask_stream(const std::string& prompt,
 // ---------------------------------------------------------------------------
 using Clock = std::chrono::steady_clock;
 
-// A coarse class for a failed request, derived from the backend's message.
-std::string error_kind_for(const std::string& message) {
-    if (message.find("not set") != std::string::npos || message.find("no API key") != std::string::npos) {
-        return "no_key";
-    }
-    if (message.find("refusing to send") != std::string::npos) {
-        return "invalid_request";
-    }
-    return "backend_error";
-}
+using ai_desktop::fallback::error_kind_for;
 
 // The model name of a request body for the usage log: "" unless it is a string
 // (a non-string must not throw here -- the 400 answer is already on its way).
@@ -211,11 +244,25 @@ std::string ask_body_error(const json& body) {
     if (body.contains("timeout_ms") && !body["timeout_ms"].is_number_integer()) {
         return "invalid request: 'timeout_ms' must be an integer";
     }
+    if (body.contains("fallback")) {
+        const auto& list = body["fallback"];
+        if (!list.is_array() || list.size() >= ai_desktop::fallback::kMaxChain) {
+            return "invalid request: 'fallback' must be a list of at most 7 model names";
+        }
+        for (const auto& name : list) {
+            if (!name.is_string() || name.get<std::string>().empty() ||
+                !ai_desktop::fallback::chain_error(name.get<std::string>()).empty() ||
+                name.get<std::string>().find(',') != std::string::npos) {
+                return "invalid request: 'fallback' must be a list of at most 7 model names";
+            }
+        }
+    }
     return "";
 }
 
 void record_usage(const std::string& model, bool stream, Clock::time_point started, bool ok,
-                  const std::string& error_kind, long prompt_tokens, long completion_tokens) {
+                  const std::string& error_kind, long prompt_tokens, long completion_tokens,
+                  const std::string& fallback_from = "") {
     try {
         ai_desktop::usage::Event event;
         event.ts = ai_desktop::usage::now_iso8601();
@@ -227,6 +274,7 @@ void record_usage(const std::string& model, bool stream, Clock::time_point start
         event.stream = stream;
         event.ok = ok;
         event.error_kind = ok ? "" : error_kind;
+        event.fallback_from = ai_desktop::usage::normalize_name(fallback_from, ai_desktop::usage::kMaxNameLength);
         event.prompt_tokens = prompt_tokens < 0 ? 0 : prompt_tokens;
         event.completion_tokens = completion_tokens < 0 ? 0 : completion_tokens;
         event.duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
@@ -924,6 +972,12 @@ int main(int argc, char** argv) {
         // A key that is present is not yet a key that works: the last model listing's failures (a 401 for a
         // revoked key, an Ollama that is down), from the cache only, so this check stays cheap.
         body["catalog_errors"] = ai_desktop::catalog::cached_errors();
+        // The fallback chain and the backends that sit out a cooldown (src/fallback.hpp).
+        body["fallback"] = {
+            {"chain", ai_desktop::fallback::parse_chain(ai_desktop::config::effective("fallback_chain"))},
+            {"cooldown_s", ai_desktop::config::fallback_cooldown_seconds()},
+            {"cooling", ai_desktop::fallback::shared().status(ai_desktop::fallback::Clock::now())},
+        };
         // The model a request without "model" goes to, and whether Ollama has it (null: Ollama not reachable).
         // Not installed means every such request ends in an Ollama error, which is worth seeing before asking.
         {
@@ -958,15 +1012,36 @@ int main(int argc, char** argv) {
         std::string model  = body.value("model", "");
         int timeout_ms     = body.value("timeout_ms", default_timeout_for(model));
 
-        auto result = route_ask(prompt, system, model, timeout_ms);
+        const auto chain = chain_of(body);
+        ai_desktop::fallback::Outcome outcome;
+        ai_desktop::AskResult result;
+        if (chain.empty()) {
+            result = route_ask(prompt, system, model, timeout_ms);
+        } else {
+            outcome = ai_desktop::fallback::run(
+                chain, ai_desktop::fallback::shared(), ai_desktop::config::fallback_cooldown_seconds(),
+                [] { return Clock::now(); }, nullptr,
+                [&](const std::string& candidate) {
+                    result = route_ask(prompt, system, candidate,
+                                       body.value("timeout_ms", default_timeout_for(candidate)));
+                    return ai_desktop::fallback::Step{result.ok, result.error_message, false};
+                });
+            model = outcome.model;
+        }
         record_usage(model, false, started, result.ok, error_kind_for(result.error_message), result.prompt_tokens,
-                     result.completion_tokens);
+                     result.completion_tokens, first_failed(outcome.failed));
         if (!result.ok) {
             send_json_error(res, 502, result.error_message);
             return;
         }
 
         json out;
+        if (!chain.empty()) {
+            out["model"] = model.empty() ? ai_desktop::ollama::default_model() : model;
+            if (!outcome.failed.empty()) {
+                out["fallback_from"] = attempts_json(outcome.failed);
+            }
+        }
         out["text"]     = result.text;
         out["provider"] = "ai_desktop";
         if (!result.stop_reason.empty()) {
@@ -999,9 +1074,13 @@ int main(int argc, char** argv) {
         std::string model  = body.value("model", "");
         int timeout_ms     = body.value("timeout_ms", default_timeout_for(model));
 
+        const auto chain = chain_of(body);
+        const bool has_timeout = body.contains("timeout_ms");
+        const int cooldown_s = ai_desktop::config::fallback_cooldown_seconds();
+
         res.set_chunked_content_provider(
             "text/event-stream",
-            [prompt, system, model, timeout_ms, started](size_t, httplib::DataSink& sink) {
+            [prompt, system, model, timeout_ms, started, chain, has_timeout, cooldown_s](size_t, httplib::DataSink& sink) {
                 auto write_event = [&sink](const json& payload) {
                     std::string data = "data: " + payload.dump() + "\n\n";
                     sink.write(data.c_str(), data.size());
@@ -1015,11 +1094,41 @@ int main(int argc, char** argv) {
                 // request. Everything below is defensive because of that,
                 // not because an exception is expected in the normal case.
                 try {
-                    std::string err = route_ask_stream(
-                        prompt, system, model, timeout_ms,
-                        [&](const std::string& delta) {
-                            write_event(json{{"delta", delta}});
-                        });
+                    std::string err;
+                    std::string used = model;
+                    std::string from;
+                    if (chain.empty()) {
+                        err = route_ask_stream(
+                            prompt, system, model, timeout_ms,
+                            [&](const std::string& delta) {
+                                write_event(json{{"delta", delta}});
+                            });
+                    } else {
+                        // Each try announces its model first (and the ones that failed before it); a model that
+                        // failed after sending text ends the answer, since another one cannot continue it.
+                        const auto outcome = ai_desktop::fallback::run(
+                            chain, ai_desktop::fallback::shared(), cooldown_s, [] { return Clock::now(); },
+                            [&](const std::string& candidate, const std::vector<ai_desktop::fallback::Attempt>& failed) {
+                                json announce = {{"model", candidate.empty() ? ai_desktop::ollama::default_model() : candidate}};
+                                if (!failed.empty()) {
+                                    announce["fallback_from"] = attempts_json(failed);
+                                }
+                                write_event(announce);
+                            },
+                            [&](const std::string& candidate) {
+                                bool delivered = false;
+                                const auto message = route_ask_stream(
+                                    prompt, system, candidate, has_timeout ? timeout_ms : default_timeout_for(candidate),
+                                    [&](const std::string& delta) {
+                                        delivered = true;
+                                        write_event(json{{"delta", delta}});
+                                    });
+                                return ai_desktop::fallback::Step{message.empty(), message, delivered};
+                            });
+                        err = outcome.ok ? "" : outcome.error_message;
+                        used = outcome.model;
+                        from = first_failed(outcome.failed);
+                    }
 
                     if (!err.empty()) {
                         write_event(json{{"error", {{"message", err}}}});
@@ -1029,7 +1138,7 @@ int main(int argc, char** argv) {
                     }
                     // The streaming clients report no token counts, so a
                     // streamed request is logged with zero tokens.
-                    record_usage(model, true, started, err.empty(), error_kind_for(err), 0, 0);
+                    record_usage(used, true, started, err.empty(), error_kind_for(err), 0, 0, from);
                 } catch (const std::exception& e) {
                     write_event(json{{"error", {{"message", std::string("ai-desktop: ") + e.what()}}}});
                     record_usage(model, true, started, false, "internal_error", 0, 0);
