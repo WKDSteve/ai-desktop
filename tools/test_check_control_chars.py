@@ -39,9 +39,11 @@ class ControlCharacters(unittest.TestCase):
         self.assertEqual(found(chr(0xFEFF) + "text"), [])
         self.assertEqual(found("text" + chr(0xFEFF)), [(1, 0xFEFF)])
 
-    def test_binary_and_non_utf8_files_are_skipped(self):
+    def test_binary_files_are_skipped(self):
         self.assertEqual(check.problems("x", b"\x00\x01\x02"), [])
-        self.assertEqual(check.problems("x", b"\xff\xfe\x01"), [])
+
+    def test_invalid_utf8_is_found_with_its_line(self):
+        self.assertEqual(check.problems("x", b"ok\nsp\xe4ter\n"), [(2, None)])
 
     def test_ordinary_non_ascii_text_passes(self):
         self.assertEqual(found("Gr\u00fc\u00dfe \u2014 \u65e5\u672c\u8a9e \U0001F600"), [])
