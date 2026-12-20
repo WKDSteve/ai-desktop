@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // Accessibility of the dashboard (axe), light and dark, against the real binary (build it first, or set

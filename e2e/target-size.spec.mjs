@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // WCAG 2.5.8: a control is a target of 24 x 24 px at least.

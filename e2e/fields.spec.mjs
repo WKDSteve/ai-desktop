@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // a text field is 1rem or more (a smaller one makes a phone's browser zoom in when it gets the focus), and a

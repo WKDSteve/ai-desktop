@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The login of the dashboard (src/session.hpp): a ticket in the address becomes a session token in localStorage, and

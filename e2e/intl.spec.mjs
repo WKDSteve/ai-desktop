@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { readFileSync } from 'node:fs';
 import { repoRoot, startServer } from '../tests/helpers/server.mjs';
 

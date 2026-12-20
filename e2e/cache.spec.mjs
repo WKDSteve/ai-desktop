@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The dashboard files come with a validator: a second load asks the server and is answered with 304 (not a full 200), and

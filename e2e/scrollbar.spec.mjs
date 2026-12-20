@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The log's scrollbar is styled with the standard properties (scrollbar-width, scrollbar-color), not with

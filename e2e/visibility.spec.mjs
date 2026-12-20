@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // the poll of a running job (700 ms) and the reconnect of the event stream (3 s) rest while the tab is hidden and

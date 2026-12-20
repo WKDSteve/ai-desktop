@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // an empty prompt says so at the field (aria-invalid, aria-describedby, focus); a job is sent once, its Run

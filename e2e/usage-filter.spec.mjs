@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The x in the choice of the provider (the usage panel): it shows only while a provider is chosen, a click or Delete
