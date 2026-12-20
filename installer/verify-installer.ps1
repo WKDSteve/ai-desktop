@@ -86,7 +86,10 @@ function Get-UserPathKind {
 }
 
 # Writes the user PATH with a given type. Only on the throw-away CI VM (see the guard above).
-function Set-RawUserPath([string]$Value, [Microsoft.Win32.RegistryValueKind]$Kind) {
+function Set-RawUserPath {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$Value, [Microsoft.Win32.RegistryValueKind]$Kind)
+    if (-not $PSCmdlet.ShouldProcess('HKCU\Environment\Path', "Set the user PATH as $Kind")) { return }
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try { $key.SetValue('Path', $Value, $Kind) } finally { $key.Close() }
 }
@@ -267,7 +270,7 @@ if (Test-Path $leftover) {
 # The PATH is made a REG_SZ value first: the setup must keep that type (it must not turn it into REG_EXPAND_SZ) and
 # must write the folder expanded, because Windows does not expand a REG_SZ value. The type is put back at the end.
 $kindOriginal = Get-UserPathKind
-Set-RawUserPath (Get-RawUserPath) ([Microsoft.Win32.RegistryValueKind]::String)
+Set-RawUserPath (Get-RawUserPath) ([Microsoft.Win32.RegistryValueKind]::String) -Confirm:$false
 $pathBefore = Get-RawUserPath
 $entriesBefore = Get-NormalizedUserPath
 $installed = $false
@@ -379,7 +382,7 @@ if ($installed) {
         }
         # The type the PATH had before this check.
         if ($kindOriginal -eq 'ExpandString') {
-            Set-RawUserPath (Get-RawUserPath) ([Microsoft.Win32.RegistryValueKind]::ExpandString)
+            Set-RawUserPath (Get-RawUserPath) ([Microsoft.Win32.RegistryValueKind]::ExpandString) -Confirm:$false
         }
     }
     Assert-That (-not (Test-Path (Join-Path $InstallDir 'app'))) 'the uninstaller left the app directory behind after the unchecked setup'
