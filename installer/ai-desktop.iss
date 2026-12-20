@@ -8,8 +8,9 @@
 ; config folder; docs/PROCESSES.md) in <app>\app; ai-desktop.cmd keeps <app>\app
 ; (runtime DLLs) off PATH for the command in the terminal.
 ;
-; Per-user install (no admin rights, no UAC prompt). The optional "add to PATH"
-; task edits the user PATH only and undoes that on uninstall.
+; Per-user install (no admin rights, no UAC prompt). The task "addtopath" (checked by default, also with
+; /SILENT and /VERYSILENT; /MERGETASKS="!addtopath" unchecks it) puts the family folder <family>\bin on the user PATH
+; (APP-13). The PATH value keeps its registry type, and the uninstaller undoes the entry.
 ;
 ; Build locally:
 ;   ISCC.exe /DAppVersion=0.1.0 /DStageDir=C:\path\to\stage /ODist installer\ai-desktop.iss
@@ -48,6 +49,8 @@ UninstallDisplayIcon={app}\app\ai-desktop.ico
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
+; Checked by default (no "unchecked" flag), so a silent setup puts the command on the PATH too. APP-13.
+Name: "addtopath"; Description: "Run the command &ai-desktop in any terminal (add its folder to the user PATH)"
 
 [Files]
 Source: "{#StageDir}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -71,6 +74,33 @@ Filename: "{app}\app\ai-desktop-tray.exe"; WorkingDir: "{app}\app"; Description:
 [Code]
 const
   EnvKey = 'Environment';
+  HKEY_CURRENT_USER_HANDLE = $80000001;
+  RRF_RT_ANY = $0000FFFF;
+  RRF_NOEXPAND = $10000000;
+  REG_SZ_TYPE = 1;
+
+{ The registry type of a value, read without expanding it (Inno has no function for it). 0 when the value is absent. }
+function RegGetValueW(Key: Cardinal; SubKey, Value: string; Flags: Cardinal; var ValueType: Cardinal;
+  Data: Cardinal; var Size: Cardinal): Integer; external 'RegGetValueW@advapi32.dll stdcall';
+
+function UserPathType: Cardinal;
+var
+  Size: Cardinal;
+begin
+  Result := 0;
+  Size := 0;
+  if RegGetValueW(HKEY_CURRENT_USER_HANDLE, EnvKey, 'Path', RRF_RT_ANY or RRF_NOEXPAND, Result, 0, Size) <> 0 then
+    Result := 0;
+end;
+
+{ Writes Path with the type it has: a REG_SZ value stays REG_SZ, anything else (and a new value) is REG_EXPAND_SZ. }
+procedure WriteUserPath(const Value: string);
+begin
+  if UserPathType = REG_SZ_TYPE then
+    RegWriteStringValue(HKCU, EnvKey, 'Path', Value)
+  else
+    RegWriteExpandStringValue(HKCU, EnvKey, 'Path', Value);
+end;
 
 function SamePath(const A, B: string): Boolean;
 begin
@@ -107,18 +137,22 @@ begin
 end;
 
 { Path is read and written unexpanded (RegQueryStringValue does not expand
-  REG_EXPAND_SZ), so other entries keep their %VAR% references. }
-procedure AddToUserPath(const Dir: string);
+  REG_EXPAND_SZ), so other entries keep their %VAR% references. Dir is written as given when the value expands, and
+  with its %LOCALAPPDATA% resolved (Expanded) when the value is REG_SZ, which Windows would not expand. }
+procedure AddToUserPath(const Dir, Expanded: string);
 var
-  Path: string;
+  Path, Entry: string;
 begin
   if not RegQueryStringValue(HKCU, EnvKey, 'Path', Path) then
     Path := '';
-  if PathContains(Path, Dir) then
+  if PathContains(Path, Dir) or PathContains(Path, Expanded) then
     Exit;
+  Entry := Dir;
+  if (UserPathType = REG_SZ_TYPE) and (Dir <> Expanded) then
+    Entry := Expanded;
   if (Path <> '') and (Path[Length(Path)] <> ';') then
     Path := Path + ';';
-  RegWriteExpandStringValue(HKCU, EnvKey, 'Path', Path + Dir);
+  WriteUserPath(Path + Entry);
 end;
 
 procedure RemoveFromUserPath(const Dir: string);
@@ -151,7 +185,7 @@ begin
     end;
   end;
   if NewPath <> Path then
-    RegWriteExpandStringValue(HKCU, EnvKey, 'Path', NewPath);
+    WriteUserPath(NewPath);
 end;
 
 { The family folder of appkit (docs/FAMILY.md of appkit): APPKIT_FAMILY_DIR, else
@@ -242,10 +276,12 @@ begin
   if not Exec(ExpandConstant('{app}\app\ai-desktop.exe'), 'cli-install', ExpandConstant('{app}\app'), SW_HIDE,
               ewWaitUntilTerminated, Code) or (Code <> 0) then
     Log('ai-desktop cli-install failed (' + IntToStr(Code) + '): no command in the terminal');
-  { The user PATH is written only when it does not name the folder yet (and keeps its REG_EXPAND_SZ type); a test
-    of the setup with APPKIT_FAMILY_DIR set never touches the PATH of the machine. }
-  if (GetEnv('APPKIT_FAMILY_DIR') = '') and DirExists(StarterDir) and (not PathHasStarterDir) then
-    AddToUserPath(StarterPathEntry);
+  { The user PATH is written only when the task "addtopath" is selected and the PATH does not name the folder yet,
+    and it keeps its registry type; a test of the setup with APPKIT_FAMILY_DIR set never touches the PATH of the
+    machine. An entry from an earlier setup stays when the task is unchecked (the uninstaller removes it). }
+  if WizardIsTaskSelected('addtopath') and (GetEnv('APPKIT_FAMILY_DIR') = '') and DirExists(StarterDir) and
+     (not PathHasStarterDir) then
+    AddToUserPath(StarterPathEntry, StarterDir);
 end;
 
 procedure RemoveCommand;

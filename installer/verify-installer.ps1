@@ -73,6 +73,24 @@ function Get-RawUserPath {
     }
 }
 
+# The registry type of the user PATH ('' when there is none): the setup keeps it (APP-13).
+function Get-UserPathKind {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    if (-not $key) { return '' }
+    try {
+        if ($key.GetValueNames() -notcontains 'Path') { return '' }
+        return [string]$key.GetValueKind('Path')
+    } finally {
+        $key.Close()
+    }
+}
+
+# Writes the user PATH with a given type. Only on the throw-away CI VM (see the guard above).
+function Set-RawUserPath([string]$Value, [Microsoft.Win32.RegistryValueKind]$Kind) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try { $key.SetValue('Path', $Value, $Kind) } finally { $key.Close() }
+}
+
 function Get-NormalizedUserPath {
     $entries = @((Get-RawUserPath) -split ';' | Where-Object { $_ })
     return $entries -join ';'
@@ -117,7 +135,7 @@ function Stop-InstalledServer {
 
 # One installation of the setup into $InstallDir: through the install script of the release-kit when there is
 # one, else by starting the setup. It throws when the installation fails.
-function Install-Setup {
+function Install-Setup([string[]]$ExtraArgs = @()) {
     if ($InstallScript) {
         $kitScript = (Resolve-Path -LiteralPath $InstallScript).Path
         Write-Host "`n==> Installing $(Split-Path -Leaf $Setup) through $kitScript to $InstallDir"
@@ -127,14 +145,14 @@ function Install-Setup {
         # in this session, not through `pwsh -File`: a command line cannot carry an array, and the three
         # arguments would arrive as one string.
         & $kitScript -File $Setup -Sha256 $hash -Kind inno -AllowElevated `
-            -InstallArgs @("/DIR=$InstallDir", "/LOG=$SetupLog")
+            -InstallArgs (@("/DIR=$InstallDir", "/LOG=$SetupLog") + $ExtraArgs)
         Write-Ok 'the install script finished'
     } else {
         Write-Host "`n==> Installing $(Split-Path -Leaf $Setup) silently to $InstallDir"
         $install = Start-Process -FilePath $Setup -Wait -PassThru -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
             "/DIR=`"$InstallDir`"", "/LOG=`"$SetupLog`""
-        )
+        ) + $ExtraArgs
         Assert-That ($install.ExitCode -eq 0) "installer exited with code $($install.ExitCode)"
         Write-Ok 'installer exited with 0'
     }
@@ -246,6 +264,10 @@ if (Test-Path $leftover) {
     Write-Ok 'earlier installation removed'
 }
 
+# The PATH is made a REG_SZ value first: the setup must keep that type (it must not turn it into REG_EXPAND_SZ) and
+# must write the folder expanded, because Windows does not expand a REG_SZ value. The type is put back at the end.
+$kindOriginal = Get-UserPathKind
+Set-RawUserPath (Get-RawUserPath) ([Microsoft.Win32.RegistryValueKind]::String)
 $pathBefore = Get-RawUserPath
 $entriesBefore = Get-NormalizedUserPath
 $installed = $false
@@ -266,6 +288,9 @@ try {
         Assert-That ($pathInstalled.StartsWith($pathBefore)) 'the installer changed existing user PATH entries'
     }
     Write-Ok 'existing entries untouched, install directory not on the PATH'
+    Assert-That ((Get-UserPathKind) -eq 'String') "the setup changed the type of the user PATH from REG_SZ to $(Get-UserPathKind)"
+    Assert-That (@($entries | Where-Object { $_.TrimEnd('\') -ieq $FamilyBin.TrimEnd('\') }).Count -eq 1) 'the starter folder is not on a REG_SZ PATH as an expanded entry, once'
+    Write-Ok 'a REG_SZ PATH stays REG_SZ and holds the expanded folder'
 
     Write-Host "`n==> Starting the server through the launcher (minimal PATH, foreign working directory)"
     Start-InstalledServer -Confirm:$false
@@ -334,6 +359,31 @@ if ($installed) {
     while ((Get-NormalizedUserPath) -cne $entriesBefore -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
     Assert-That ((Get-NormalizedUserPath) -ceq $entriesBefore) 'the user PATH entries were not restored'
     Write-Ok 'user PATH entries restored (every other entry verbatim, %VAR% references included)'
+    Assert-That ((Get-UserPathKind) -eq 'String') 'the uninstaller changed the type of the user PATH'
+
+    # The task "addtopath" unchecked: the setup still writes the starters, but leaves the user PATH alone, silently.
+    Write-Host "`n==> Installing with the task addtopath unchecked (/MERGETASKS=!addtopath)"
+    $installed = $false
+    try {
+        Install-Setup -ExtraArgs @('/MERGETASKS=!addtopath')
+        $installed = $true
+        Assert-That (Test-Path -LiteralPath (Join-Path $FamilyBin 'ai-desktop.cmd')) 'the unchecked setup did not write the starter'
+        Assert-That ((Get-RawUserPath) -ceq $pathBefore) 'the setup with addtopath unchecked changed the user PATH'
+        Write-Ok 'starters written, user PATH untouched'
+    } finally {
+        $uninstaller = Join-Path $InstallDir 'unins000.exe'
+        if ($installed -or (Test-Path $uninstaller)) {
+            $null = Start-Process -FilePath $uninstaller -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            while ((Test-Path (Join-Path $InstallDir 'app')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        }
+        # The type the PATH had before this check.
+        if ($kindOriginal -eq 'ExpandString') {
+            Set-RawUserPath (Get-RawUserPath) ([Microsoft.Win32.RegistryValueKind]::ExpandString)
+        }
+    }
+    Assert-That (-not (Test-Path (Join-Path $InstallDir 'app'))) 'the uninstaller left the app directory behind after the unchecked setup'
+    Write-Ok 'unchecked setup removed again'
 }
 
 Write-Host "`nInstaller verified." -ForegroundColor Green

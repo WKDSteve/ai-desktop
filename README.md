@@ -291,6 +291,11 @@ The installer registers ai-desktop as installed in the family folder of appkit
 (`%LOCALAPPDATA%\appkit-family\installed\ai-desktop.json`, `APPKIT_FAMILY_DIR` moves it) and the uninstaller
 removes the entry. tasks-desktop reads both to offer handing a task to ai-desktop.
 
+The installer also offers the command `ai-desktop` in any terminal: the task "Run the command ai-desktop in any terminal"
+puts `%LOCALAPPDATA%\appkit-family\bin` on the user PATH. It is checked by default, also in a silent setup
+(`/SILENT`, `/VERYSILENT`); `/MERGETASKS="!addtopath"` unchecks it. The PATH value keeps its registry type, and the
+uninstaller takes the entry back.
+
 Beside `hub.json` lies `control.secret` (also written after the bind, new with every start, readable by the person
 only, removed at the end): a family app sends it as `Authorization: Bearer <hex>` with `POST /jobs` to hand over a
 task, see [docs/JOBS.md](docs/JOBS.md).
