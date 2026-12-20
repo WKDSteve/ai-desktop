@@ -371,7 +371,10 @@ if ($installed) {
         Install-Setup -ExtraArgs @('/MERGETASKS=!addtopath')
         $installed = $true
         Assert-That (Test-Path -LiteralPath (Join-Path $FamilyBin 'ai-desktop.cmd')) 'the unchecked setup did not write the starter'
-        Assert-That ((Get-RawUserPath) -ceq $pathBefore) 'the setup with addtopath unchecked changed the user PATH'
+        # Entry lists, not raw text: the uninstaller of the first pass may have dropped an empty trailing ';'.
+        Assert-That ((Get-NormalizedUserPath) -ceq $entriesBefore) 'the setup with addtopath unchecked changed the user PATH'
+        $afterEntries = @((Get-RawUserPath) -split ';' | Where-Object { $_ } | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') })
+        Assert-That (@($afterEntries | Where-Object { $_ -ieq $FamilyBin.TrimEnd('\') }).Count -eq 0) 'the starter folder is on the user PATH although addtopath was unchecked'
         Write-Ok 'starters written, user PATH untouched'
     } finally {
         $uninstaller = Join-Path $InstallDir 'unins000.exe'
