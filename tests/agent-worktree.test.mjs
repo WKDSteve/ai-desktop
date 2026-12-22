@@ -3,11 +3,12 @@
 // agent is tests/doubles/fake_claude, which stages everything (`git add -A`) as a careless agent would.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { removeTree } from "./helpers/remove-tree.mjs";
 import { binaryPath, startServer } from "./helpers/server.mjs";
 
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -61,7 +62,7 @@ function world({ origin = true } = {}) {
     worktrees: path.join(configDir, "job-worktrees"),
     claudeLog: path.join(root, "claude.log"),
     briefLog: path.join(root, "brief.log"),
-    cleanup: () => rmSync(root, { recursive: true, force: true }),
+    cleanup: () => removeTree(root),
   };
 }
 
@@ -157,7 +158,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assert.match(job.output, /▸ worktree .* removed; the branch ai-desktop\/job-[0-9a-f]+-1 is deleted/);
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -180,7 +181,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assertCheckoutUntouched(w, head);
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -198,7 +199,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assert.ok(await until(() => branches(w).length === 0), "its branch had nothing of its own: deleted");
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -228,7 +229,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assert.equal(w.git(w.checkout, ["log", "-1", "--format=%s", branch]), "late work");
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -249,7 +250,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assertCheckoutUntouched(w, w.git(w.checkout, ["rev-parse", "HEAD"]));
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -279,7 +280,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assertCheckoutUntouched(w, head);
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -310,7 +311,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
         assert.equal(w.git(w.bare, ["log", "-1", "--format=%s", "main"]), "initial");
       } finally {
         await server.stop();
-        w.cleanup();
+        await w.cleanup();
       }
     });
   }
@@ -327,7 +328,7 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
       assert.ok(!existsSync(w.worktrees) || readdirSync(w.worktrees).length === 0, "no record left");
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 });

@@ -3,11 +3,12 @@
 // runs `tasks claim` and `tasks done` through the `tasks` on its PATH, writes stream-json), fake_tasks answers
 // `agent-brief` and logs every other call. Nothing here starts the real Claude Code.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { removeTree } from "./helpers/remove-tree.mjs";
 import { NO_AUTH, binaryPath, startServer } from "./helpers/server.mjs";
 
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -49,7 +50,7 @@ function world({ claude = fakeClaude } = {}) {
     tasksLog: path.join(root, "tasks.log"),
     claudeLog: path.join(root, "claude.log"),
     pidFile: path.join(root, "claude.pid"),
-    cleanup: () => rmSync(root, { recursive: true, force: true }),
+    cleanup: () => removeTree(root),
   };
 }
 
@@ -105,7 +106,7 @@ describe("a job of the model claude-code", { skip: !existsSync(fakeClaude) && "b
   });
   after(async () => {
     await server?.stop();
-    w?.cleanup();
+    await w?.cleanup();
   });
 
   it("runs Claude Code, which claims and finishes the task with the tasks command", async () => {
@@ -218,7 +219,7 @@ describe("Claude Code runs that end otherwise", { skip: !existsSync(fakeClaude) 
       assert.ok(!existsSync(briefOf(firstBrief)) && !existsSync(briefOf(secondBrief)), "each run removed its own");
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -236,7 +237,7 @@ describe("Claude Code runs that end otherwise", { skip: !existsSync(fakeClaude) 
       assert.match(job.output, /Did the work of demo\/first-task/, "the output written before the end is kept");
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -250,7 +251,7 @@ describe("Claude Code runs that end otherwise", { skip: !existsSync(fakeClaude) 
       assert.equal(job.error, "Claude Code: boom");
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
@@ -272,7 +273,7 @@ describe("Claude Code runs that end otherwise", { skip: !existsSync(fakeClaude) 
         assert.equal(lines(w.claudeLog).length, 0, "Claude Code did not run");
       } finally {
         await server.stop();
-        w.cleanup();
+        await w.cleanup();
       }
     });
   }
@@ -286,7 +287,7 @@ describe("Claude Code runs that end otherwise", { skip: !existsSync(fakeClaude) 
       assert.match(job.note, /does not exist here/);
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 });
@@ -304,7 +305,7 @@ describe("the summary at the end of a hand-over", { skip: !existsSync(fakeClaude
       return { job, again, configDir: w.configDir, root: w.root };
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   }
 
@@ -348,7 +349,7 @@ describe("the summary at the end of a hand-over", { skip: !existsSync(fakeClaude
       }
     } finally {
       await server.stop();
-      w.cleanup();
+      await w.cleanup();
     }
   });
 
