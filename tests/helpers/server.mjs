@@ -9,6 +9,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { normalPriority } from "./priority.mjs";
+
+// Before a server starts: it and what it starts inherit it.
+normalPriority();
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repoRoot = path.resolve(here, "..", "..");
 

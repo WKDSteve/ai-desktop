@@ -20,6 +20,9 @@ API tests, and the hygiene checks:
 `python tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css`,
 `python tools/check-dashboard-size.py` (size budget of `dashboard/`, raised on purpose in the commit that needs more),
 `python tools/check-release-kit-pin.py`, `python tools/check-install-runners.py`.
+Under Windows the API and browser tests raise themselves to normal priority (`tests/helpers/priority.mjs`), also below
+`testing ci commit`, which runs lowered: a BelowNormal process gets no CPU while processes of normal priority fill every
+core, and no longer wait helps against that.
 `pnpm lint:css` (in `e2e/`, job `dashboard`): every CSS feature of `dashboard/` against the target of `.mwgrc`, Biome's
 `useBaseline` (`biome.jsonc` at the root, exact devDependency in `e2e/`). A newer feature stands behind `@supports`; the
 code inside it is not checked.

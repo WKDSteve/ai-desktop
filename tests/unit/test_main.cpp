@@ -1,8 +1,30 @@
 #include <iostream>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "minitest.hpp"
 
+#ifdef _WIN32
+namespace {
+
+bool below_normal() {
+    const DWORD now = GetPriorityClass(GetCurrentProcess());
+    return now == BELOW_NORMAL_PRIORITY_CLASS || now == IDLE_PRIORITY_CLASS;
+}
+
+}  // namespace
+
+// `testing ci commit` runs lowered, and the children of the tests inherit that: they then get no CPU while processes of
+// normal priority fill every core, and any time limit of a test can pass (tests/helpers/priority.mjs says more).
+TEST(the_tests_do_not_run_below_normal_priority) { CHECK(!below_normal()); }
+#endif
+
 int main() {
+#ifdef _WIN32
+    if (below_normal()) SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
+#endif
     int ran = 0;
     for (const auto& test : minitest::cases()) {
         const int before = minitest::failures();
