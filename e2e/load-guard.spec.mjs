@@ -56,7 +56,7 @@ test('page.goto of the fixture goes through it, and answers as before', async ({
   expect(response?.ok()).toBe(true);
   expect(asked()).toBe(1);
   // What the runner saw, and nothing wider: a policy that blocks a file is a finding.
-  expect(MACHINE_FAULTS).toEqual(['net::ERR_NO_BUFFER_SPACE', 'net::ERR_NETWORK_CHANGED']);
+  expect(MACHINE_FAULTS).toEqual(['net::ERR_NO_BUFFER_SPACE', 'net::ERR_NETWORK_CHANGED', 'net::ERR_ADDRESS_IN_USE']);
 });
 
 test('a tab the test opens later is loaded again too', async ({ browser }) => {
@@ -110,6 +110,7 @@ test('a window that lost its stylesheet for another reason is left to the test: 
 
 test('the console line of that fault is no finding of a test, any other line stays one', () => {
   expect(isMachineFault('Failed to load resource: net::ERR_NO_BUFFER_SPACE')).toBe(true);
+  expect(isMachineFault('Failed to load resource: net::ERR_ADDRESS_IN_USE')).toBe(true);
   expect(isMachineFault('Failed to load resource: net::ERR_BLOCKED_BY_CSP')).toBe(false);
   expect(isMachineFault('Failed to load resource: the server responded with a status of 404')).toBe(false);
 });

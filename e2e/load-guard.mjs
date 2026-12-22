@@ -14,11 +14,12 @@
 import { test as base } from '@playwright/test';
 
 /**
- * A request the machine could not make, whatever the page asked: Windows was out of socket buffers, or the network
- * interfaces of the machine changed (Chrome then drops every connection, those to 127.0.0.1 too). Only what a runner
+ * A request the machine could not make, whatever the page asked: Windows was out of socket buffers or of free ports
+ * (`ERR_ADDRESS_IN_USE`, seen in tasks-desktop on 2026-11-13 and 2026-12-22), or the network interfaces of the machine
+ * changed (Chrome then drops every connection, those to 127.0.0.1 too). Only what a runner
  * reported is here; a request the policy blocks or a missing file is a finding of the page and must stay one.
  */
-export const MACHINE_FAULTS = ['net::ERR_NO_BUFFER_SPACE', 'net::ERR_NETWORK_CHANGED'];
+export const MACHINE_FAULTS = ['net::ERR_NO_BUFFER_SPACE', 'net::ERR_NETWORK_CHANGED', 'net::ERR_ADDRESS_IN_USE'];
 
 /**
  * Whether a line of the console only reports such a fault. A test that takes every line for a finding must not count it:
