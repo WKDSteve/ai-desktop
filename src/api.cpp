@@ -3,13 +3,17 @@
 
 #include "api.hpp"
 
+#include "agent.hpp"
 #include "catalog.hpp"
 #include "config.hpp"
+#include "machines.hpp"
 #include "models.hpp"
 #include "secrets.hpp"
 #include "usage.hpp"
 
+#include <chrono>
 #include <cstdlib>
+#include <mutex>
 
 using json = nlohmann::json;
 
@@ -174,6 +178,32 @@ void register_routes(httplib::Server& server) {
             return;
         }
         send_json(res, 200, usage::Store::for_config_dir().query(filter, limit, config::prices()));
+    });
+
+    // GET /machines: the pool machines of testing.nvim for the dashboard's tile (`testing machines --json`, read-only,
+    // no wake, no shell). 404 without a testing command (the tile is then not shown), 502 when it gives no document.
+    // The answer is kept for 15 s so the dashboard's polling never starts a program per request.
+    server.Get("/machines", [](const httplib::Request&, httplib::Response& res) {
+        static std::mutex mutex;
+        static std::chrono::steady_clock::time_point at{};
+        static json cached;
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto now = std::chrono::steady_clock::now();
+        res.set_header("Cache-Control", "no-store");
+        if (!cached.is_null() && now - at < std::chrono::seconds(15)) {
+            send_json(res, 200, cached);
+            return;
+        }
+        json out;
+        bool none = false;
+        std::string error;
+        if (!machines::ask(agent::find_testing(), out, &none, &error)) {
+            send_error(res, none ? 404 : 502, error);
+            return;
+        }
+        cached = out;
+        at = now;
+        send_json(res, 200, out);
     });
 
     // POST /usage/events: an event from another client (ai.nvim). The server

@@ -136,7 +136,7 @@ bool needs_proof(const std::string& method, const std::string& path) {
     if (under(path, "/usage")) {
         return !(method == "POST" && path == "/usage/events");  // ai.nvim's usage events
     }
-    for (const char* prefix : {"/settings", "/keys", "/models/custom", "/events", "/decision"}) {
+    for (const char* prefix : {"/settings", "/keys", "/models/custom", "/events", "/decision", "/machines"}) {
         if (under(path, prefix)) {
             return true;
         }

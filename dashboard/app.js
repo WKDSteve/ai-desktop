@@ -625,6 +625,46 @@ async function loadUsage() {
 
 loadUsage();
 
+// The machines of testing.nvim (GET /machines, read-only). Names come from a foreign document: textContent only. A 404
+// (no testing.nvim) or any failure hides the tile; it is read again every 30 s while the page is shown.
+async function loadMachines() {
+  const card = document.getElementById('machines-card');
+  let data;
+  try {
+    const res = await api('/machines');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    data = await res.json();
+  } catch (err) {
+    card.hidden = true;
+    return;
+  }
+  const list = document.getElementById('machines-list');
+  list.textContent = '';
+  (data.machines || []).forEach((m) => {
+    const li = document.createElement('li');
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + ({ online: 'badge-ok', asleep: 'badge-warn', offline: 'badge-err' }[m.state] || 'badge-idle');
+    badge.textContent = t('m_' + m.state);
+    const name = document.createElement('strong');
+    name.translate = false;
+    name.textContent = m.label;
+    const what = document.createElement('span');
+    what.className = 'muted';
+    what.textContent = m.current ? [m.current.what, m.current.repo].filter(Boolean).join(' · ') : t('m_idle');
+    li.append(badge, name, what);
+    if (m.stats && m.stats.runs_7d !== undefined) {
+      const stats = document.createElement('span');
+      stats.className = 'muted small';
+      stats.textContent = t('m_runs', { n: fmtInt(m.stats.runs_7d), g: fmtInt(m.stats.green_7d) });
+      li.append(stats);
+    }
+    list.append(li);
+  });
+  card.hidden = list.children.length === 0;
+}
+loadMachines();
+setInterval(() => { if (!document.hidden) loadMachines(); }, 30000);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Jobs: tasks handed over by the apps of the family (POST /jobs). The list comes from GET /jobs, the shown job from
 // GET /jobs/<id>; its text and output are foreign text (a task file), so value and textContent only.

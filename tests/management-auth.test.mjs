@@ -44,6 +44,7 @@ describe("the management API wants a proof", () => {
     ["POST", "/models/custom", { id: "evil", provider: "openai", base_url: "http://127.0.0.1:9" }],
     ["GET", "/usage", undefined],
     ["GET", "/events", undefined],
+    ["GET", "/machines", undefined],
     ["POST", "/decision", { id: "1", answer: "allow" }],
   ];
 

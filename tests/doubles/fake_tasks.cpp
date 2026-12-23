@@ -8,6 +8,8 @@
 //                                                      as testing.nvim: copies $FAKE_TESTING_RECALL to <file>
 //   fake_tasks ci remote --json <dir>                 as testing.nvim's testing command: the file $FAKE_TESTING_REMOTE
 //                                                      (exit $FAKE_TESTING_REMOTE_EXIT), the call in $FAKE_TESTING_LOG
+//   fake_tasks machines --json                         as testing.nvim: the file $FAKE_TESTING_MACHINES (exit
+//                                                      $FAKE_TESTING_MACHINES_EXIT), the call in $FAKE_TESTING_LOG
 //   fake_tasks echo-args <args...>                     each argument on a line of its own (the quoting test)
 //   fake_tasks echo-env <NAME>                         the value of a variable
 //   fake_tasks sleep <ms>                              waits (the timeout test)
@@ -95,6 +97,17 @@ int main(int argc, char** argv) {
         doc["schema"] = "tasks-agent-brief/1";
         std::cout << doc.dump() << "\n";
         return 0;
+    }
+    if (args[0] == "machines") {
+        // As `testing machines --json`: the file $FAKE_TESTING_MACHINES (exit $FAKE_TESTING_MACHINES_EXIT), the call in
+        // $FAKE_TESTING_LOG.
+        if (const std::string log = env("FAKE_TESTING_LOG"); !log.empty()) {
+            std::ofstream out(std::filesystem::u8path(log), std::ios::app | std::ios::binary);
+            out << nlohmann::json({{"args", args}}).dump() << "\n";
+        }
+        std::ifstream in(std::filesystem::u8path(env("FAKE_TESTING_MACHINES")), std::ios::binary);
+        std::cout << in.rdbuf();
+        return std::atoi(env("FAKE_TESTING_MACHINES_EXIT", "0").c_str());
     }
     if (args[0] == "ci" && args.size() >= 2 && args[1] == "commit") {
         // As `testing ci commit <sha>... --recall --root=<dir> --json=<file>`: copies $FAKE_TESTING_RECALL there.

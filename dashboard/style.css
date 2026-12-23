@@ -124,6 +124,8 @@ h1 { color: var(--accent); font-size: 1.1rem;
 /* Jobs panel: like Ask, no colour of its own (a job does not push itself forward). */
 #jobs-list { list-style: none; display: flex; flex-direction: column; gap: .3rem; margin-bottom: .6rem; }
 #jobs-list:empty { display: none; }
+#machines-list { list-style: none; display: flex; flex-direction: column; gap: .4rem; }
+#machines-list li { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: center; font-size: .78rem; }
 .job-item {
   width: 100%; text-align: left; display: flex; justify-content: space-between; gap: .75rem;
   background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;

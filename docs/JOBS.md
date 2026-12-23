@@ -79,6 +79,7 @@ that is not local; the job waits in the dashboard, `note` says why). A `run` whi
 | Route | Who | What |
 |---|---|---|
 | `GET /jobs` | the dashboard (its session token) or the control secret | the jobs, newest last, without their text; `enabled` = the setting `jobs` |
+| `GET /machines` | likewise | the pool machines of testing.nvim for the dashboard's tile (`testing machines --json`, schema `testing-machines/1`): per machine `id`, `label`, `state` (`online`, `asleep`, `offline`, `unknown`), `checked`, `current` (`what`, `repo`, `since`) and `stats` (`runs_7d`, `busy_s_7d`, `green_7d`); nothing else is passed on. `404` without a testing command (the tile is not shown), `502` when it gives no document |
 | `GET /jobs/<id>` | likewise (tasks-desktop and tasks.nvim send the secret when they watch a job) | one job with `markdown` and `output` |
 | `POST /jobs/<id>/run` | the dashboard (its session token) or the control secret | `{ "model"?, "markdown"?, "confirm_private"? }`: run it with the text the person left; `409` with `"status": "needs_confirmation"` for a private area on a model that is not local without `confirm_private: true` |
 | `POST /jobs/<id>/cancel` | likewise | stop a running job: the process tree of an agent ends, a single answer is no longer shown; `409` when it does not run |
