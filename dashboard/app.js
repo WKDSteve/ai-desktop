@@ -626,7 +626,7 @@ async function loadUsage() {
 loadUsage();
 
 // The machines of testing.nvim (GET /machines, read-only). Names come from a foreign document: textContent only. A 404
-// (no testing.nvim) or any failure hides the tile; it is read again every 30 s while the page is shown.
+// (no testing.nvim) or any failure hides the tile; it is read again every 60 s while the page is shown.
 async function loadMachines() {
   const card = document.getElementById('machines-card');
   let data;
@@ -650,12 +650,15 @@ async function loadMachines() {
     name.textContent = m.label;
     const what = document.createElement('span');
     what.className = 'muted';
-    what.textContent = m.current ? [m.current.what, m.current.repo].filter(Boolean).join(' · ') : t('m_idle');
+    // `free` only for a machine that answers; a busy one without a word says `busy`; the rest says nothing.
+    const doing = m.current ? [m.current.what === 'busy' ? t('m_busy') : m.current.what, m.current.repo].filter(Boolean).join(' · ') : '';
+    what.textContent = doing || (m.state === 'online' ? t('m_idle') : '–');
     li.append(badge, name, what);
-    if (m.stats && m.stats.runs_7d !== undefined) {
+    if (m.stats && m.stats.runs_7d !== undefined) {  // green_7d may be missing: then only the runs
       const stats = document.createElement('span');
       stats.className = 'muted small';
-      stats.textContent = t('m_runs', { n: fmtInt(m.stats.runs_7d), g: fmtInt(m.stats.green_7d) });
+      stats.textContent = m.stats.green_7d === undefined ? t('m_runs_only', { n: fmtInt(m.stats.runs_7d) })
+        : t('m_runs', { n: fmtInt(m.stats.runs_7d), g: fmtInt(m.stats.green_7d) });
       li.append(stats);
     }
     list.append(li);
@@ -663,7 +666,9 @@ async function loadMachines() {
   card.hidden = list.children.length === 0;
 }
 loadMachines();
-setInterval(() => { if (!document.hidden) loadMachines(); }, 30000);
+// Each read starts testing (nvim, and ssh behind it): once a minute while the page is shown, and once on coming back.
+setInterval(() => { if (!document.hidden) loadMachines(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMachines(); });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Jobs: tasks handed over by the apps of the family (POST /jobs). The list comes from GET /jobs, the shown job from

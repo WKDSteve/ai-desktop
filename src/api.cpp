@@ -186,24 +186,30 @@ void register_routes(httplib::Server& server) {
     server.Get("/machines", [](const httplib::Request&, httplib::Response& res) {
         static std::mutex mutex;
         static std::chrono::steady_clock::time_point at{};
-        static json cached;
+        static int status = 0;  // of the kept answer: 200, 404 or 502; 0 = none yet
+        static json cached;     // the document, or the error text for a failure
         std::lock_guard<std::mutex> lock(mutex);
         const auto now = std::chrono::steady_clock::now();
         res.set_header("Cache-Control", "no-store");
-        if (!cached.is_null() && now - at < std::chrono::seconds(15)) {
+        // A failure is kept as long as a success: a command that hangs costs its 8 s once in 15 s, not once per request.
+        if (status == 0 || now - at >= std::chrono::seconds(15)) {
+            json out;
+            bool none = false;
+            std::string error;
+            if (machines::ask(agent::find_testing(), out, &none, &error)) {
+                status = 200;
+                cached = out;
+            } else {
+                status = none ? 404 : 502;
+                cached = error;
+            }
+            at = std::chrono::steady_clock::now();
+        }
+        if (status == 200) {
             send_json(res, 200, cached);
-            return;
+        } else {
+            send_error(res, status, cached.get<std::string>());
         }
-        json out;
-        bool none = false;
-        std::string error;
-        if (!machines::ask(agent::find_testing(), out, &none, &error)) {
-            send_error(res, none ? 404 : 502, error);
-            return;
-        }
-        cached = out;
-        at = now;
-        send_json(res, 200, out);
     });
 
     // POST /usage/events: an event from another client (ai.nvim). The server

@@ -100,3 +100,27 @@ describe("GET /machines without testing.nvim or with a broken answer", () => {
     }
   });
 });
+
+describe("GET /machines when the command fails", () => {
+  it("keeps the failure as long as an answer: one start for two requests", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ai-desktop-machines-fail-"));
+    const testing = path.join(root, `testing${exe}`);
+    copyFileSync(fakeTasks, testing);
+    const log = path.join(root, "testing.log");
+    const server = await startServer({
+      env: {
+        AI_DESKTOP_TESTING_CLI: testing,
+        FAKE_TESTING_MACHINES: path.join(root, "none.json"),
+        FAKE_TESTING_MACHINES_EXIT: "3",
+        FAKE_TESTING_LOG: log,
+      },
+    });
+    try {
+      assert.equal((await server.get("/machines")).status, 502);
+      assert.equal((await server.get("/machines")).status, 502);
+      assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1, "the failure is kept, not asked again");
+    } finally {
+      await server.stop();
+    }
+  });
+});
