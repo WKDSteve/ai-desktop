@@ -31,7 +31,7 @@ async function post(host) {
 
 describe("a private job on an Ollama model", () => {
   it("is held when ollama_host is another machine, an unreadable value or 0.0.0.0", async () => {
-    for (const host of ["http://192.0.2.10:11434", "box1.example:11434", "http://0.0.0.0:11434", "http://127.evil.example:11434"]) {
+    for (const host of ["http://192.0.2.10:11434", "box1.example:11434", "http://0.0.0.0:11434", "http://127.evil.example:11434", "http://127.0.0.1:x@other.example:11434"]) {
       assert.equal((await post(host)).status, "needs_confirmation", host);
     }
   });

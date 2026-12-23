@@ -6,10 +6,12 @@
 
 namespace ai_desktop {
 
-// Host part of "scheme://host[:port][/path]" (brackets kept for IPv6).
+// Host part of "scheme://host[:port][/path]" (brackets kept for IPv6). Empty for an address with credentials: in
+// `http://127.0.0.1:x@other.example` the host is what follows the `@`, and no address of ours has any.
 inline std::string host_of(const std::string& url) {
     size_t start = url.find("://");
     start = (start == std::string::npos) ? 0 : start + 3;
+    if (url.substr(start, url.find_first_of("/?#", start) - start).find('@') != std::string::npos) return "";
     if (start < url.size() && url[start] == '[') {
         size_t close = url.find(']', start);
         return url.substr(start, close == std::string::npos ? std::string::npos : close - start + 1);

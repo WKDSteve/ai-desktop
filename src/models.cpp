@@ -78,7 +78,8 @@ std::string key_name_for_provider(const std::string& provider) {
 // alone says nothing. An SSH tunnel to another machine looks like loopback and counts as local: it cannot be told apart.
 // It reads the settings, so never call it inside config::inspect(), which holds their lock.
 bool ollama_is_local() {
-    return ai_desktop::is_loopback_host(ai_desktop::host_of(config::ollama_host()));
+    std::string origin = config::ollama_host();  // the environment or a config.json edited by hand is not checked yet
+    return config::normalize_http_origin(origin) && ai_desktop::is_loopback_host(ai_desktop::host_of(origin));
 }
 
 Route route_from_custom(const json& record, bool ollama_local) {

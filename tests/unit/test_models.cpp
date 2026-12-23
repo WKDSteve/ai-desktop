@@ -199,6 +199,17 @@ TEST(custom_models_survive_a_restart) {
     CHECK(models::resolve("kept").custom);
 }
 
+TEST(host_of_an_address_with_credentials_is_empty) {
+    using ai_desktop::host_of;
+    for (const char* bad : {"http://127.0.0.1:x@other.example:11434", "http://localhost@other.example",
+                            "https://127.0.0.1@other.example/v1", "http://[::1]@other.example", "127.0.0.1:x@other.example"}) {
+        CHECK_EQ(host_of(bad), std::string(""));
+    }
+    CHECK_EQ(host_of("http://127.0.0.1:8080/v1/@x"), std::string("127.0.0.1"));  // an @ in the path is no credential
+    CHECK_EQ(host_of("http://[::1]:8080/v1"), std::string("[::1]"));
+    CHECK_EQ(host_of("http://localhost"), std::string("localhost"));
+}
+
 TEST(loopback_host_is_strict) {
     using ai_desktop::is_loopback_host;
     for (const char* yes : {"localhost", "LOCALHOST", "LocalHost", "127.0.0.1", "127.1.2.3", "127.255.255.255", "[::1]", "::1"}) {
@@ -234,6 +245,12 @@ TEST(ollama_model_is_local_only_on_a_loopback_host) {
         {"http://0.0.0.0:11434", false},
         {"http://127.evil.example:11434", false},
         {"http://evil.example@127.0.0.1:11434", false},  // unreadable as a host: not local
+        {"http://127.0.0.1:x@other.example:11434", false},  // credentials: the host is behind the @
+        {"http://localhost@other.example", false},
+        {"http://[::1]@other.example:11434", false},
+        {"127.0.0.1:x@other.example", false},
+        {"http://127.0.0.1:x", false},  // no port
+        {"http://127.0.0.1\\@other.example", false},
         {"http://", false},
         {"https://", false},
     };
