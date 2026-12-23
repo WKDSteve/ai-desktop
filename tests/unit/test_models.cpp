@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "minitest.hpp"
 #include "models.hpp"
+#include "net_util.hpp"
 #include "secrets.hpp"
 
 namespace fs = std::filesystem;
@@ -196,4 +197,57 @@ TEST(custom_models_survive_a_restart) {
     ai_desktop::config::reload();  // as after a restart: the list must come back from disk
     CHECK_EQ(models::custom_list().size(), static_cast<size_t>(1));
     CHECK(models::resolve("kept").custom);
+}
+
+TEST(loopback_host_is_strict) {
+    using ai_desktop::is_loopback_host;
+    for (const char* yes : {"localhost", "LOCALHOST", "LocalHost", "127.0.0.1", "127.1.2.3", "127.255.255.255", "[::1]", "::1"}) {
+        CHECK(is_loopback_host(yes));
+    }
+    for (const char* no : {"", "0.0.0.0", "10.0.0.5", "192.0.2.10", "127.evil.example", "127.0.0.1.evil.example", "127.0.0",
+                           "127.0.0.1.5", "127.0.0.256", "127.0.0.", ".127.0.0.1", "1270.0.0.1", "127.0.0.01234",
+                           "localhost.evil.example", "[::2]", "[::]", "[::ffff:127.0.0.1]", "evil@127.0.0.1", " 127.0.0.1",
+                           "127.0.0.1 ", "::"}) {
+        CHECK(!is_loopback_host(no));
+    }
+}
+
+// A model of the provider Ollama is local only when the host it is asked at is this machine: `ollama_host` may name any
+// address, and a private task must not leave the machine through it (docs/JOBS.md, "Private areas").
+TEST(ollama_model_is_local_only_on_a_loopback_host) {
+    Sandbox sandbox("ollama-local");
+    struct Case {
+        const char* host;
+        bool local;
+    };
+    const Case cases[] = {
+        {"", true},  // the default, http://127.0.0.1:11434
+        {"http://127.0.0.1:11434", true},
+        {"http://127.5.5.5:11434/", true},
+        {"127.0.0.1:11434", true},  // no scheme
+        {"HTTP://LOCALHOST:11434", true},
+        {"http://[::1]:11434", true},
+        {"localhost", true},
+        {"http://192.0.2.10:11434", false},
+        {"http://box1:11434", false},
+        {"box1.example", false},
+        {"http://0.0.0.0:11434", false},
+        {"http://127.evil.example:11434", false},
+        {"http://evil.example@127.0.0.1:11434", false},  // unreadable as a host: not local
+        {"http://", false},
+        {"https://", false},
+    };
+    json created;
+    CHECK(models::custom_add({{"id", "my-ollama"}, {"provider", "ollama"}, {"upstream_model", "mistral"}}, created).ok());
+    CHECK(models::resolve("my-ollama").custom);
+    for (const auto& c : cases) {
+        minitest::set_env("AI_DESKTOP_OLLAMA_HOST", c.host);
+        ai_desktop::config::reload();
+        CHECK_EQ(models::resolve("llama3.1:8b").local, c.local);
+        CHECK_EQ(models::resolve("").local, c.local);
+        CHECK_EQ(models::resolve("my-ollama").local, c.local);  // a custom model of Ollama follows the same host
+    }
+    minitest::set_env("AI_DESKTOP_OLLAMA_HOST", "");
+    ai_desktop::config::reload();
+    CHECK(!models::resolve("gpt-4o").local);
 }

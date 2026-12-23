@@ -430,7 +430,11 @@ turns all of it off (the tests do).
 
 The setting `private_areas` (comma-separated area names, `AI_DESKTOP_PRIVATE_AREAS` locks it; matched without regard
 to case, since an area is a folder and `Kunde` and `kunde` are the same one on Windows) names the areas whose
-tasks go to a local model only (Ollama, or a custom model on a loopback address). A request may also say `"private":
+tasks go to a local model only: a custom model on a loopback address, or a model of Ollama while `ollama_host` is a
+loopback host (`localhost` in any case, `127.0.0.0/8` written as four numbers, `::1`, with or without scheme and
+port). With `ollama_host` on another machine, `0.0.0.0` or a value that cannot be read, Ollama's models are not local
+and a private task is held like one for a cloud model. An SSH tunnel to another machine looks like loopback and counts
+as local: it cannot be told apart from here. A request may also say `"private":
 true`. A private job that is to run on any other model is held (`needs_confirmation`); the dashboard asks
 "The area ... is private. The model ... does not run locally: shall the task go there anyway?", and only the answer
 yes sends it (`confirm_private`). Nobody else can answer the question: the run route wants the dashboard's session

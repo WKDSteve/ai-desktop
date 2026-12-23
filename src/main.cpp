@@ -84,7 +84,10 @@ constexpr int kDefaultTimeoutLocalMs = 120000;
 constexpr int kDefaultTimeoutCloudMs = 60000;
 
 int default_timeout_for(const std::string& model) {
-    return ai_desktop::models::resolve(model).local ? kDefaultTimeoutLocalMs : kDefaultTimeoutCloudMs;
+    // Ollama keeps the longer time wherever it runs (a cold model loads slowly on another machine too); `local` is
+    // about where a private task may go, not about speed.
+    const auto route = ai_desktop::models::resolve(model);
+    return (route.local || route.provider == ai_desktop::providers::kLocal) ? kDefaultTimeoutLocalMs : kDefaultTimeoutCloudMs;
 }
 
 // Endpoint for a user-defined OpenAI-compatible model. A key is optional (local

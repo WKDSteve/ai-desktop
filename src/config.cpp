@@ -570,6 +570,19 @@ int ollama_num_ctx() {
     return parsed;
 }
 
+std::string ollama_host() {
+    const std::string raw = trimmed(effective("ollama_host"));
+    const std::size_t end = raw.find("://");
+    if (end != std::string::npos) {
+        std::string scheme = raw.substr(0, end);
+        for (char& c : scheme) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (scheme == "http" || scheme == "https") return scheme + raw.substr(end);
+    }
+    return "http://" + raw;
+}
+
 json settings_json() {
     std::lock_guard<std::mutex> lock(g_mutex);
     ensure_loaded_locked();

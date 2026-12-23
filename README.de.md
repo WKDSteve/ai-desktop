@@ -205,7 +205,11 @@ Für den Ollama-Fallback muss ein lokaler [Ollama](https://ollama.com)
 laufen (Standard: `http://127.0.0.1:11434`). Abweichender Host via
 `AI_DESKTOP_OLLAMA_HOST` (**nicht** `OLLAMA_HOST` — das ist bereits durch Ollama
 selbst als Bind-Adresse des Ollama-*Servers* belegt, z. B. `0.0.0.0:11434`,
-und damit kein gültiges Client-Ziel). Standardmodell via
+und damit kein gültiges Client-Ziel). Ollama gilt nur dann als *lokales* Modell (das einzige, das eine
+private Area nutzen darf), wenn dieser Host der eigene Rechner ist (`localhost`, `127.x.x.x`, `::1`); ein Host auf einem
+anderen Rechner, `0.0.0.0` oder ein nicht lesbarer Wert gilt nicht, und eine private Aufgabe wartet dann auf dein Ja.
+Ein SSH-Tunnel zu einem anderen Rechner sieht wie Loopback aus und gilt als lokal: er ist nicht zu unterscheiden.
+Standardmodell via
 `AI_DESKTOP_DEFAULT_MODEL` (oder die Einstellung `default_model`). Ist keins von
 beiden gesetzt, fragt ai-desktop Ollama (`GET /api/tags`, 15 s gemerkt): es nimmt
 `llama3.1:8b-q5_K_M`, wenn das installiert ist, sonst das zuletzt geänderte

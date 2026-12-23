@@ -18,9 +18,31 @@ inline std::string host_of(const std::string& url) {
     return url.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
-// True for the machine itself: localhost, 127.x.x.x, ::1.
+// True for the machine itself: localhost (any case), an IPv4 literal in 127.0.0.0/8 (four numbers of 0 to 255, so
+// `127.evil.example` is no loopback), `::1` with or without brackets. Everything else, an empty or unreadable value,
+// `0.0.0.0` and another machine included, is false: when in doubt the host does not count as this machine.
 inline bool is_loopback_host(const std::string& host) {
-    return host == "localhost" || host == "[::1]" || host.rfind("127.", 0) == 0;
+    std::string h;
+    for (const char c : host) h.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    if (h == "localhost" || h == "[::1]" || h == "::1") return true;
+    int parts = 0;
+    int value = 0;
+    int digits = 0;
+    int first = -1;
+    for (std::size_t i = 0; i <= h.size(); ++i) {
+        if (i == h.size() || h[i] == '.') {
+            if (digits == 0) return false;
+            if (parts == 0) first = value;
+            ++parts;
+            value = 0;
+            digits = 0;
+            continue;
+        }
+        if (h[i] < '0' || h[i] > '9') return false;
+        value = value * 10 + (h[i] - '0');
+        if (++digits > 3 || value > 255) return false;
+    }
+    return parts == 4 && first == 127;
 }
 
 }  // namespace ai_desktop

@@ -230,7 +230,10 @@ For the Ollama fallback, a local [Ollama](https://ollama.com) instance
 must be running (default: `http://127.0.0.1:11434`). A different host can
 be set via `AI_DESKTOP_OLLAMA_HOST` (**not** `OLLAMA_HOST` -- that's already
 taken by Ollama itself as the Ollama *server's* own bind address, e.g.
-`0.0.0.0:11434`, and thus not a valid client target). Default model via
+`0.0.0.0:11434`, and thus not a valid client target). Ollama counts as a *local* model (the only kind a
+private area may use) only while that host is this machine (`localhost`, `127.x.x.x`, `::1`); a host on another
+machine, `0.0.0.0` or a value that cannot be read does not, and a private task is then held for your yes. An SSH
+tunnel to another machine looks like loopback and counts as local: it cannot be told apart. Default model via
 `AI_DESKTOP_DEFAULT_MODEL` (or the setting `default_model`). If neither is set,
 ai-desktop asks Ollama (`GET /api/tags`, kept for 15 s): it takes
 `llama3.1:8b-q5_K_M` if that is installed, otherwise the installed model that

@@ -73,7 +73,15 @@ std::string key_name_for_provider(const std::string& provider) {
     return cloud ? cloud->key_name : "";
 }
 
-Route route_from_custom(const json& record) {
+// Whether Ollama, as it is asked now, is on this machine: the host of the setting `ollama_host` is a loopback host
+// (net_util.hpp). A private task may only go to such a model; `ollama_host` may name any address, so the provider
+// alone says nothing. An SSH tunnel to another machine looks like loopback and counts as local: it cannot be told apart.
+// It reads the settings, so never call it inside config::inspect(), which holds their lock.
+bool ollama_is_local() {
+    return ai_desktop::is_loopback_host(ai_desktop::host_of(config::ollama_host()));
+}
+
+Route route_from_custom(const json& record, bool ollama_local) {
     Route route;
     route.custom = true;
     route.provider = record.value("provider", std::string(providers::kLocal));
@@ -94,7 +102,7 @@ Route route_from_custom(const json& record) {
         route.key_name = "custom:" + id;
     } else {
         route.key_name = key_name_for_provider(route.provider);
-        route.local = route.provider == providers::kLocal;
+        route.local = route.provider == providers::kLocal && ollama_local;
     }
     return route;
 }
@@ -172,6 +180,7 @@ bool split_base_url(const std::string& url, std::string& origin, std::string& pa
 }
 
 Route resolve(const std::string& model) {
+    const bool ollama_local = ollama_is_local();
     if (!model.empty()) {
         Route found;
         bool hit = false;
@@ -181,7 +190,7 @@ Route resolve(const std::string& model) {
             }
             for (const auto& record : doc["custom_models"]) {
                 if (record.is_object() && record.value("id", "") == model) {
-                    found = route_from_custom(record);
+                    found = route_from_custom(record, ollama_local);
                     hit = true;
                     return;
                 }
@@ -195,7 +204,7 @@ Route resolve(const std::string& model) {
     Route route;
     route.upstream_model = model;
     route.provider = std::string(providers::kLocal);
-    route.local = true;
+    route.local = ollama_local;
     for (const auto& cloud : providers::cloud()) {
         if (matches_any(model, prefixes(cloud.name))) {
             route.provider = cloud.name;

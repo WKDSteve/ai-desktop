@@ -59,11 +59,7 @@ json build_request(const std::string& prompt,
 // AI_DESKTOP_DEFAULT_MODEL first, then config.json (settings dialog), then the
 // built-in default.
 std::string host() {
-    std::string raw = config::effective("ollama_host");
-    if (raw.rfind("http://", 0) != 0 && raw.rfind("https://", 0) != 0) {
-        raw = "http://" + raw;
-    }
-    return raw;
+    return config::ollama_host();
 }
 
 namespace {
