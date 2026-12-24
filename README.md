@@ -356,6 +356,19 @@ tray icon, from `ai-desktop open` or for a job, or the one it prints in a consol
 Ollama (a local model can take several seconds just to load on a cold
 first request) -- only when the request omits it.
 
+`project` (optional, also for `/ask/stream`) is the absolute path of a project folder. Its profile goes ahead of
+`system`: `AGENTS.md`, or `CLAUDE.md` when there is no `AGENTS.md`, and `USER.md`. Only these files right in the folder
+are read; what they import or link to is not. The answer names them (`"profile": ["AGENTS.md", "USER.md"]`; a stream
+sends that as its first event), and so does the line of the usage log, never their text or the path.
+
+- The request needs `Authorization: Bearer` with the control secret or a session token, else `401`: it reads your files.
+- The files may have 32 KiB together. More, no such file, a link that leads out of the project, a network path
+  (`\\server\...`) or text that is not UTF-8 is answered with `400` and the reason.
+- A project below a folder with the name of a private area (setting `private_areas`) goes to local models only, else
+  `403`. Any other project's profile goes to the model you name, a cloud model included.
+- Ollama is told not to cut such a prompt: when it does not fit into the context, you get the error instead of an
+  answer without the profile.
+
 `/ask` -- response (`200`):
 
 ```json

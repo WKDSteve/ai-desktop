@@ -46,6 +46,7 @@
 #include "legacy.hpp"
 #include "models.hpp"
 #include "paths.hpp"
+#include "profile.hpp"
 #include "ollama_client.hpp"
 #include "openai_client.hpp"
 #include "providers.hpp"
@@ -161,9 +162,11 @@ ai_desktop::AskResult route_ask(const std::string& prompt,
                              const std::string& system,
                              const std::string& model,
                              int timeout_ms,
-                             bool in_chain = false) {
+                             bool whole_prompt = false) {
     auto route = ai_desktop::models::resolve(model);
-    route.whole_prompt = in_chain;  // a chain has to see a prompt that does not fit, so it can go to a larger model
+    // A chain has to see a prompt that does not fit, so it can go to a larger model; a request with the profile of a
+    // project must not lose just that.
+    route.whole_prompt = whole_prompt;
     return backend_for(route.provider).ask(route, prompt, system, timeout_ms);
 }
 
@@ -172,9 +175,9 @@ std::string route_ask_stream(const std::string& prompt,
                               const std::string& model,
                               int timeout_ms,
                               const OnDelta& on_delta,
-                              bool in_chain = false) {
+                              bool whole_prompt = false) {
     auto route = ai_desktop::models::resolve(model);
-    route.whole_prompt = in_chain;
+    route.whole_prompt = whole_prompt;
     return backend_for(route.provider).ask_stream(route, prompt, system, timeout_ms, on_delta);
 }
 
@@ -265,7 +268,7 @@ std::string ask_body_error(const json& body) {
     if (body.is_discarded() || !body.is_object() || !body.contains("prompt") || !body["prompt"].is_string()) {
         return "invalid request: 'prompt' (string) is required";
     }
-    for (const char* field : {"system", "model"}) {
+    for (const char* field : {"system", "model", "project"}) {
         if (body.contains(field) && !body[field].is_string()) {
             return std::string("invalid request: '") + field + "' must be a string";
         }
@@ -291,7 +294,7 @@ std::string ask_body_error(const json& body) {
 
 void record_usage(const std::string& model, bool stream, Clock::time_point started, bool ok,
                   const std::string& error_kind, long prompt_tokens, long completion_tokens,
-                  const std::string& fallback_from = "") {
+                  const std::string& fallback_from = "", const std::vector<std::string>& profile_files = {}) {
     try {
         ai_desktop::usage::Event event;
         event.ts = ai_desktop::usage::now_iso8601();
@@ -304,6 +307,9 @@ void record_usage(const std::string& model, bool stream, Clock::time_point start
         event.ok = ok;
         event.error_kind = ok ? "" : error_kind;
         event.fallback_from = ai_desktop::usage::normalize_name(fallback_from, ai_desktop::usage::kMaxNameLength);
+        for (const auto& name : profile_files) {
+            event.profile += (event.profile.empty() ? "" : ",") + name;
+        }
         event.prompt_tokens = prompt_tokens < 0 ? 0 : prompt_tokens;
         event.completion_tokens = completion_tokens < 0 ? 0 : completion_tokens;
         event.duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
@@ -491,6 +497,29 @@ bool has_proof(const httplib::Request& req) {
     const std::string authorization = req.get_header_value("Authorization");
     return ai_desktop::control_secret::matches(authorization, g_control_secret) ||
            ai_desktop::session::token_matches(authorization);
+}
+
+// The profile of the project a request names (src/profile.hpp), nothing without one. Unlike the rest of /ask it reads
+// files of the person, and 127.0.0.1 is shared by every account of the machine: so it wants a proof. The profile of a
+// project in a private area goes to local models only.
+ai_desktop::config::Status profile_of(const httplib::Request& req, const json& body, const std::string& model,
+                                      const std::vector<std::string>& chain, ai_desktop::profile::Profile& out) {
+    const std::string project = body.value("project", "");
+    if (project.empty()) {
+        return {};
+    }
+    if (!has_proof(req)) {
+        return {401, "'project' reads files of the person: the control secret or a session of the dashboard is required"};
+    }
+    if (const auto st = ai_desktop::profile::load(project, out); !st.ok()) {
+        return st;
+    }
+    const auto local = [](const std::string& name) { return ai_desktop::models::resolve(name).local; };
+    const bool stays = chain.empty() ? local(model) : std::all_of(chain.begin(), chain.end(), local);
+    if (!stays && ai_desktop::profile::is_private(project)) {
+        return {403, "the project is in a private area: its profile goes to local models only"};
+    }
+    return {};
 }
 
 bool stdout_is_console() {
@@ -1054,17 +1083,24 @@ int main(int argc, char** argv) {
             record_usage(model, false, started, false, error_kind_for(refusal), 0, 0);
             return;
         }
+        ai_desktop::profile::Profile profile;
+        if (const auto st = profile_of(req, body, model, chain, profile); !st.ok()) {
+            send_json_error(res, st.http, st.message);
+            record_usage(model, false, started, false, "invalid_request", 0, 0);
+            return;
+        }
+        system = ai_desktop::profile::with_system(profile, system);
         ai_desktop::fallback::Outcome outcome;
         ai_desktop::AskResult result;
         if (chain.empty()) {
-            result = route_ask(prompt, system, model, timeout_ms);
+            result = route_ask(prompt, system, model, timeout_ms, /*whole_prompt=*/!profile.files.empty());
         } else {
             outcome = ai_desktop::fallback::run(
                 chain, ai_desktop::fallback::shared(), ai_desktop::config::fallback_cooldown_seconds(),
                 [] { return Clock::now(); }, nullptr,
                 [&](const std::string& candidate) {
                     result = route_ask(prompt, system, candidate,
-                                       body.value("timeout_ms", default_timeout_for(candidate)), /*in_chain=*/true);
+                                       body.value("timeout_ms", default_timeout_for(candidate)), /*whole_prompt=*/true);
                     return ai_desktop::fallback::Step{result.ok, result.error_message, false};
                 },
                 ai_desktop::catalog::context_length);
@@ -1072,7 +1108,7 @@ int main(int argc, char** argv) {
             model = outcome.model;
         }
         record_usage(model, false, started, result.ok, error_kind_for(result.error_message), result.prompt_tokens,
-                     result.completion_tokens, first_failed(outcome.failed));
+                     result.completion_tokens, first_failed(outcome.failed), profile.files);
         if (!result.ok) {
             send_json_error(res, 502, result.error_message);
             return;
@@ -1084,6 +1120,9 @@ int main(int argc, char** argv) {
             if (!outcome.failed.empty()) {
                 out["fallback_from"] = attempts_json(outcome.failed);
             }
+        }
+        if (!profile.files.empty()) {
+            out["profile"] = profile.files;
         }
         out["text"]     = result.text;
         out["provider"] = "ai_desktop";
@@ -1122,11 +1161,20 @@ int main(int argc, char** argv) {
         const int cooldown_s = ai_desktop::config::fallback_cooldown_seconds();
         // Sent as an event of the stream like every other failure: the clients read nothing else from this route.
         const std::string refusal = refused_by_settings(model, chain);
+        ai_desktop::profile::Profile profile;
+        if (refusal.empty()) {
+            if (const auto st = profile_of(req, body, model, chain, profile); !st.ok()) {
+                send_json_error(res, st.http, st.message);
+                record_usage(model, true, started, false, "invalid_request", 0, 0);
+                return;
+            }
+        }
+        system = ai_desktop::profile::with_system(profile, system);
 
         res.set_chunked_content_provider(
             "text/event-stream",
             [prompt, system, model, timeout_ms, started, chain, has_timeout, cooldown_s,
-             refusal](size_t, httplib::DataSink& sink) {
+             refusal, files = profile.files](size_t, httplib::DataSink& sink) {
                 auto write_event = [&sink](const json& payload) {
                     std::string data = "data: " + payload.dump() + "\n\n";
                     sink.write(data.c_str(), data.size());
@@ -1143,6 +1191,9 @@ int main(int argc, char** argv) {
                     std::string err;
                     std::string used = model;
                     std::string from;
+                    if (!files.empty()) {
+                        write_event(json{{"profile", files}});
+                    }
                     if (!refusal.empty()) {
                         err = refusal;
                     } else if (chain.empty()) {
@@ -1150,7 +1201,8 @@ int main(int argc, char** argv) {
                             prompt, system, model, timeout_ms,
                             [&](const std::string& delta) {
                                 write_event(json{{"delta", delta}});
-                            });
+                            },
+                            /*whole_prompt=*/!files.empty());
                     } else {
                         // Each try announces its model first (and the ones that failed before it); a model that
                         // failed after sending text ends the answer, since another one cannot continue it.
@@ -1171,7 +1223,7 @@ int main(int argc, char** argv) {
                                         delivered = true;
                                         write_event(json{{"delta", delta}});
                                     },
-                                    /*in_chain=*/true);
+                                    /*whole_prompt=*/true);
                                 return ai_desktop::fallback::Step{message.empty(), message, delivered};
                             },
                             ai_desktop::catalog::context_length);
@@ -1188,7 +1240,7 @@ int main(int argc, char** argv) {
                     }
                     // The streaming clients report no token counts, so a
                     // streamed request is logged with zero tokens.
-                    record_usage(used, true, started, err.empty(), error_kind_for(err), 0, 0, from);
+                    record_usage(used, true, started, err.empty(), error_kind_for(err), 0, 0, from, files);
                 } catch (const std::exception& e) {
                     write_event(json{{"error", {{"message", std::string("ai-desktop: ") + e.what()}}}});
                     record_usage(model, true, started, false, "internal_error", 0, 0);

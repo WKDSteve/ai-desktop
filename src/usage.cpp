@@ -175,6 +175,9 @@ json Event::to_json() const {
     if (!fallback_from.empty()) {
         out["fallback_from"] = fallback_from;
     }
+    if (!profile.empty()) {
+        out["profile"] = profile;
+    }
     out["prompt_tokens"] = prompt_tokens;
     out["completion_tokens"] = completion_tokens;
     out["duration_ms"] = duration_ms;
@@ -193,6 +196,7 @@ bool Event::from_json(const json& line, Event& out) {
     out.source = string_field(line, "source");
     out.error_kind = string_field(line, "error_kind");
     out.fallback_from = string_field(line, "fallback_from");
+    out.profile = string_field(line, "profile");
     out.stream = line.contains("stream") && line["stream"].is_boolean() && line["stream"].get<bool>();
     out.ok = line.contains("ok") && line["ok"].is_boolean() && line["ok"].get<bool>();
     out.prompt_tokens = count_field(line, "prompt_tokens");

@@ -328,6 +328,20 @@ login of the dashboard“ in [docs/JOBS.md](docs/JOBS.md).
 120000 für Ollama (ein lokales Modell kann bei einem kalten ersten Request
 mehrere Sekunden zum Laden brauchen) — nur wenn der Request es weglässt.
 
+`project` (optional, auch bei `/ask/stream`) ist der absolute Pfad eines Projektordners. Sein Profil steht dann vor
+`system`: `AGENTS.md`, ohne sie `CLAUDE.md`, und `USER.md`. Gelesen werden nur diese Dateien direkt im Ordner, nicht was
+sie einbinden oder verlinken. Die Antwort nennt sie (`"profile": ["AGENTS.md", "USER.md"]`; ein Stream schickt das als
+erstes Event), ebenso die Zeile des Usage-Logs, nie ihren Text oder den Pfad.
+
+- Der Request braucht `Authorization: Bearer` mit dem Control-Secret oder einem Sitzungstoken, sonst `401`: er liest
+  deine Dateien.
+- Die Dateien dürfen zusammen 32 KiB haben. Mehr, keine solche Datei, ein Link aus dem Projekt hinaus, ein Netzpfad
+  (`\\server\...`) oder Text, der kein UTF-8 ist, ergibt `400` mit dem Grund.
+- Ein Projekt unter einem Ordner mit dem Namen eines privaten Bereichs (Einstellung `private_areas`) geht nur an lokale
+  Modelle, sonst `403`. Das Profil jedes anderen Projekts geht an das genannte Modell, auch an eins in der Cloud.
+- Ollama darf einen solchen Prompt nicht kürzen: passt er nicht in den Kontext, kommt der Fehler statt einer Antwort
+  ohne das Profil.
+
 `/ask` — Response (`200`):
 
 ```json
