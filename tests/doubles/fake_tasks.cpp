@@ -16,7 +16,8 @@
 //   fake_tasks <anything else>                         appends {args, cwd, vault} as a JSON line to $FAKE_TASKS_LOG
 //
 // FAKE_TASKS_BRIEF_VERSION / FAKE_TASKS_CONTRACT set the versions of the brief; FAKE_TASKS_NO_BRIEF=1 answers
-// agent-brief as an old engine does (usage error); FAKE_TASKS_FOREIGN_CLAIM=1 refuses a claim as taken.
+// agent-brief as an old engine does (usage error); FAKE_TASKS_BRIEF_WAIT=<file> holds the brief until that file is there
+// (at most 10 s), its own call is in $FAKE_TASKS_BRIEF_LOG by then; FAKE_TASKS_FOREIGN_CLAIM=1 refuses a claim as taken.
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -71,6 +72,11 @@ int main(int argc, char** argv) {
             out << nlohmann::json({{"args", args}}).dump() << "\n";
         }
         std::error_code ec;
+        if (const std::string gate = env("FAKE_TASKS_BRIEF_WAIT"); !gate.empty()) {
+            for (int i = 0; i < 200 && !std::filesystem::exists(std::filesystem::u8path(gate), ec); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        }
         if (!repo.empty() && !std::filesystem::is_directory(std::filesystem::u8path(repo), ec)) {
             std::cerr << "tasks: --repo is no folder: " << repo << "\n";
             return 2;

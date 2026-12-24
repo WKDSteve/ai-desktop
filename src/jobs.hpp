@@ -98,6 +98,7 @@ struct Job {
     bool is_private = false;
     Status status = Status::Prefilled;
     std::string model;       // the model of the run (once one was asked for)
+    bool local_only = false; // the run is of a private job nobody confirmed: judged once more right before it sends
     std::string output;      // the answer of the run
     bool output_truncated = false;
     std::string error;       // why a run failed
@@ -133,9 +134,9 @@ public:
 
     // Moves a job to Running with `model` (and, from the dashboard, an edited text). 404 unknown, 409 when it
     // runs already or kMaxRunning jobs run.
-    // `run` gets the number of the new run, which append, finish and describe name.
+    // `run` gets the number of the new run, which append, finish and describe name; `local_only` is kept for the run.
     config::Status start(const std::string& id, const std::string& model, const std::optional<std::string>& markdown,
-                         std::uint64_t* run = nullptr);
+                         std::uint64_t* run = nullptr, bool local_only = false);
     // Marks a job that waits for the person (a private area and a model that is not local). 404 unknown, 409 when
     // it runs (a running job is never put back to waiting: a second start would run it twice).
     config::Status hold(const std::string& id, const std::string& model);

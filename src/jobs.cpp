@@ -476,7 +476,7 @@ bool Store::remove(const std::string& id) {
 }
 
 config::Status Store::start(const std::string& id, const std::string& model,
-                            const std::optional<std::string>& markdown, std::uint64_t* run) {
+                            const std::optional<std::string>& markdown, std::uint64_t* run, bool local_only) {
     std::lock_guard<std::mutex> lock(mutex_);
     Job* job = find_locked(id);
     if (!job) {
@@ -499,6 +499,7 @@ config::Status Store::start(const std::string& id, const std::string& model,
         *run = job->run;
     }
     job->model = model;
+    job->local_only = local_only;
     job->output.clear();
     job->output_truncated = false;
     job->error.clear();

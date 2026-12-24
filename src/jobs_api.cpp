@@ -309,9 +309,22 @@ std::string run_agent(const HooksPtr& hooks, const std::string& id, std::uint64_
     return error;
 }
 
+// Whether a run with `model` stays on this machine, by the settings of now. run_image sends an image model of OpenAI to
+// OpenAI whatever models::resolve says, so such a model is never local here: neither a custom model of that id nor
+// AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same holds for claude-code, which runs Claude Code whatever
+// AI_DESKTOP_PREFIXES_CLAUDE says.
+bool stays_here(const std::string& model) {
+    return models::resolve(model).local && !image::is_openai_model(model) && !agent::is_agent_model(model);
+}
+
 // One answer of a model, streamed into the job.
 std::string run_once(const HooksPtr& hooks, const std::string& id, std::uint64_t run, const std::string& prompt,
                      const std::string& system, const std::string& model) {
+    // Judged again: reading diffs or a brief takes a while, and ollama_host or the model may name another machine by
+    // now. What was local when the job started says nothing about where the text would go.
+    if (const auto job = jobs::store().get(id); job && job->local_only && !stays_here(model)) {
+        return "the job is private and " + model + " is no longer local: nothing was sent";
+    }
     return hooks->run(prompt, system, model,
                       [&id, run](const std::string& delta) { jobs::store().append(id, run, delta); });
 }
@@ -664,12 +677,7 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const s
     // Judged now: the settings may have changed (or come back) since the job was taken.
     const bool is_private = private_now(job->request);
     jobs::store().set_private(id, is_private);
-    // run_image sends an image model of OpenAI to OpenAI whatever models::resolve says, so such a model is never
-    // local here: neither a custom model of that id nor AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same
-    // holds for claude-code, which runs Claude Code whatever AI_DESKTOP_PREFIXES_CLAUDE says.
-    const bool local =
-        models::resolve(model).local && !image::is_openai_model(model) && !agent::is_agent_model(model);
-    if (!confirmed && !jobs::may_send(is_private, local)) {
+    if (!confirmed && !jobs::may_send(is_private, stays_here(model))) {
         // hold() refuses a job that runs (also one started since the get() above); only a held job is announced.
         if (jobs::store().hold(id, model).ok()) {
             hooks->event("job", "jobs", id);
@@ -683,7 +691,7 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const s
                          "' is private: it goes to a local model only, or after you confirmed it"};
     }
     std::uint64_t run = 0;
-    config::Status st = jobs::store().start(id, model, markdown, &run);
+    config::Status st = jobs::store().start(id, model, markdown, &run, is_private && !confirmed);
     if (!st.ok()) {
         return st;
     }
