@@ -45,6 +45,9 @@ constexpr SettingDef kSettings[] = {
     {"fallback_chain", "AI_DESKTOP_FALLBACK_CHAIN", ""},
     {"fallback_cooldown_s", "AI_DESKTOP_FALLBACK_COOLDOWN_S", "30"},
     {"language", nullptr, "de"},
+    // What a request to /ask, /ask/stream or /usage/events without the control secret or a session token gets: "warn"
+    // answers it and says so once per route in the log, "require" refuses it with 401.
+    {"ask_proof", "AI_DESKTOP_ASK_PROOF", "warn"},
     // Jobs from the other apps of the family (POST /jobs, docs/JOBS.md): "on" takes them, "off" refuses them.
     {"jobs", "AI_DESKTOP_JOBS", "on"},
     // Areas of the task vault whose jobs go to a local model only, or after the person said yes (comma-separated).
@@ -380,6 +383,10 @@ Status validate(const std::string& key, std::string& value) {
         if (value != "on" && value != "off") {
             return {400, "jobs: must be one of on, off"};
         }
+    } else if (key == "ask_proof") {
+        if (value != "warn" && value != "require") {
+            return {400, "ask_proof: must be one of warn, require"};
+        }
     } else if (key == "private_areas") {
         return jobs::normalize_private_areas(value);
     } else if (key == "ollama_host") {
@@ -559,6 +566,14 @@ std::string effective(const std::string& key) {
         return stored[key].get<std::string>();
     }
     return def->fallback;
+}
+
+bool ask_proof_required() {
+    // Any other value (a typo in the variable or in the file) is taken as the strict one, not as the open one.
+    if (effective("ask_proof") != "warn") {
+        return true;
+    }
+    return !env_value("AI_DESKTOP_ASK_PROOF") && !trouble().ok();
 }
 
 int fallback_cooldown_seconds() {

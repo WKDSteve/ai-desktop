@@ -299,7 +299,9 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 
 Die Routen mit Wirkung und die, die Aufträge oder Einstellungen lesen (`/events`, `/decision`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/jobs` außer `POST /jobs`), verlangen `Authorization: Bearer` mit dem
-Kontroll-Geheimnis oder einem Sitzungs-Token des Dashboards. Das Dashboard meldet sich über den Link an, den ai-desktop
+Kontroll-Geheimnis oder einem Sitzungs-Token des Dashboards. `/ask`, `/ask/stream` und `/usage/events` verlangen es mit der
+Einstellung `ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); die Vorgabe `warn` beantwortet einen Request ohne Nachweis und
+nennt die Route einmal im Log. ai.nvim schickt das Kontroll-Geheimnis. Das Dashboard meldet sich über den Link an, den ai-desktop
 über sein Tray-Symbol, `ai-desktop open` oder für einen Auftrag öffnet, oder den es in einer Konsole zeigt
 (`Dashboard: http://127.0.0.1:<port>/#ticket=...`); siehe „The
 login of the dashboard“ in [docs/JOBS.md](docs/JOBS.md).

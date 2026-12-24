@@ -423,7 +423,7 @@ async function sendAsk() {
   }
 
   try {
-    const res = await fetch('/ask/stream', {
+    const res = await api('/ask/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(model ? { prompt, model } : { prompt }),

@@ -43,10 +43,14 @@ std::string new_token();
 // Is `authorization` ("Bearer <hex>") one of the session tokens?
 bool token_matches(const std::string& authorization);
 
-// Does a request of `method` on `path` want the control secret or a session token? The routes of the ai.nvim
-// contract (/health, /ask, /ask/stream, /usage/events), the model list, the static files of the dashboard and the
-// session routes themselves do not; POST /jobs checks the control secret itself.
+// Does a request of `method` on `path` want the control secret or a session token? /health, the model list, the static
+// files of the dashboard and the session routes themselves do not; POST /jobs checks the control secret itself. The
+// routes of is_ask_route() want one by the setting `ask_proof`.
 bool needs_proof(const std::string& method, const std::string& path);
+
+// The routes other programs (ai.nvim) ask the models with and report usage to: POST /ask, /ask/stream, /usage/events.
+// Without a proof the setting `ask_proof` decides (config::ask_proof_required()).
+bool is_ask_route(const std::string& method, const std::string& path);
 
 // Forgets every ticket and token (the unit tests).
 void reset_for_tests();

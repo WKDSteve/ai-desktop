@@ -6,6 +6,7 @@
 #include <atomic>
 #include <vector>
 #include <mutex>
+#include <set>
 #include <string>
 #include <ctime>
 #include <chrono>
@@ -522,6 +523,19 @@ ai_desktop::config::Status profile_of(const httplib::Request& req, const json& b
     return {};
 }
 
+// Says once per route and start that a program asks without a proof (setting `ask_proof` = "warn").
+void warn_without_proof(const std::string& path) {
+    static std::mutex mutex;
+    static std::set<std::string> said;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (said.insert(path).second) {
+        std::cerr << "ai-desktop: POST " << path
+                  << " without the control secret or a session of the dashboard; it is answered for now, and refused "
+                     "with the setting ask_proof = require (docs/JOBS.md)\n"
+                  << std::flush;
+    }
+}
+
 bool stdout_is_console() {
 #ifdef _WIN32
     return _isatty(_fileno(stdout)) != 0;
@@ -871,6 +885,17 @@ int main(int argc, char** argv) {
         if (ai_desktop::session::needs_proof(req.method, req.path) && !has_proof(req)) {
             send_json_error(res, 401, "a session of the dashboard or the control secret of ai-desktop is required");
             return httplib::Server::HandlerResponse::Handled;
+        }
+        // The routes ai.nvim uses: by the setting `ask_proof` a request without a proof is refused, or answered and
+        // named in the log, once per route, so that a program that sends none is found before it is locked out.
+        if (ai_desktop::session::is_ask_route(req.method, req.path) && !has_proof(req)) {
+            if (ai_desktop::config::ask_proof_required()) {
+                send_json_error(res, 401,
+                                "the control secret of ai-desktop or a session of the dashboard is required "
+                                "(setting ask_proof)");
+                return httplib::Server::HandlerResponse::Handled;
+            }
+            warn_without_proof(req.path);
         }
         // The dashboard files: a validator and "ask before you reuse", or 304 for a copy that is still current.
         if (dashboard_not_modified(req, res, dashboard_dir)) return httplib::Server::HandlerResponse::Handled;

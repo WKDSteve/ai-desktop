@@ -552,6 +552,7 @@ The dashboard shows a notice in both. `GET /settings` has `trouble`: `{"state": 
 |---|---|---|---|
 | `jobs` | `AI_DESKTOP_JOBS` | `on` | `off` refuses every `POST /jobs` (403); the jobs already there can still be run |
 | `private_areas` | `AI_DESKTOP_PRIVATE_AREAS` | (none) | see above |
+| `ask_proof` | `AI_DESKTOP_ASK_PROOF` | `warn` | a request to `/ask`, `/ask/stream` or `/usage/events` without a proof: `warn` answers it and names the route in the log, `require` refuses it (401); see "The login of the dashboard" |
 | `jobs_model` | `AI_DESKTOP_JOBS_MODEL` | `claude-code` | the model of a job that names none |
 | `claude_cli` | `AI_DESKTOP_CLAUDE_CLI` | (PATH) | absolute path of Claude Code |
 | `tasks_cli` | `AI_DESKTOP_TASKS_CLI` | (PATH) | absolute path of the tasks command (`bin/tasks` of tasks.nvim) |
@@ -568,8 +569,8 @@ the pre-routing handler of `src/main.cpp` asks for it before any route):
 
 - `/jobs` (all but `POST /jobs`, which wants the control secret itself), `/settings`,
   `/keys`, `/models/custom`, `/usage` (all but `POST /usage/events`), `/events`, `/decision`;
-- open: the files of the dashboard, `/health`, `/models`, `/models/info`, the ai.nvim contract (`/ask`, `/ask/stream`,
-  `POST /usage/events`; a task of its own decides how ai.nvim proves itself) and the two routes below.
+- by the setting `ask_proof`: the routes ai.nvim uses (`POST /ask`, `/ask/stream`, `/usage/events`), see below;
+- open: the files of the dashboard, `/health`, `/models`, `/models/info` and the two routes below.
 
 A **program** sends the control secret (`Authorization: Bearer <control.secret>`). The **dashboard** sends a session
 token (`Authorization: Bearer <token>`), which it gets for a ticket:
@@ -580,6 +581,13 @@ token (`Authorization: Bearer <token>`), which it gets for a ticket:
 | `POST /session/ticket` | the control secret | `{ "ticket": "<hex>", "expires_in": 120 }`: a one-time ticket for a program that opens the dashboard at `http://127.0.0.1:<port>/#ticket=<ticket>` (the hub's tile, the dashboard link of a family app) |
 
 | `POST /shutdown` | the control secret | `{ "ok": true }`, then the server ends (its jobs and its `hub.json` go as at Ctrl+C): what `ai-desktop stop` sends |
+
+**The routes ai.nvim uses.** ai.nvim and the dashboard send the proof with them; an older ai.nvim or a script of yours
+may not. With `ask_proof` = `warn` (the default) such a request is answered, and ai-desktop writes one line per route and
+start to its log (the console, or `server.log` of ai-desktop-tray): `POST /ask without the control secret ...`. When no
+such line comes any more, set `require`: the request then gets `401`. Until then a program of another account of this
+machine can use your models, at your cost, and write usage events. While the settings are lost (see above) `require`
+holds, unless `AI_DESKTOP_ASK_PROOF` says `warn`.
 
 Where the page gets its ticket:
 
@@ -618,8 +626,8 @@ the control secret included; that is the same boundary as the appkit hubs, and a
 well read the vault itself. The management API holds that boundary against everything else that reaches
 `127.0.0.1` (every program of every user account on this machine): each route with an effect, and each route that
 reads jobs or settings, wants the control secret or a session token of the dashboard (see "The login of the
-dashboard"); an `Origin` proves nothing. Open on purpose: the ai.nvim contract (`/ask`, `/ask/stream`,
-`POST /usage/events`), which a task of its own closes.
+dashboard"); an `Origin` proves nothing. The routes ai.nvim uses (`/ask`, `/ask/stream`, `POST /usage/events`) want it
+only with the setting `ask_proof` = `require`; the default `warn` answers a request without it and says so in the log.
 
 | Attacker | Attack | Defence |
 |---|---|---|
@@ -642,7 +650,7 @@ dashboard"); an `Origin` proves nothing. Open on purpose: the ai.nvim contract (
 | The settings `claude_cli` / `tasks_cli` / `testing_cli` | a program sets them to another executable | only an absolute path, set through `PUT /settings`, which wants the control secret or a session token: neither a page (Origin, Host) nor a program of another account gets there. |
 
 **Not covered:** a program running as the person (it has the secret, the vault and the person's Claude Code
-anyway); another user account on this machine as far as the ai.nvim contract goes (see the trust boundary);
+anyway); another user account on this machine as far as the routes ai.nvim uses go, unless `ask_proof` is `require`;
 an agent doing harm with its tools (it can change and push the repository of the area, and through git start any
 program as the person): what it committed is in git and can be reverted; the real boundary is the person's account,
 not the tool list.

@@ -113,6 +113,7 @@ export async function startServer({ env = {}, args = [], port, configDir, bin = 
         AI_DESKTOP_JOBS_FOREGROUND: "0",
         AI_DESKTOP_JOBS: "",
         AI_DESKTOP_PRIVATE_AREAS: "",
+        AI_DESKTOP_ASK_PROOF: "",
         AI_DESKTOP_JOBS_MODEL: "",
         // An image job draws an SVG with a local model unless a test names the backend; OpenAI is only ever a stand-in.
         AI_DESKTOP_IMAGE_BACKEND: "",

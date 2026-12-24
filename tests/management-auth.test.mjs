@@ -2,6 +2,9 @@
 // account of the machine and a program can send any Origin, so the routes with an effect, and those that read jobs or
 // settings, want the control secret or a session token of the dashboard.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { NO_AUTH, request, startServer } from "./helpers/server.mjs";
@@ -83,6 +86,86 @@ describe("the management API wants a proof", () => {
 
   it("reads a job to the control secret, as tasks-desktop and tasks.nvim send it", async () => {
     assert.equal((await server.get(`/jobs/${jobId}`)).status, 200);
+  });
+});
+
+describe("the setting ask_proof", () => {
+  const ROUTES = [
+    ["/ask", { prompt: "hi", model: "mock-local" }],
+    ["/ask/stream", { prompt: "hi", model: "mock-local" }],
+    ["/usage/events", { source: "ai.nvim", provider: "openai", model: "gpt-x", ok: true }],
+  ];
+  const warnings = (server) => server.output().match(/without the control secret[^\n]*/g) ?? [];
+
+  it("answers a request without a proof and names each route once in the log", async () => {
+    const server = await startServer();
+    try {
+      assert.equal((await server.get("/settings")).json.settings.ask_proof.value, "warn");
+      for (const [pathname, body] of ROUTES) {
+        assert.notEqual((await server.post(pathname, body)).status, 401, pathname);
+      }
+      assert.equal(warnings(server).length, 0, "a request with the secret is no reason to warn");
+      for (let i = 0; i < 2; i++) {
+        for (const [pathname, body] of ROUTES) {
+          assert.notEqual((await server.post(pathname, body, NO_AUTH)).status, 401, pathname);
+        }
+      }
+      for (const [pathname] of ROUTES) {
+        assert.equal(server.output().split(`POST ${pathname} without`).length - 1, 1, server.output());
+      }
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("with require refuses it, a forged Origin included, and takes the secret and a session", async () => {
+    const server = await startServer();
+    try {
+      assert.equal((await server.put("/settings", { ask_proof: "maybe" })).status, 400);
+      assert.equal((await server.put("/settings", { ask_proof: "require" })).status, 200);
+      const session = await server.session();
+      const forged = { ...NO_AUTH, Origin: `http://127.0.0.1:${server.port}` };
+      for (const [pathname, body] of ROUTES) {
+        for (const headers of [NO_AUTH, forged, { Authorization: "Bearer " + "0".repeat(64) }]) {
+          const res = await server.post(pathname, body, headers);
+          assert.equal(res.status, 401, pathname);
+          assert.match(res.json.error.message, /ask_proof/);
+        }
+        for (const headers of [{}, session]) {
+          assert.notEqual((await server.post(pathname, body, headers)).status, 401, pathname);
+        }
+      }
+      for (const pathname of ["/", "/health", "/models"]) {
+        assert.equal((await server.get(pathname, NO_AUTH)).status, 200, pathname);
+      }
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("refuses it too for a value it does not know, and while the settings are lost", async () => {
+    const [pathname, body] = ROUTES[0];
+    const typo = await startServer({ env: { AI_DESKTOP_ASK_PROOF: "requre" } });
+    try {
+      assert.equal((await typo.post(pathname, body, NO_AUTH)).status, 401);
+    } finally {
+      await typo.stop();
+    }
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-ask-proof-"));
+    try {
+      writeFileSync(path.join(dir, "config.json"), '{"version":1,"settings":{"ask_proof":"require"');
+      for (const [env, status] of [["", 401], ["warn", 200]]) {
+        const lost = await startServer({ configDir: dir, env: { AI_DESKTOP_ASK_PROOF: env } });
+        try {
+          const res = await lost.post("/usage/events", ROUTES[2][1], NO_AUTH);
+          assert.equal(res.status === 401 ? 401 : 200, status, res.text);
+        } finally {
+          await lost.stop();
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -126,6 +126,10 @@ bool token_matches(const std::string& authorization) {
     return ok;
 }
 
+bool is_ask_route(const std::string& method, const std::string& path) {
+    return method == "POST" && (path == "/ask" || path == "/ask/stream" || path == "/usage/events");
+}
+
 bool needs_proof(const std::string& method, const std::string& path) {
     if (under(path, "/jobs")) {
         if (method == "POST" && path == "/jobs") {
@@ -134,7 +138,7 @@ bool needs_proof(const std::string& method, const std::string& path) {
         return true;
     }
     if (under(path, "/usage")) {
-        return !(method == "POST" && path == "/usage/events");  // ai.nvim's usage events
+        return !is_ask_route(method, path);
     }
     for (const char* prefix : {"/settings", "/keys", "/models/custom", "/events", "/decision", "/machines"}) {
         if (under(path, prefix)) {

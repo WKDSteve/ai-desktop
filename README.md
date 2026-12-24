@@ -327,7 +327,9 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 
 The routes with an effect, and those that read jobs or settings (`/events`, `/decision`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
-control secret or a session token of the dashboard. The dashboard logs in with the link ai-desktop opens from its
+control secret or a session token of the dashboard. `/ask`, `/ask/stream` and `/usage/events` want it with the setting
+`ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); the default `warn` answers a request without it and names the route once
+in the log. ai.nvim sends the control secret. The dashboard logs in with the link ai-desktop opens from its
 tray icon, from `ai-desktop open` or for a job, or the one it prints in a console
 (`Dashboard: http://127.0.0.1:<port>/#ticket=...`); see "The login of the dashboard" in
 [docs/JOBS.md](docs/JOBS.md).

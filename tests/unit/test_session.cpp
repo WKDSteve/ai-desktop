@@ -102,3 +102,13 @@ TEST(session_names_the_routes_that_want_a_proof) {
         }
     }
 }
+
+TEST(session_the_routes_the_setting_ask_proof_decides_about) {
+    CHECK(session::is_ask_route("POST", "/ask"));
+    CHECK(session::is_ask_route("POST", "/ask/stream"));
+    CHECK(session::is_ask_route("POST", "/usage/events"));
+    CHECK(!session::is_ask_route("GET", "/usage/events"));
+    CHECK(!session::is_ask_route("POST", "/session"));
+    CHECK(!session::is_ask_route("POST", "/jobs"));
+    CHECK(!session::is_ask_route("GET", "/health"));
+}

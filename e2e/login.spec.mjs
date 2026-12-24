@@ -66,3 +66,17 @@ test('a used ticket does not log in again', async ({ page }) => {
   await page.goto(url);
   await expect(page.getByRole('alert').filter({ hasText: 'Not logged in' })).toBeVisible();
 });
+
+test('the Ask panel proves itself, so ask_proof = require does not lock the dashboard out', async ({ page }) => {
+  const strict = await startServer({ env: { AI_DESKTOP_ASK_PROOF: 'require' } });
+  try {
+    await page.goto(await strict.dashboardUrl());
+    await page.locator('#ask-prompt').fill('hi');
+    const answer = page.waitForResponse(/\/ask\/stream$/);
+    await page.getByRole('button', { name: /Send|Senden/ }).click();
+    expect((await answer).status()).toBe(200);
+    await expect(page.locator('#login-banner')).toBeHidden();
+  } finally {
+    await strict.stop();
+  }
+});

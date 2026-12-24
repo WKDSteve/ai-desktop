@@ -88,6 +88,11 @@ struct Trouble {
     bool ok() const { return state == State::ok; }
 };
 Trouble trouble();
+
+// The setting `ask_proof`: is a request to /ask, /ask/stream or /usage/events without a proof refused ("require") or
+// only logged ("warn")? Refused as well while the settings are lost: the person may have set it.
+bool ask_proof_required();
+
 const char* trouble_name(Trouble::State state);  // "ok", "unreadable", "reset"
 
 // Copy of the whole document (settings plus whatever other modules store).
