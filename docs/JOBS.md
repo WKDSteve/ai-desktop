@@ -37,10 +37,10 @@ Content-Type: application/json
 | `vault` | yes | the folder of the vault, one line, up to 1024 bytes (shown and passed on, never opened by ai-desktop) |
 | `area` | yes | `[A-Za-z0-9._-]`, up to 100 bytes; empty for a `draft-task` whose area is not chosen yet |
 | `mode` | yes | `prefill` (stands in the dashboard, nothing runs) or `run` (runs at once) |
-| `kind` | no | `handoff` (default), `review-done`, `draft-task`, `prepare-decision`, `split-plan`, `image`; see below |
+| `kind` | no | `handoff` (default), `review-done`, `draft-task`, `prepare-decision`, `split-plan`, `path-questions`, `image`; see below |
 | `model` | no | the model of a run: `claude-code` (or `claude-code:<model>`) runs Claude Code with the brief of the tasks family, any other model answers once (see "Runs"); empty: the setting `jobs_model` (`claude-code` unless set) |
 | `private` | no | `true` when the caller knows the area is private (see "Private areas") |
-| `choices` | `draft-task` only | the values the vault allows: `{areas, kinds, tags?, categories?, plans?}`, see "Drafts"; refused on any other kind |
+| `choices` | `draft-task`, `path-questions` only | what the answer may name: for a draft the values the vault allows, `{areas, kinds, tags?, categories?, plans?}` (see "Drafts"), for questions `{points, count}` (see "Questions of a learning path"); refused on any other kind |
 | `image` | `image` only, optional | `{size?, style?}`: `size` 64, 128, 256 (default), 512 or 1024 pixels, `style` `badge` (the only one); see "Images"; refused on any other kind |
 
 Every text is valid UTF-8 and holds no control or invisible character, the same rule as
@@ -51,8 +51,9 @@ field is refused. The whole body is at most 320 KiB.
 `kind` names what the job asks for, so the family has one channel: `handoff` hands over a task to work on,
 `review-done` checks a finished task against its acceptance (see "Reviews"), `prepare-decision` prepares a task that
 waits for a decision (see "Decisions"), `split-plan` splits a plan into task drafts (see "Splitting a plan"),
-`draft-task` turns a free text into the fields of a new task (see "Drafts"), `image` draws a small badge from a short
-prompt (see "Images").
+`draft-task` turns a free text into the fields of a new task (see "Drafts"), `path-questions` proposes questions for
+the self check of a learning path (see "Questions of a learning path"), `image` draws a small badge from a short prompt
+(see "Images").
 
 Answer `201`:
 
@@ -324,6 +325,38 @@ A key that is missing stays missing (the form keeps its default). A value of the
 title, or a control character (the character rule above) makes the whole draft invalid: `draft_error` names why and
 nothing is filled in. The caller checks the values once more against its own lists (they may have changed), fills its
 form, and the person creates the task with the form's own button: ai-desktop never writes a task.
+
+## Questions of a learning path (`kind: path-questions`)
+
+A learning path ends with a few questions the person answers in writing. This kind proposes some (`src/questions.cpp`).
+The caller (tasks-desktop) builds the text of the path itself and sends only what a model may know as `markdown` (goal,
+points with their numbers, the questions there are), the id of the path as `task_id`, its area, and
+
+```json
+"choices": { "points": ["1", "2", "3"], "count": 5 }
+```
+
+`points` are the numbers of the points as strings (1 to 1000 of them, up to 6 digits each), `count` is how many questions
+it wants at most (1 to 20).
+
+It runs as a draft does (2. above): one answer, no tools, the same empty folder; the dashboard does not come to the front.
+Unlike a draft it is private only when its area is, or when the caller says so with `private` (a path may name several
+areas; ai-desktop knows only the one sent). The model answers with one JSON object between `<!-- questions:begin -->` and
+`<!-- questions:end -->`. `GET /jobs/<id>` then has `draft_error`, or the checked answer in `draft`:
+
+```json
+"draft": {
+  "schema": "tasks-path-questions/1",
+  "questions": [{"question": "Was ist Ownership?", "point": "1"}],
+  "dropped": ["question 2: longer than 300 characters"]
+}
+```
+
+Each entry is judged alone: one line of 1 to 300 characters without a control character. One that is not, one given
+twice and one more than `count` is left out and named in `dropped` by its place, never with its text. A `point` that is
+not among `choices.points` is left out, its question stays. An answer without one good question is a `draft_error`. A
+question is still foreign text: it may hold Markdown, so the caller shows it as text and writes it only after the
+person's yes, through a door that lets it open no section.
 
 ## Images (`kind: image`)
 

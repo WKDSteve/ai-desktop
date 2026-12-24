@@ -26,6 +26,7 @@
 #include "ollama_client.hpp"
 #include "openai_client.hpp"
 #include "process.hpp"
+#include "questions.hpp"
 #include "review.hpp"
 #include "session.hpp"
 #include "summary.hpp"
@@ -433,14 +434,33 @@ void run_review(const HooksPtr& hooks, const std::string& id, std::uint64_t run,
     jobs::store().finish(id, run, run_claude(hooks, id, run, std::move(spec), job.model));
 }
 
-// A draft (`draft-task`, src/draft.hpp): one answer without tools, on Claude Code (every tool refused, in an empty
-// folder of its own, so no CLAUDE.md of a project is read) or any other model. The block of the answer is checked
-// against the schema and the job's choices and kept as `draft` (or `draft_error`); the run itself fails only when the
-// model gave no answer.
+// What a kind that answers once brings: its prompt, its system text, the check of the block of its answer, and what the
+// job says of itself.
+struct OneAnswer {
+    std::string name;
+    std::string prompt;
+    std::string system;
+    draft::Result (*extract)(const std::string& output, const nlohmann::json& choices);
+    std::string not_local;  // why a fallback that is not local gets nothing of a private job
+};
+
+OneAnswer one_answer(const jobs::Request& request) {
+    if (request.kind == questions::kKind) {
+        return {"questions", questions::prompt(request), questions::system(), questions::extract,
+                "the area " + request.area + " is private"};
+    }
+    return {"draft", draft::prompt(request), draft::system(), draft::extract,
+            "the area of a draft is not known yet"};
+}
+
+// A draft (`draft-task`, src/draft.hpp) or the questions of a path (`path-questions`, src/questions.hpp): one answer
+// without tools, on Claude Code (every tool refused, in an empty folder of its own, so no CLAUDE.md of a project is
+// read) or any other model. The block of the answer is checked against the schema and the job's choices and kept as
+// `draft` (or `draft_error`); the run itself fails only when the model gave no answer.
 void run_draft(const HooksPtr& hooks, const std::string& id, std::uint64_t run, const jobs::Job& job) {
     namespace fs = std::filesystem;
     const jobs::Request& request = job.request;
-    const std::string prompt = draft::prompt(request);
+    const OneAnswer kind = one_answer(request);
     std::string model = job.model;
     std::string error;
     if (agent::is_agent_model(model)) {
@@ -455,31 +475,30 @@ void run_draft(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
             }
         }
         if (why.empty()) {
-            jobs::store().describe(id, run, agent::kModel, "draft: one answer, no tools", nullptr);
+            jobs::store().describe(id, run, agent::kModel, kind.name + ": one answer, no tools", nullptr);
             process::Spec spec;
             spec.program = claude;
-            spec.args = draft::claude_args(agent::submodel(model));
+            spec.args = draft::claude_args(agent::submodel(model), kind.system);
             spec.cwd = cwd;
-            spec.stdin_text = prompt;
+            spec.stdin_text = kind.prompt;
             error = run_claude(hooks, id, run, std::move(spec), model);
         } else {
             model = ollama::default_model();
             jobs::store().describe(id, run, "model", why + "; one answer of " + model + " instead", nullptr);
-            // A draft counts as private (its area is not known yet): the fallback must run locally.
-            if (!models::resolve(model).local) {
-                jobs::store().finish(id, run, "the area of a draft is not known yet and " + model +
-                                                  " is not local: nothing was sent");
+            // The fallback of a private job must run locally (a draft always is one: its area is not known yet).
+            if (private_now(request) && !models::resolve(model).local) {
+                jobs::store().finish(id, run, kind.not_local + " and " + model + " is not local: nothing was sent");
                 return;
             }
-            error = run_once(hooks, id, run, prompt, draft::system(), model);
+            error = run_once(hooks, id, run, kind.prompt, kind.system, model);
         }
     } else {
-        jobs::store().describe(id, run, "model", "draft: one answer", nullptr);
-        error = run_once(hooks, id, run, prompt, draft::system(), model);
+        jobs::store().describe(id, run, "model", kind.name + ": one answer", nullptr);
+        error = run_once(hooks, id, run, kind.prompt, kind.system, model);
     }
     if (error.empty()) {
         if (const auto now = jobs::store().get(id)) {
-            const draft::Result result = draft::extract(now->output, request.choices);
+            const draft::Result result = kind.extract(now->output, request.choices);
             jobs::store().set_draft(id, run, result.draft, result.error);
         }
     }
@@ -586,7 +605,7 @@ void run_job(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
         run_review(hooks, id, run, *job);
         return;
     }
-    if (request.kind == draft::kKind) {
+    if (request.kind == draft::kKind || request.kind == questions::kKind) {
         run_draft(hooks, id, run, *job);
         return;
     }
@@ -783,7 +802,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, st.http, st.message);
             return;
         }
-        const bool is_draft = request.kind == draft::kKind;
+        const bool is_draft = request.kind == draft::kKind || request.kind == questions::kKind;
         const bool is_private = private_now(request);
         const bool run = request.mode == jobs::Mode::Run;
         // A picture is answered to the app that asked, as a draft is.
@@ -804,7 +823,8 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         if (const auto job = jobs::store().get(id)) {
             out["status"] = jobs::status_name(job->status);
         }
-        // A draft or a picture is answered to the app that asked; the dashboard does not come to the front for it.
+        // A draft, questions or a picture are answered to the app that asked: the dashboard does not come to the
+        // front for it.
         if (!to_caller) {
             hooks->show(id);
         }

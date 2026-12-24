@@ -83,6 +83,11 @@ TEST(jobs_every_kind_is_taken_and_an_unknown_one_refused) {
             CHECK_EQ(status_of(body), 400);
             body["choices"] = {{"areas", {"a"}}, {"kinds", {"task"}}};
         }
+        if (std::string(kind) == "path-questions") {
+            // Questions need the points of the path (tests/unit/test_questions.cpp).
+            CHECK_EQ(status_of(body), 400);
+            body["choices"] = {{"points", json::array({"1"})}, {"count", 3}};
+        }
         CHECK_EQ(status_of(body), 0);
     }
     json body = valid_body();

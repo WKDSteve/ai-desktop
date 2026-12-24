@@ -542,7 +542,8 @@ before the push has to start with `G`; run the tests of the repository between t
   waits for a decision the same way (options with consequences, a recommendation, open questions to answer with one
   choice; the person decides); `split-plan` proposes the task drafts a plan still needs, which the caller creates
   only when ticked; `draft-task` turns a free text into the fields of a new task (one answer without tools, checked
-  against the values of the vault, private until the area is chosen; the form creates it); `image` draws a small
+  against the values of the vault, private until the area is chosen; the form creates it); `path-questions` proposes
+  questions for the self check of a learning path the same way, taken one by one by the person; `image` draws a small
   badge from a short prompt: an SVG of a local model by default (checked, shown as `<img>` only), OpenAI's
   gpt-image only with the setting `image_backend = openai`, kept as a file until the caller accepts it (it gets the
   bytes) or rejects it (the file goes). Contract and threat model:

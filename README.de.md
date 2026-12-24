@@ -519,7 +519,8 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   mit Folgen, eine Empfehlung, offene Fragen zum Beantworten mit einer Wahl; entscheiden tut die Person);
   `split-plan` schlägt die Task-Entwürfe vor, die einem Plan noch fehlen, und der Aufrufer legt nur die abgehakten an;
   `draft-task` macht aus einem Freitext die Felder einer neuen Task (eine Antwort ohne Werkzeuge, gegen die Werte des
-  Vaults geprüft, privat bis der Bereich gewählt ist; angelegt wird im Formular); `image` zeichnet aus einem kurzen
+  Vaults geprüft, privat bis der Bereich gewählt ist; angelegt wird im Formular); `path-questions` schlägt genauso
+  Fragen für den Selbstcheck eines Lernpfads vor, die die Person einzeln übernimmt; `image` zeichnet aus einem kurzen
   Prompt ein kleines Badge: standardmäßig ein SVG eines lokalen Modells (geprüft, nur als `<img>` gezeigt), OpenAI
   gpt-image nur mit der Einstellung `image_backend = openai`; die Datei bleibt, bis der Aufrufer sie annimmt (er
   bekommt die Bytes) oder ablehnt (die Datei wird gelöscht).

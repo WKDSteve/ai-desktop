@@ -52,7 +52,8 @@ std::string system();
 
 // The arguments of `claude` for a draft: print mode, stream-json, no built-in tool (an empty --tools), no MCP server
 // and every tool refused besides (one answer, nothing read or written), the model when one is named. The prompt goes on stdin.
-std::vector<std::string> claude_args(const std::string& model);
+// `system_text` is what stands beside the prompt (another kind that answers once has its own).
+std::vector<std::string> claude_args(const std::string& model, const std::string& system_text);
 
 // The tools refused to a draft run (--disallowedTools).
 const std::vector<std::string>& disallowed_tools();
@@ -67,7 +68,12 @@ struct Result {
 };
 Result check(const nlohmann::json& raw, const nlohmann::json& choices);
 
-// The last block between the markers in the output of a run (a ```json fence inside is allowed), parsed and checked.
+// The JSON of the last block between `begin` and `end` in the output of a run (a ```json fence inside is allowed), in
+// `raw`. Returns "" or what is wrong; `name` is what the message calls the block.
+std::string block(const std::string& output, const std::string& begin, const std::string& end, const std::string& name,
+                  nlohmann::json& raw);
+
+// The last block of a draft in the output of a run, parsed and checked.
 Result extract(const std::string& output, const nlohmann::json& choices);
 
 }  // namespace ai_desktop::draft

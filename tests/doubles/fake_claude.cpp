@@ -137,6 +137,17 @@ int main(int argc, char** argv) {
         emit({{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"result", block}});
         return 0;
     }
+    // Questions of a learning path (kind path-questions): no tools, one answer with the block.
+    if (prompt.find("<!-- questions:begin -->") != std::string::npos) {
+        const std::string block = "<!-- questions:begin -->\n"
+                                  "{\"questions\": [{\"question\": \"Was ist Ownership?\", \"point\": \"1\"}, "
+                                  "{\"question\": \"Wann borgt man?\", \"point\": \"99\"}]}\n"
+                                  "<!-- questions:end -->";
+        emit({{"type", "assistant"},
+              {"message", {{"content", json::array({{{"type", "text"}, {"text", block}}})}}}});
+        emit({{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"result", block}});
+        return 0;
+    }
     // A plan to split (kind split-plan): read only, answer with the JSON drafts.
     if (prompt.find("<!-- split:begin -->") != std::string::npos) {
         const std::string block =

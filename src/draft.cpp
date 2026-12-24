@@ -144,13 +144,13 @@ const std::vector<std::string>& disallowed_tools() {
     return tools;
 }
 
-std::vector<std::string> claude_args(const std::string& model) {
+std::vector<std::string> claude_args(const std::string& model, const std::string& system_text) {
     std::vector<std::string> args = {"-p",
                                      "--output-format",
                                      "stream-json",
                                      "--verbose",
                                      "--append-system-prompt",
-                                     system(),
+                                     system_text,
                                      "--permission-mode",
                                      "default",
                                      // No built-in tool at all (an empty --tools) and no MCP server of the person's
@@ -333,34 +333,34 @@ Result check(const json& raw, const json& choices) {
     return result;
 }
 
-Result extract(const std::string& output, const json& choices) {
-    Result result;
-    const std::size_t begin = output.rfind(kBegin);
-    if (begin == std::string::npos) {
-        result.error = "the answer holds no draft block";
-        return result;
+std::string block(const std::string& output, const std::string& begin, const std::string& end, const std::string& name,
+                  json& raw) {
+    const std::size_t at = output.rfind(begin);
+    if (at == std::string::npos) {
+        return "the answer holds no " + name + " block";
     }
-    const std::size_t start = begin + std::string(kBegin).size();
-    const std::size_t end = output.find(kEnd, start);
-    if (end == std::string::npos) {
-        result.error = "the draft block of the answer does not end";
-        return result;
+    const std::size_t start = at + begin.size();
+    const std::size_t stop = output.find(end, start);
+    if (stop == std::string::npos) {
+        return "the " + name + " block of the answer does not end";
     }
-    std::string body = output.substr(start, end - start);
+    std::string body = output.substr(start, stop - start);
     // A ```json fence around the object is taken off.
     const std::size_t open = body.find('{');
     const std::size_t close = body.rfind('}');
     if (open == std::string::npos || close == std::string::npos || close < open) {
-        result.error = "the draft block holds no JSON object";
-        return result;
+        return "the " + name + " block holds no JSON object";
     }
     body = body.substr(open, close - open + 1);
-    const json raw = json::parse(body, nullptr, false);
-    if (raw.is_discarded()) {
-        result.error = "the draft block is not valid JSON";
-        return result;
-    }
-    return check(raw, choices);
+    raw = json::parse(body, nullptr, false);
+    return raw.is_discarded() ? "the " + name + " block is not valid JSON" : "";
+}
+
+Result extract(const std::string& output, const json& choices) {
+    Result result;
+    json raw;
+    result.error = block(output, kBegin, kEnd, "draft", raw);
+    return result.error.empty() ? check(raw, choices) : result;
 }
 
 }  // namespace ai_desktop::draft

@@ -80,7 +80,7 @@ TEST(draft_prompt_lists_the_choices_and_holds_the_text_as_data) {
 }
 
 TEST(draft_claude_refuses_every_tool) {
-    const auto args = draft::claude_args("sonnet");
+    const auto args = draft::claude_args("sonnet", draft::system());
     CHECK(std::find(args.begin(), args.end(), "--allowedTools") == args.end());
     CHECK(std::find(args.begin(), args.end(), "--add-dir") == args.end());
     for (const char* tool : {"Bash", "Read", "Write", "WebFetch"}) {

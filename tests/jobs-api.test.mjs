@@ -166,9 +166,13 @@ describe("POST /jobs", () => {
   });
 
   it("stores every kind and shows it", async () => {
-    for (const kind of ["handoff", "review-done", "draft-task", "prepare-decision", "split-plan"]) {
-      // A draft carries the values of the vault (tests/draft-jobs.test.mjs).
-      const choices = kind === "draft-task" ? { choices: { areas: ["a"], kinds: ["task"] } } : {};
+    for (const kind of ["handoff", "review-done", "draft-task", "prepare-decision", "split-plan", "path-questions"]) {
+      // A draft carries the values of the vault (tests/draft-jobs.test.mjs), questions the points of the path.
+      const allowed = {
+        "draft-task": { areas: ["a"], kinds: ["task"] },
+        "path-questions": { points: ["1"], count: 3 },
+      };
+      const choices = allowed[kind] ? { choices: allowed[kind] } : {};
       const res = await server.post("/jobs", { ...TASK, kind, ...choices }, auth(server));
       assert.equal(res.status, 201, kind);
       assert.equal((await server.get(`/jobs/${res.json.job_id}`)).json.kind, kind);
