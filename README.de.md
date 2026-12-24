@@ -4,7 +4,7 @@
 
 Lokaler Agenten-Framework-Server (C++17, `cpp-httplib`). Dient als Backend für
 ein Live-Dashboard (SSE) und als Ask/Stream-Endpoint für Editor-Integrationen
-(siehe [`ai.nvim`](../ai.nvim)s `ai_desktop`-Provider,
+(siehe [`ai.nvim`](https://github.com/WKDSteve/ai.nvim)s `ai_desktop`-Provider,
 dort `lua/ai/providers/ai_desktop.lua`).
 
 **Status: Alpha.** In Versionen veröffentlicht (zuletzt v0.2.0); die Schnittstellen können sich noch ändern.
