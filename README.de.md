@@ -468,7 +468,8 @@ Anfang eines solchen Prompts still weg, darum verlangt eine Kette stattdessen ei
 Request ohne Kette behält Ollamas Verhalten. Die Größe kennt ai-desktop aus der Fehlermeldung, aus den Listen von
 Anthropic und Gemini und von Ollama (höchstens `ollama_num_ctx`). OpenAI und OpenAI-kompatible Server nennen keine: Trage
 ein solches Modell mit seiner Größe ein (`POST /models/custom` mit `"context_length": 128000`), sonst wird es nach einem
-Überlauf übergangen.
+Überlauf übergangen. Erkannt wird ein Überlauf am Wortlaut der bekannten Server (Ollama und llama.cpp, OpenAI, Anthropic,
+Gemini); ein Server mit anderem Text zählt als ausgefallenes Backend: Cooldown, und das nächste Modell der Kette ist dran.
 
 Ein ausgefallenes Backend pausiert: `fallback_cooldown_s` Sekunden (Vorgabe 30, `AI_DESKTOP_FALLBACK_COOLDOWN_S`), mit
 jedem Fehler in Folge verdoppelt bis höchstens 10 Minuten, beendet vom ersten Erfolg. Pausieren alle Modelle einer

@@ -492,6 +492,8 @@ a word, so a chain asks it to refuse instead (`"truncate": false`); a request wi
 ai-desktop knows the size from the error, from the lists of Anthropic and Gemini, and from Ollama (at most
 `ollama_num_ctx`). OpenAI and OpenAI-compatible servers list none: add such a model with its size
 (`POST /models/custom` with `"context_length": 128000`), or it is passed over after an overflow.
+An overflow is recognized by the wording of the known servers (Ollama and llama.cpp, OpenAI, Anthropic, Gemini); one that
+says it in other words counts as a failed backend: a cooldown, and the next model of the chain is tried.
 
 A backend that failed sits out a cooldown: `fallback_cooldown_s` seconds (default 30, `AI_DESKTOP_FALLBACK_COOLDOWN_S`),
 doubling with every failure in a row up to 10 minutes, ended by the first success. If every model of a chain cools
