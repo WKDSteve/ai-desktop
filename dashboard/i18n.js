@@ -89,7 +89,8 @@ const STRINGS = {
     settings_unreadable: 'config.json ist nicht lesbar (hält ein anderes Programm sie offen?). Bis sie es ist, nimmt ' +
       'ai-desktop keine Aufträge an, und nur lokale Modelle antworten.',
     settings_reset: 'config.json war ungültig und liegt jetzt als {file} im Konfigurationsordner. Trage deine eigenen ' +
-      'Modelle neu ein, dann unten die privaten Bereiche. Bis du sie speicherst, gilt jeder Auftrag als privat.',
+      'Modelle neu ein, dann unten die privaten Bereiche. Bis du sie speicherst, gilt alles als privat, ' +
+      'nur lokale Modelle antworten.',
     settings_confirm: 'Auftragseinstellungen speichern',
     login_title: 'Nicht angemeldet',
     login_hint: 'Öffne das Dashboard über das Tray-Symbol von ai-desktop, die Kachel im Hub, ai-desktop open, ' +
@@ -200,7 +201,7 @@ const STRINGS = {
     settings_unreadable: 'config.json cannot be read (is another program holding it?). Until it can, ai-desktop takes ' +
       'no jobs, and only local models answer.',
     settings_reset: 'config.json was not valid and is now {file} in the configuration folder. Add your own models ' +
-      'again, then your private areas below. Until you save them, every job counts as private.',
+      'again, then your private areas below. Until you save them, all counts as private, only local models answer.',
     settings_confirm: 'Save job settings',
     login_title: 'Not logged in',
     login_hint: 'Open the dashboard from the tray icon of ai-desktop, its tile in the hub, ai-desktop open, the link ' +

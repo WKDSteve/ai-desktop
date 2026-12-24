@@ -19,6 +19,7 @@ const TASK = {
   mode: "prefill",
 };
 const CLOUD = "claude-haiku-4-5";
+const RESET = /^the settings of ai-desktop were not valid and were reset[^\n]*only local models answer[^\n]*$/;
 const UNREADABLE = /^ai-desktop cannot read its settings \(config\.json\)[^\n]*$/;
 
 let configDir;
@@ -51,7 +52,7 @@ describe("the settings of the person are not in force", () => {
     assert.equal(res.status, 201, res.text);
     assert.equal(res.json.private, false);
     // No key: the request was tried, not refused.
-    assert.doesNotMatch(message(await server.post("/ask", { prompt: "x", model: CLOUD })), UNREADABLE);
+    assert.notEqual((await server.post("/ask", { prompt: "x", model: CLOUD })).status, 503);
   });
 
   it("config.json cannot be read: no job, only local models, and a sentence says why", async () => {
@@ -118,6 +119,39 @@ describe("the settings of the person are not in force", () => {
     assert.equal(waits.status, "needs_confirmation");
     // No key is there, so the run ends at once; it went without a question.
     assert.equal((await server.post(`/jobs/${held.job_id}/run`, { model: CLOUD })).status, 200);
+  });
+
+  it("config.json was not valid: /ask goes to local models only, over a restart, until the settings are saved", async () => {
+    // Its own model of that name was local; without the entry the name is Anthropic's.
+    writeFileSync(file(), '{"version":1,"custom_models":[{"id":"claude-mine"');
+    await start();
+    await server.put("/settings", { theme: "dark" });
+    await server.stop();
+    await start();
+    assert.equal(await state(), "reset");
+
+    const away = [{ model: CLOUD }, { model: "claude-mine" }, { model: "claude-code" }, { fallback: ["llama3", CLOUD] }];
+    for (const body of away) {
+      const ask = await server.post("/ask", { prompt: "x", ...body });
+      assert.equal(ask.status, 503, ask.text);
+      assert.match(message(ask), RESET);
+      const stream = await server.post("/ask/stream", { prompt: "x", ...body });
+      const events = stream.text.split("\n").filter((line) => line.startsWith("data: "));
+      assert.equal(events.length, 1, stream.text);
+      assert.match(JSON.parse(events[0].slice(6)).error.message, RESET);
+    }
+    // A local model is asked (nothing listens there in the tests).
+    for (const body of [{}, { model: "llama3" }]) {
+      const ask = await server.post("/ask", { prompt: "x", ...body });
+      assert.equal(ask.status, 502, ask.text);
+      assert.match(message(ask), /^ollama: /);
+    }
+
+    // Saved, also without private areas: a cloud model is tried again (no key is there).
+    assert.equal((await server.put("/settings", { confirm_reset: true })).json.trouble.state, "ok");
+    const after = await server.post("/ask", { prompt: "x", model: CLOUD });
+    assert.notEqual(after.status, 503);
+    assert.doesNotMatch(message(after), RESET);
   });
 
   it("a job taken before its area became private is judged when it starts", async () => {

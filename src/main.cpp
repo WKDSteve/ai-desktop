@@ -198,15 +198,21 @@ std::vector<std::string> chain_of(const json& body) {
     return {};
 }
 
-// Why /ask answers nothing now, or "": while config.json cannot be read, a model the person made local may resolve to a
-// cloud provider, so only what stays on this machine is asked. The sentence reaches the person through the client.
+// Why /ask answers nothing now, or "": while the settings are not the person's (config.json cannot be read, or was not
+// valid and was reset), a model the person made local may resolve to a cloud provider and everything counts as private,
+// so only what stays on this machine is asked. The sentence reaches the person through the client.
 std::string refused_by_settings(const std::string& model, const std::vector<std::string>& chain) {
-    if (ai_desktop::config::trouble().state != ai_desktop::config::Trouble::State::unreadable) {
+    const auto state = ai_desktop::config::trouble().state;
+    if (state == ai_desktop::config::Trouble::State::ok) {
         return "";
     }
     const auto local = [](const std::string& name) { return ai_desktop::models::resolve(name).local; };
     if (chain.empty() ? local(model) : std::all_of(chain.begin(), chain.end(), local)) {
         return "";
+    }
+    if (state == ai_desktop::config::Trouble::State::reset) {
+        return "the settings of ai-desktop were not valid and were reset, so everything counts as private and only local "
+               "models answer until the private areas are saved again in its dashboard";
     }
     return "ai-desktop cannot read its settings (config.json) and does not know what may leave this machine, so only "
            "local models answer until it can; is another program holding the file?";
