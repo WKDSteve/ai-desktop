@@ -166,11 +166,12 @@ describe("POST /jobs", () => {
   });
 
   it("stores every kind and shows it", async () => {
-    for (const kind of ["handoff", "review-done", "draft-task", "prepare-decision", "split-plan", "path-questions"]) {
+    for (const kind of ["handoff", "review-done", "draft-task", "prepare-decision", "split-plan", "path-questions", "path-xp"]) {
       // A draft carries the values of the vault (tests/draft-jobs.test.mjs), questions the points of the path.
       const allowed = {
         "draft-task": { areas: ["a"], kinds: ["task"] },
         "path-questions": { points: ["1"], count: 3 },
+        "path-xp": { points: ["1"], levels: ["done"] },
       };
       const choices = allowed[kind] ? { choices: allowed[kind] } : {};
       const res = await server.post("/jobs", { ...TASK, kind, ...choices }, auth(server));

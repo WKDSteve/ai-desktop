@@ -88,6 +88,11 @@ TEST(jobs_every_kind_is_taken_and_an_unknown_one_refused) {
             CHECK_EQ(status_of(body), 400);
             body["choices"] = {{"points", json::array({"1"})}, {"count", 3}};
         }
+        if (std::string(kind) == "path-xp") {
+            // XP need the points or the levels of the path (tests/unit/test_path_xp.cpp).
+            CHECK_EQ(status_of(body), 400);
+            body["choices"] = {{"points", json::array({"1"})}};
+        }
         CHECK_EQ(status_of(body), 0);
     }
     json body = valid_body();

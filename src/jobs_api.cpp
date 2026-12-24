@@ -26,6 +26,7 @@
 #include "ollama_client.hpp"
 #include "openai_client.hpp"
 #include "process.hpp"
+#include "path_xp.hpp"
 #include "questions.hpp"
 #include "review.hpp"
 #include "session.hpp"
@@ -444,19 +445,29 @@ struct OneAnswer {
     std::string not_local;  // why a fallback that is not local gets nothing of a private job
 };
 
+// Whether a kind answers once and is checked by a block of its own (`one_answer`).
+bool is_one_answer(const std::string& kind) {
+    return kind == draft::kKind || kind == questions::kKind || kind == path_xp::kKind;
+}
+
 OneAnswer one_answer(const jobs::Request& request) {
     if (request.kind == questions::kKind) {
         return {"questions", questions::prompt(request), questions::system(), questions::extract,
+                "the area " + request.area + " is private"};
+    }
+    if (request.kind == path_xp::kKind) {
+        return {"XP and rewards", path_xp::prompt(request), path_xp::system(), path_xp::extract,
                 "the area " + request.area + " is private"};
     }
     return {"draft", draft::prompt(request), draft::system(), draft::extract,
             "the area of a draft is not known yet"};
 }
 
-// A draft (`draft-task`, src/draft.hpp) or the questions of a path (`path-questions`, src/questions.hpp): one answer
-// without tools, on Claude Code (every tool refused, in an empty folder of its own, so no CLAUDE.md of a project is
-// read) or any other model. The block of the answer is checked against the schema and the job's choices and kept as
-// `draft` (or `draft_error`); the run itself fails only when the model gave no answer.
+// A draft (`draft-task`, src/draft.hpp), the questions of a path (`path-questions`, src/questions.hpp) or its XP and
+// rewards (`path-xp`, src/path_xp.hpp): one answer without tools, on Claude Code (every tool refused, in an empty
+// folder of its own, so no CLAUDE.md of a project is read) or any other model. The block of the answer is checked
+// against the schema and the job's choices and kept as `draft` (or `draft_error`); the run itself fails only when the
+// model gave no answer.
 void run_draft(const HooksPtr& hooks, const std::string& id, std::uint64_t run, const jobs::Job& job) {
     namespace fs = std::filesystem;
     const jobs::Request& request = job.request;
@@ -605,7 +616,7 @@ void run_job(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
         run_review(hooks, id, run, *job);
         return;
     }
-    if (request.kind == draft::kKind || request.kind == questions::kKind) {
+    if (is_one_answer(request.kind)) {
         run_draft(hooks, id, run, *job);
         return;
     }
@@ -802,7 +813,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, st.http, st.message);
             return;
         }
-        const bool is_draft = request.kind == draft::kKind || request.kind == questions::kKind;
+        const bool is_draft = is_one_answer(request.kind);
         const bool is_private = private_now(request);
         const bool run = request.mode == jobs::Mode::Run;
         // A picture is answered to the app that asked, as a draft is.

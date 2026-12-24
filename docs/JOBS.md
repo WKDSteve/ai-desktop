@@ -37,10 +37,10 @@ Content-Type: application/json
 | `vault` | yes | the folder of the vault, one line, up to 1024 bytes (shown and passed on, never opened by ai-desktop) |
 | `area` | yes | `[A-Za-z0-9._-]`, up to 100 bytes; empty for a `draft-task` whose area is not chosen yet |
 | `mode` | yes | `prefill` (stands in the dashboard, nothing runs) or `run` (runs at once) |
-| `kind` | no | `handoff` (default), `review-done`, `draft-task`, `prepare-decision`, `split-plan`, `path-questions`, `image`; see below |
+| `kind` | no | `handoff` (default), `review-done`, `draft-task`, `prepare-decision`, `split-plan`, `path-questions`, `path-xp`, `image`; see below |
 | `model` | no | the model of a run: `claude-code` (or `claude-code:<model>`) runs Claude Code with the brief of the tasks family, any other model answers once (see "Runs"); empty: the setting `jobs_model` (`claude-code` unless set) |
 | `private` | no | `true` when the caller knows the area is private (see "Private areas") |
-| `choices` | `draft-task`, `path-questions` only | what the answer may name: for a draft the values the vault allows, `{areas, kinds, tags?, categories?, plans?}` (see "Drafts"), for questions `{points, count}` (see "Questions of a learning path"); refused on any other kind |
+| `choices` | `draft-task`, `path-questions`, `path-xp` only | what the answer may name: for a draft the values the vault allows, `{areas, kinds, tags?, categories?, plans?}` (see "Drafts"), for questions `{points, count}` (see "Questions of a learning path"), for XP `{points?, levels?}` (see "XP and rewards of a learning path"); refused on any other kind |
 | `image` | `image` only, optional | `{size?, style?}`: `size` 64, 128, 256 (default), 512 or 1024 pixels, `style` `badge` (the only one); see "Images"; refused on any other kind |
 
 Every text is valid UTF-8 and holds no control or invisible character, the same rule as
@@ -52,8 +52,9 @@ field is refused. The whole body is at most 320 KiB.
 `review-done` checks a finished task against its acceptance (see "Reviews"), `prepare-decision` prepares a task that
 waits for a decision (see "Decisions"), `split-plan` splits a plan into task drafts (see "Splitting a plan"),
 `draft-task` turns a free text into the fields of a new task (see "Drafts"), `path-questions` proposes questions for
-the self check of a learning path (see "Questions of a learning path"), `image` draws a small badge from a short prompt
-(see "Images").
+the self check of a learning path (see "Questions of a learning path"), `path-xp` proposes what its points are worth and
+rewards for its levels (see "XP and rewards of a learning path"), `image` draws a small badge from a short prompt (see
+"Images").
 
 Answer `201`:
 
@@ -357,6 +358,38 @@ twice and one more than `count` is left out and named in `dropped` by its place,
 not among `choices.points` is left out, its question stays. An answer without one good question is a `draft_error`. A
 question is still foreign text: it may hold Markdown, so the caller shows it as text and writes it only after the
 person's yes, through a door that lets it open no section.
+
+## XP and rewards of a learning path (`kind: path-xp`)
+
+The points of a learning path may carry XP, and its levels a reward. This kind proposes both (`src/path_xp.cpp`), only when
+the person asks for it. The caller (tasks-desktop) sends the text of the path as `markdown` as above (goal, points with
+their numbers and the XP they have, the levels), the id of the path as `task_id`, its area, and what it wants values for:
+
+```json
+"choices": { "points": ["2", "3"], "levels": ["1", "done"] }
+```
+
+`points` are the numbers of points as strings (up to 1000, up to 6 digits each), `levels` the numbers of levels (`1` to
+`20`) and `done`, the line of the whole path. Either list may be absent or empty, not both; rewards are asked for only with
+levels.
+
+It runs, and is private, as the questions above. The model answers with one JSON object between `<!-- xp:begin -->` and
+`<!-- xp:end -->`; `GET /jobs/<id>` then has `draft_error`, or the checked answer in `draft`:
+
+```json
+"draft": {
+  "schema": "tasks-path-xp/1",
+  "points": [{"point": "2", "xp": 15, "why": "Kurz, aber neu."}],
+  "rewards": [{"level": "1", "reward": "Ein Eis"}],
+  "dropped": ["point 2: given twice"]
+}
+```
+
+Each entry is judged alone: a point or level that was asked for, once, XP a whole number from 1 to 1000, a reward of 1 to
+200 characters on one line without ` · ` and ` | ` (they part the line of a level). What is not is left out and named in
+`dropped` by its place, never with its text (at most 50 of them). A reason (`why`, up to 200 characters) that is no line
+goes, its XP stay. An answer without one value is a `draft_error`. Reasons and rewards are foreign text: the caller shows
+them as text, and writes values only after the person took them.
 
 ## Images (`kind: image`)
 

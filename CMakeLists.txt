@@ -38,6 +38,7 @@ add_library(ai_desktop_core STATIC
     src/review.cpp
     src/draft.cpp
     src/questions.cpp
+    src/path_xp.cpp
     src/image.cpp
     src/summary.cpp
     src/secrets.cpp
@@ -141,6 +142,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_review.cpp
         tests/unit/test_draft.cpp
         tests/unit/test_questions.cpp
+        tests/unit/test_path_xp.cpp
         tests/unit/test_image.cpp
         tests/unit/test_summary.cpp
         tests/unit/test_providers.cpp

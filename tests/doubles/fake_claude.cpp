@@ -148,6 +148,18 @@ int main(int argc, char** argv) {
         emit({{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"result", block}});
         return 0;
     }
+    // XP and rewards of a learning path (kind path-xp): no tools, one answer with the block.
+    if (prompt.find("<!-- xp:begin -->") != std::string::npos) {
+        const std::string block = "<!-- xp:begin -->\n"
+                                  "{\"points\": [{\"point\": \"1\", \"xp\": 15, \"why\": \"Ein kurzer Einstieg.\"}, "
+                                  "{\"point\": \"99\", \"xp\": 5, \"why\": \"x\"}], "
+                                  "\"rewards\": [{\"level\": \"1\", \"reward\": \"Ein Eis\"}]}\n"
+                                  "<!-- xp:end -->";
+        emit({{"type", "assistant"},
+              {"message", {{"content", json::array({{{"type", "text"}, {"text", block}}})}}}});
+        emit({{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"result", block}});
+        return 0;
+    }
     // A plan to split (kind split-plan): read only, answer with the JSON drafts.
     if (prompt.find("<!-- split:begin -->") != std::string::npos) {
         const std::string block =

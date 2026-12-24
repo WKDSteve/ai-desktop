@@ -46,7 +46,7 @@ enum class Mode { Prefill, Run };
 // channel stays one, and get their own prompts in tasks of their own: until then they run with the prompt of a
 // hand-over and the dashboard shows the kind.
 constexpr const char* kKinds[] = {"handoff", "review-done", "draft-task", "prepare-decision", "split-plan",
-                                  "path-questions", "image"};
+                                  "path-questions", "path-xp", "image"};
 bool valid_kind(const std::string& kind);
 
 // What a family app sends. `markdown` is the task file; the other fields say where it comes from.
@@ -61,7 +61,7 @@ struct Request {
     std::string kind = "handoff";  // one of kKinds
     std::string model;     // optional: the model of a run; "" = default_model of the settings
     bool private_hint = false;  // the caller knows the area is private
-    nlohmann::json choices;     // draft-task, path-questions: what the answer may name (their parse_choices); else null
+    nlohmann::json choices;     // draft-task, path-questions, path-xp: what the answer may name (their parse_choices); else null
     image::Options image;       // image only: size and style (image::parse_options)
 };
 
@@ -107,7 +107,7 @@ struct Job {
     std::string runner;      // "claude-code" (an agent run) or "model" (one answer); empty before a run
     std::string note;        // what the person should know about the run (a fallback, a newer brief)
     nlohmann::json brief;    // the brief of an agent run: {brief_version, contract_schema, engine_version}
-    nlohmann::json draft;    // draft-task, path-questions: the checked answer (its `schema` says of what)
+    nlohmann::json draft;    // draft-task, path-questions, path-xp: the checked answer (its `schema` says of what)
     std::string draft_error; // why the answer gave no `draft`
     nlohmann::json summary;  // handoff: the checked summary of the run (src/summary.hpp), once it ended with one
     std::string summary_error; // handoff: why the run gave no summary
@@ -152,7 +152,7 @@ public:
     // Says how a running job runs: the runner, a note, the brief of an agent run.
     void describe(const std::string& id, std::uint64_t run, const std::string& runner, const std::string& note,
                   const nlohmann::json& brief);
-    // Keeps the checked answer of a running draft-task or path-questions (or why there is none); call it before finish().
+    // Keeps the checked answer of a running draft-task, path-questions or path-xp (or why there is none); call it before finish().
     void set_draft(const std::string& id, std::uint64_t run, const nlohmann::json& draft, const std::string& error);
     // Keeps the summary of a running handoff (or why there is none); call it before finish().
     void set_summary(const std::string& id, std::uint64_t run, const nlohmann::json& summary, const std::string& error);

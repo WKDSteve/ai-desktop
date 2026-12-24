@@ -544,8 +544,9 @@ before the push has to start with `G`; run the tests of the repository between t
   choice; the person decides); `split-plan` proposes the task drafts a plan still needs, which the caller creates
   only when ticked; `draft-task` turns a free text into the fields of a new task (one answer without tools, checked
   against the values of the vault, private until the area is chosen; the form creates it); `path-questions` proposes
-  questions for the self check of a learning path the same way, taken one by one by the person; `image` draws a small
-  badge from a short prompt: an SVG of a local model by default (checked, shown as `<img>` only), OpenAI's
+  questions for the self check of a learning path the same way, taken one by one by the person; `path-xp` proposes the
+  XP of its points, each with a reason, and rewards for its levels, changed and taken by the person; `image` draws a
+  small badge from a short prompt: an SVG of a local model by default (checked, shown as `<img>` only), OpenAI's
   gpt-image only with the setting `image_backend = openai`, kept as a file until the caller accepts it (it gets the
   bytes) or rejects it (the file goes). Contract and threat model:
   [docs/JOBS.md](docs/JOBS.md); the programs ai-desktop starts: [docs/PROCESSES.md](docs/PROCESSES.md).

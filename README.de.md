@@ -521,8 +521,9 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   `split-plan` schlägt die Task-Entwürfe vor, die einem Plan noch fehlen, und der Aufrufer legt nur die abgehakten an;
   `draft-task` macht aus einem Freitext die Felder einer neuen Task (eine Antwort ohne Werkzeuge, gegen die Werte des
   Vaults geprüft, privat bis der Bereich gewählt ist; angelegt wird im Formular); `path-questions` schlägt genauso
-  Fragen für den Selbstcheck eines Lernpfads vor, die die Person einzeln übernimmt; `image` zeichnet aus einem kurzen
-  Prompt ein kleines Badge: standardmäßig ein SVG eines lokalen Modells (geprüft, nur als `<img>` gezeigt), OpenAI
+  Fragen für den Selbstcheck eines Lernpfads vor, die die Person einzeln übernimmt; `path-xp` schlägt die XP seiner
+  Punkte vor, jede mit Begründung, und Belohnungen für seine Level, die die Person ändert und übernimmt; `image`
+  zeichnet aus einem kurzen Prompt ein kleines Badge: standardmäßig ein SVG eines lokalen Modells (geprüft, nur als `<img>` gezeigt), OpenAI
   gpt-image nur mit der Einstellung `image_backend = openai`; die Datei bleibt, bis der Aufrufer sie annimmt (er
   bekommt die Bytes) oder ablehnt (die Datei wird gelöscht).
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:

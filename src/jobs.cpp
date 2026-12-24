@@ -12,6 +12,7 @@
 
 #include "draft.hpp"
 #include "image.hpp"
+#include "path_xp.hpp"
 #include "questions.hpp"
 #include "usage.hpp"
 
@@ -234,7 +235,7 @@ config::Status parse_request(const json& body, Request& out) {
         r.kind = "handoff";
     } else if (!valid_kind(r.kind)) {
         return {400, "'kind': expected handoff, review-done, draft-task, prepare-decision, split-plan, "
-                         "path-questions or image"};
+                         "path-questions, path-xp or image"};
     }
     // A draft is made before its area is known: there the area may be empty (and the job counts as private).
     const bool is_draft = r.kind == draft::kKind;
@@ -251,8 +252,13 @@ config::Status parse_request(const json& body, Request& out) {
             return {400, "'choices' is required for path-questions"};
         }
         if (!(st = questions::parse_choices(body["choices"], r.choices)).ok()) return st;
+    } else if (r.kind == path_xp::kKind) {
+        if (!body.contains("choices")) {
+            return {400, "'choices' is required for path-xp"};
+        }
+        if (!(st = path_xp::parse_choices(body["choices"], r.choices)).ok()) return st;
     } else if (body.contains("choices")) {
-        return {400, "'choices' belongs to a draft-task or path-questions only"};
+        return {400, "'choices' belongs to a draft-task, path-questions or path-xp only"};
     }
     if (r.kind == image::kKind) {
         // The prompt of a picture is a short text, not a task file.
