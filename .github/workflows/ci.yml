@@ -14,7 +14,8 @@
 #              tests (ctest) and the API tests (Node), which start the real binary on a free port, one of them
 #              against the real tasks.nvim at the commits of tools/tasks-nvim.pin. It hands the binary
 #              on to dashboard, and so it also runs when only dashboard needs to.
-#   dashboard  (Windows) the dashboard in Chrome against that binary (Playwright, axe).
+#   dashboard  (Windows) the dashboard in Chrome against that binary (Playwright, axe), then the browser sheets of
+#              TESTS/sheets with testing.nvim at a fixed commit.
 #   defender   (the author's self-hosted Windows runner) Microsoft Defender of that machine does not report the install
 #              line of the README (see the job).
 #
@@ -263,6 +264,35 @@ jobs:
           pnpm lint:css
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The browser sheets (TESTS/sheets, the apps of .testing.lua) against the same binary. `--strict`: a sheet that
+      # could not run is red. testing.nvim and the lib.nvim it needs come at fixed commits.
+      - name: Neovim of tools/nvim.lock
+        if: ${{ !cancelled() }}
+        uses: WKDSteve/appkit/ci-kit/nvim@cd1d78df1ef6361fd4670f2090742286b767f55c # v0.118.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        if: ${{ !cancelled() }}
+        with:
+          repository: WKDSteve/testing.nvim
+          ref: febdf248504e84d25b571877b347a0ca0151ebcd
+          path: .deps/testing.nvim
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        if: ${{ !cancelled() }}
+        with:
+          repository: WKDSteve/lib.nvim
+          ref: d5fb6f154df410141827563b44b783b84df787e5
+          path: .deps/lib.nvim
+          persist-credentials: false
+      - name: Test sheets (browser)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          LIB_NVIM_DIR: ${{ github.workspace }}/.deps/lib.nvim
+        run: |
+          $env:PATH = '${{ steps.msys2.outputs.msys2-location }}\mingw64\bin;' + $env:PATH
+          nvim -n -i NONE --headless -u NONE -l .deps/testing.nvim/scripts/testing.lua sheets run --all --root . --engine browser --strict
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # Microsoft Defender reported the install line, wrapped in a new powershell.exe with the execution policy switched

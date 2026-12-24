@@ -11,6 +11,8 @@ Local agent-framework server in C++17 (`cpp-httplib`, CMake) with a live dashboa
   no package manager.
 - `tests/` unit tests (ctest) and API tests (`node --test tests/*.test.mjs`, they start the real binary);
   `e2e/` Playwright + axe checks of the dashboard (its own `package.json`, test tooling only).
+- `tests/sheets/` the test sheets of testing.nvim (`TESTS/sheets` there, one folder on Windows): the hand checks of the
+  dashboard, the `browser` ones run in the CI job `dashboard`. `.testing.lua` names what they run against.
 - `tools/` hygiene checks, `scripts/` setup/build, `installer/` the Windows installer.
 
 ## Checks
@@ -26,6 +28,7 @@ core, and no longer wait helps against that.
 `pnpm lint:css` (in `e2e/`, job `dashboard`): every CSS feature of `dashboard/` against the target of `.mwgrc`, Biome's
 `useBaseline` (`biome.jsonc` at the root, exact devDependency in `e2e/`). A newer feature stands behind `@supports`; the
 code inside it is not checked.
+Test sheets, after a build and `pnpm install` in `e2e/`: `testing sheets run --all --root . --engine browser --strict`.
 Colours in the dashboard come from `palette.css` tokens only.
 
 ## Commits

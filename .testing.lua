@@ -1,5 +1,5 @@
 -- .testing.lua -- what testing.nvim runs in this repository (docs/CI.md there, "Native apps"). ai-desktop has no Lua
--- spec and no test sheet yet.
+-- spec; `testing sheets run --all --engine browser` runs its test sheets.
 --
 -- `ci`: the pipeline of `testing ci` / `testing ci commit` as process steps, so a commit is checked in a worktree of
 -- its own and never in the checkout other sessions work in. `--quick` has no spec selection to make: `quick` is the
@@ -38,7 +38,23 @@ local vendor = table.concat({
   "    print(f'{p}: ok')",
 }, "\n")
 
+-- `sheets`: what the browser sheets in TESTS/sheets run against (docs/SHEETS.md there): the binary of build/, which has
+-- to be there, started by tests/helpers/sheet-server.mjs with a config folder of the run and a stand-in model. The
+-- folder is the `tests` of this repository: one folder on Windows, where ai-desktop is built and the sheets run.
 return {
+  sheets = {
+    browser = { playwright_dir = "e2e", channel = "chrome" },
+    apps = {
+      dashboard = {
+        run = { "node", "tests/helpers/sheet-server.mjs", "${temp}" },
+        ready = { stdout = "^http://127%.0%.0%.1:%d+/#job=", as = "link" },
+      },
+      ["dashboard-running-job"] = {
+        run = { "node", "tests/helpers/sheet-server.mjs", "${temp}", "running" },
+        ready = { stdout = "^http://127%.0%.0%.1:%d+/#job=", as = "link" },
+      },
+    },
+  },
   ci = {
     default = "full",
     profiles = {

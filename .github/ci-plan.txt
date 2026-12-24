@@ -8,8 +8,8 @@ visibility: public
 
 # The build, its unit tests and the API tests against the real binary (which serves the dashboard).
 native = @common,src,tests,dashboard,scripts,installer,assets
-# The dashboard in Chrome against the binary of native.
-dashboard = @common,src,dashboard,e2e,tests/helpers,assets
+# The dashboard in Chrome against the binary of native, and the browser sheets.
+dashboard = @common,src,dashboard,e2e,tests/helpers,tests/sheets,.testing.lua,assets
 # No paths: the install line of the rolling notes against Microsoft Defender of the author's machine. Its verdict is the
 # cloud model's and changes with the signatures, not with the files, so it runs for every new tree.
 defender =

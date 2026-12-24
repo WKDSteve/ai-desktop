@@ -1,0 +1,6 @@
+# The Neovim that runs the test sheets in the CI (job dashboard, appkit ci-kit/nvim): the official Windows build of the
+# release, checked by its SHA256 before anything of it is used. Not part of the program. Moved by hand: version, url and
+# sha256 together.
+version = v0.12.6
+url     = https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-win64.zip
+sha256  = 4e12b7103b601ffc8f25954b4da100f339faa73dccb69a5b135e897fa3d893ed
