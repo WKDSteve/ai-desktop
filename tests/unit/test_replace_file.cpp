@@ -52,9 +52,8 @@ struct Stores : Folder {
 // Another program that has a file open for reading and lets nobody rename or delete it meanwhile.
 struct Held {
     HANDLE handle;
-    explicit Held(const fs::path& path)
-        : handle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0,
-                             nullptr)) {
+    explicit Held(const fs::path& path, DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE)
+        : handle(CreateFileW(path.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, 0, nullptr)) {
         CHECK(handle != INVALID_HANDLE_VALUE);
     }
     Held(const Held&) = delete;
@@ -202,5 +201,109 @@ TEST(a_program_that_holds_the_file_beside_costs_neither_settings_nor_keys) {
     CHECK(fs::exists(box.dir / "secrets.json"));
     secrets::reload();
     CHECK_EQ(secrets::get("OPENAI_API_KEY"), std::string("sk-test-old"));
+}
+#endif
+
+TEST(read_tells_a_missing_file_from_one_with_bytes) {
+    const Folder box("read");
+    std::string text = "before";
+    CHECK(files::read(box.dir / "none", text) == files::Read::missing);
+    CHECK_EQ(text, std::string());
+    minitest::write_file(box.dir / "empty", "");
+    CHECK(files::read(box.dir / "empty", text) == files::Read::ok);
+    CHECK_EQ(text, std::string());
+    const std::string big = std::string(4096, 'a') + std::string("\r\n\0z", 4);
+    minitest::write_file(box.dir / "big", big);
+    CHECK(files::read(box.dir / "big", text) == files::Read::ok);
+    CHECK(text == big);
+}
+
+TEST(set_aside_never_replaces_an_earlier_copy) {
+    const Folder box("aside");
+    std::set<std::string> kept;
+    for (const char* text : {"first", "second", "third"}) {
+        minitest::write_file(box.dir / "a.json", text);
+        fs::path aside;
+        CHECK_EQ(files::set_aside(box.dir / "a.json", aside), std::string());
+        CHECK(!fs::exists(box.dir / "a.json"));
+        CHECK_EQ(minitest::read_file(aside), std::string(text));
+        kept.insert(aside.filename().u8string());
+    }
+    CHECK_EQ(kept.size(), static_cast<std::size_t>(3));
+    CHECK_EQ(box.entries(), 3);
+}
+
+TEST(settings_of_the_wrong_kind_are_moved_aside_not_replaced) {
+    const Stores box("read-kind");
+    minitest::write_file(box.dir / "config.json", R"({"version":1,"settings":["theme"]})");
+    config::reload();
+    CHECK(config::update_settings({{"theme", "dark"}}).ok());
+    CHECK_EQ(box.entries(), 2);
+}
+
+#ifdef _WIN32
+// A file that is there and cannot be read is not an empty one: nothing is written over it, and it counts again as soon
+// as it can be read, without a restart.
+TEST(a_file_nobody_else_may_read_is_neither_moved_nor_overwritten_and_comes_back) {
+    const Stores box("read-locked");
+    CHECK(config::update_settings({{"theme", "dark"}}).ok());
+    CHECK(secrets::set("OPENAI_API_KEY", "sk-test-old").ok());
+    const std::string settings = minitest::read_file(box.dir / "config.json");
+    const std::string keys = minitest::read_file(box.dir / "secrets.json");
+    config::reload();
+    secrets::reload();
+    {
+        const Held a(box.dir / "config.json", 0);
+        const Held b(box.dir / "secrets.json", 0);
+        CHECK_EQ(config::effective("theme"), std::string("system"));
+        CHECK_EQ(secrets::get("OPENAI_API_KEY"), std::string());
+    }
+    // The file is free again, and the first thing that happens is a write.
+    CHECK(config::update_settings({{"language", "en"}}).ok());
+    CHECK(secrets::set("GEMINI_API_KEY", "test-new").ok());
+    CHECK_EQ(config::effective("theme"), std::string("dark"));
+    CHECK_EQ(secrets::get("OPENAI_API_KEY"), std::string("sk-test-old"));
+    CHECK_EQ(box.entries(), 2);
+
+    config::reload();
+    secrets::reload();
+    const std::string settings_now = minitest::read_file(box.dir / "config.json");
+    const std::string keys_now = minitest::read_file(box.dir / "secrets.json");
+    CHECK(settings_now != settings);
+    CHECK(keys_now != keys);
+    {
+        const Held a(box.dir / "config.json", 0);
+        const Held b(box.dir / "secrets.json", 0);
+        const auto saved = config::update_settings({{"theme", "light"}});
+        CHECK_EQ(saved.http, 500);
+        CHECK(saved.message.find("nothing was saved") != std::string::npos);
+        CHECK_EQ(secrets::set("GEMINI_API_KEY", "test-other").http, 500);
+        CHECK_EQ(secrets::remove("OPENAI_API_KEY").http, 500);
+    }
+    CHECK_EQ(minitest::read_file(box.dir / "config.json"), settings_now);
+    CHECK_EQ(minitest::read_file(box.dir / "secrets.json"), keys_now);
+    CHECK_EQ(box.entries(), 2);
+}
+
+// Not valid, and held so that it cannot be moved aside either: it stays, and a save does not take its place.
+TEST(a_broken_file_that_cannot_be_moved_aside_is_not_overwritten) {
+    const Stores box("read-broken");
+    minitest::write_file(box.dir / "config.json", "{ broken settings");
+    minitest::write_file(box.dir / "secrets.json", "{ broken keys");
+    config::reload();
+    {
+        const Held a(box.dir / "config.json");
+        const Held b(box.dir / "secrets.json");
+        CHECK_EQ(config::update_settings({{"theme", "light"}}).http, 500);
+        CHECK_EQ(secrets::set("GEMINI_API_KEY", "test-new").http, 500);
+    }
+    CHECK_EQ(minitest::read_file(box.dir / "config.json"), std::string("{ broken settings"));
+    CHECK_EQ(minitest::read_file(box.dir / "secrets.json"), std::string("{ broken keys"));
+    CHECK_EQ(box.entries(), 2);
+
+    // Free again: the next save first moves the broken file aside, though it was already loaded once.
+    CHECK(config::update_settings({{"theme", "light"}}).ok());
+    CHECK(secrets::set("GEMINI_API_KEY", "test-new").ok());
+    CHECK_EQ(box.entries(), 4);
 }
 #endif

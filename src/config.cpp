@@ -10,9 +10,7 @@
 
 #include <cctype>
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <mutex>
@@ -140,6 +138,9 @@ const json& builtin_prices() {
 std::mutex g_mutex;
 bool g_loaded = false;
 json g_doc;
+// Why config.json, which is in its place, could not be used at the last try; empty when it could. g_doc then holds the
+// defaults and must not be saved.
+std::string g_problem;
 
 const SettingDef* find_setting(const std::string& key) {
     for (const auto& def : kSettings) {
@@ -221,38 +222,50 @@ json fresh_doc() {
     return json{{"version", kVersion}, {"settings", json::object()}};
 }
 
+// Caller holds g_mutex. The file is in its place and its content is not in g_doc: said once, and nothing is written.
+void keep_file_locked(const std::string& problem) {
+    if (g_problem != problem) {
+        std::cerr << "ai-desktop: " << problem << "; using defaults until it can be read\n";
+    }
+    g_problem = problem;
+}
+
 // Caller holds g_mutex.
 void load_locked() {
+    // Only the first try waits for another program to let go of the file: every read asks again until it can be read.
+    const bool patient = g_problem.empty();
     g_loaded = true;
     g_doc = fresh_doc();
 
     const fs::path path = file_path();
-    std::error_code ec;
-    if (!fs::exists(path, ec)) {
+    std::string text;
+    const files::Read got = files::read(path, text, patient);
+    if (got == files::Read::unreadable) {
+        keep_file_locked("cannot read " + path.u8string());
         return;
     }
-
-    // Read in its own scope: Windows refuses to rename a file that is still open,
-    // and the corrupt-file path below renames it.
-    std::string text;
-    {
-        std::ifstream in(path, std::ios::binary);
-        text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (got == files::Read::missing) {
+        g_problem.clear();
+        return;
     }
     json parsed = json::parse(text, nullptr, false);
-    if (parsed.is_discarded() || !parsed.is_object()) {
-        // Never overwrite what we cannot read: it may be the user's only copy.
-        fs::path aside = path;
-        aside += ".corrupt-" + std::to_string(static_cast<long long>(std::time(nullptr)));
-        fs::rename(path, aside, ec);
-        std::cerr << "ai-desktop: " << path.u8string() << " is not valid JSON; "
-                  << (ec ? "could not move it aside" : "moved it to " + aside.u8string())
+    if (parsed.is_discarded() || !parsed.is_object() ||
+        (parsed.contains("settings") && !parsed["settings"].is_object())) {
+        // Never overwrite what we cannot understand: it may be the user's only copy.
+        fs::path aside;
+        if (const std::string error = files::set_aside(path, aside); !error.empty()) {
+            keep_file_locked("the settings are not valid, " + error);
+            return;
+        }
+        std::cerr << "ai-desktop: " << path.u8string() << " is not valid; moved it to " << aside.u8string()
                   << ", using defaults\n";
+        g_problem.clear();
         return;
     }
 
+    g_problem.clear();
     g_doc = std::move(parsed);
-    if (!g_doc.contains("settings") || !g_doc["settings"].is_object()) {
+    if (!g_doc.contains("settings")) {
         g_doc["settings"] = json::object();
     }
     if (!g_doc.contains("version")) {
@@ -261,13 +274,17 @@ void load_locked() {
 }
 
 void ensure_loaded_locked() {
-    if (!g_loaded) {
+    if (!g_loaded || !g_problem.empty()) {
         load_locked();
     }
 }
 
 // Caller holds g_mutex. A crash never leaves a half-written config.json behind, a failure leaves the old one.
 Status save_locked() {
+    if (!g_problem.empty()) {
+        // What is in memory are the defaults, not what the file holds.
+        return {500, g_problem + "; nothing was saved"};
+    }
     const fs::path path = file_path();
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
@@ -697,6 +714,7 @@ Status mutate(const std::function<Status(json&)>& edit) {
 void reload() {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_loaded = false;
+    g_problem.clear();
 }
 
 }  // namespace ai_desktop::config

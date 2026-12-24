@@ -1,4 +1,4 @@
-// Writes a whole file beside its place and moves it there, so a failure leaves the old file as it was.
+// Reads and replaces a file that matters (settings, keys): what cannot be read or replaced is left as it was.
 
 #pragma once
 
@@ -31,5 +31,19 @@ std::error_code move_over(const std::filesystem::path& from, const std::filesyst
 // that looks at one of the two files) is tried again for about 0.3 s. Returns "" or, for a person, why it failed;
 // the file beside is then gone, or, while another program holds it, goes with a write an hour or more later.
 std::string replace(const std::filesystem::path& path, const std::string& bytes, const ReplaceOptions& options = {});
+
+enum class Read {
+    ok,
+    missing,     // there is no such file
+    unreadable,  // it is there (or may be) and cannot be read: never a reason to write over it
+};
+
+// The bytes of `path` in `text` (empty unless ok). With `patient`, a file another program keeps closed to others is
+// tried again for about 0.3 s.
+Read read(const std::filesystem::path& path, std::string& text, bool patient = true);
+
+// Moves `path` to a free name beside it, "<name>.corrupt-<time>" (never over an earlier one), and gives that name in
+// `aside`. Returns "" or why it failed; the file is then still in its place.
+std::string set_aside(const std::filesystem::path& path, std::filesystem::path& aside);
 
 }  // namespace ai_desktop::files

@@ -1,4 +1,5 @@
-// The one way ai-desktop replaces a file that matters: a new file beside it, then a rename, never a delete first.
+// The one way ai-desktop reads and replaces a file that matters: replaced by a new file beside it and a rename, never
+// by a delete first; a file that cannot be read is said to be so, never taken for an empty one.
 
 #include "replace_file.hpp"
 
@@ -6,6 +7,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <ctime>
 #include <exception>
 #include <fstream>
 #include <thread>
@@ -156,6 +158,61 @@ std::string replace(const fs::path& path, const std::string& bytes, const Replac
                std::to_string(ec.value()) + ")";
     }
     return "";
+}
+
+namespace {
+
+Read read_once(const fs::path& path, std::string& text) {
+    text.clear();
+    std::error_code ec;
+    const fs::file_status status = fs::status(path, ec);
+    if (status.type() == fs::file_type::not_found) {
+        return Read::missing;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return Read::unreadable;
+    }
+    char buffer[4096];
+    while (in.read(buffer, sizeof buffer) || in.gcount() > 0) {
+        text.append(buffer, static_cast<std::size_t>(in.gcount()));
+    }
+    if (in.bad()) {
+        text.clear();
+        return Read::unreadable;
+    }
+    return Read::ok;
+}
+
+}  // namespace
+
+Read read(const fs::path& path, std::string& text, bool patient) {
+    Read result = read_once(path, text);
+    for (const auto wait : kWaits) {
+        if (!patient || result != Read::unreadable) {
+            break;
+        }
+        std::this_thread::sleep_for(wait);
+        result = read_once(path, text);
+    }
+    return result;
+}
+
+std::string set_aside(const fs::path& path, fs::path& aside) {
+    const std::string stamp = ".corrupt-" + std::to_string(static_cast<long long>(std::time(nullptr)));
+    std::error_code ec;
+    aside = path;
+    aside += stamp;
+    // Two in one second: a rename would replace the first one, which may be the only copy of what it holds.
+    for (int n = 2; fs::exists(aside, ec) || ec; ++n) {
+        if (ec || n > 1000) {
+            return "no free name beside " + path.u8string();
+        }
+        aside = path;
+        aside += stamp + "." + std::to_string(n);
+    }
+    fs::rename(path, aside, ec);
+    return ec ? "cannot move " + path.u8string() + " aside: " + ec.message() : "";
 }
 
 }  // namespace ai_desktop::files

@@ -3,9 +3,7 @@
 #include "secrets.hpp"
 
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -82,35 +80,54 @@ fs::path secrets_file() {
     return fs::u8path(config::directory()) / "secrets.json";
 }
 
-// Caller holds g_mutex. Always returns an object with a "secrets" object.
+// Why the secrets file, which is in its place, could not be used at the last try; empty when it could.
+std::string g_problem;
+
+// Caller holds g_mutex. The keys in the file are not known now: said once, and nothing may be written over it.
+void keep_file_locked(const std::string& problem) {
+    if (g_problem != problem) {
+        std::cerr << "ai-desktop: " << problem << "\n";
+    }
+    g_problem = problem;
+}
+
+// Caller holds g_mutex. Always returns an object with a "secrets" object; it says nothing about the file, and must not
+// be saved, while g_problem is set.
 json load_file_locked() {
     json empty = {{"version", 1}, {"secrets", json::object()}};
     const fs::path path = secrets_file();
-    std::error_code ec;
-    if (!fs::exists(path, ec)) {
+    std::string text;
+    // Only the first try waits for another program to let go of the file.
+    const files::Read got = files::read(path, text, g_problem.empty());
+    if (got == files::Read::unreadable) {
+        keep_file_locked("cannot read the secrets file");
         return empty;
     }
-
-    std::string text;
-    {
-        std::ifstream in(path, std::ios::binary);
-        text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (got == files::Read::missing) {
+        g_problem.clear();
+        return empty;
     }
     json parsed = json::parse(text, nullptr, false);
     if (parsed.is_discarded() || !parsed.is_object() || !parsed.contains("secrets") ||
         !parsed["secrets"].is_object()) {
-        // Do not overwrite something we cannot read; keep it for the user.
-        fs::path aside = path;
-        aside += ".corrupt-" + std::to_string(static_cast<long long>(std::time(nullptr)));
-        fs::rename(path, aside, ec);
-        std::cerr << "ai-desktop: the secrets file is not valid; "
-                  << (ec ? "could not move it aside" : "moved it to " + aside.u8string()) << "\n";
+        // Do not overwrite something we cannot understand; keep it for the user.
+        fs::path aside;
+        if (const std::string error = files::set_aside(path, aside); !error.empty()) {
+            keep_file_locked("the secrets file is not valid, " + error);
+            return empty;
+        }
+        std::cerr << "ai-desktop: the secrets file is not valid; moved it to " << aside.u8string() << "\n";
+        g_problem.clear();
         return empty;
     }
+    g_problem.clear();
     return parsed;
 }
 
 config::Status save_file_locked(const json& doc) {
+    if (!g_problem.empty()) {
+        return {500, g_problem + "; nothing was changed"};
+    }
     const fs::path path = secrets_file();
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
@@ -231,7 +248,7 @@ config::Status store_delete_locked(const std::string& name) {
     }
 #endif
     json doc = load_file_locked();
-    if (!doc["secrets"].contains(name)) {
+    if (g_problem.empty() && !doc["secrets"].contains(name)) {
         return {};
     }
     doc["secrets"].erase(name);
@@ -242,7 +259,11 @@ config::Status store_delete_locked(const std::string& name) {
 std::string stored_value_locked(const std::string& name) {
     auto hit = g_cache.find(name);
     if (hit == g_cache.end()) {
-        hit = g_cache.emplace(name, store_read_locked(name)).first;
+        std::optional<std::string> value = store_read_locked(name);
+        if (!g_problem.empty()) {
+            return "";  // not known now: asked again the next time, not remembered as "no key"
+        }
+        hit = g_cache.emplace(name, std::move(value)).first;
     }
     return hit->second.value_or("");
 }
@@ -345,6 +366,7 @@ std::string backend_name() {
 void reload() {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_cache.clear();
+    g_problem.clear();
 }
 
 }  // namespace ai_desktop::secrets
