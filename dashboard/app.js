@@ -625,8 +625,8 @@ async function loadUsage() {
 
 loadUsage();
 
-// The machines of testing.nvim (GET /machines, read-only). Names come from a foreign document: textContent only. A 404
-// (no testing.nvim) or any failure hides the tile; it is read again every 60 s while the page is shown.
+// The machines of testing.nvim (GET /machines, read-only). Names come from a foreign document: textContent only. Any
+// failure hides the tile (404: no testing.nvim).
 async function loadMachines() {
   const card = document.getElementById('machines-card');
   let data;
@@ -650,15 +650,16 @@ async function loadMachines() {
     name.textContent = m.label;
     const what = document.createElement('span');
     what.className = 'muted';
-    // `free` only for a machine that answers; a busy one without a word says `busy`; the rest says nothing.
-    const doing = m.current ? [m.current.what === 'busy' ? t('m_busy') : m.current.what, m.current.repo].filter(Boolean).join(' · ') : '';
+    // `free` only if it answers; an open chat may be idle.
+    const { what: word, repo, since } = m.current || {};
+    const doing = [/^(busy|chat)$/.test(word) ? t('m_' + word, { t: formatTs(since) }) : word, repo].filter(Boolean).join(' · ');
     what.textContent = doing || (m.state === 'online' ? t('m_idle') : '–');
     li.append(badge, name, what);
-    if (m.stats && m.stats.runs_7d !== undefined) {  // green_7d may be missing: then only the runs
+    const { runs_7d: n, green_7d: g } = m.stats || {};
+    if (n !== undefined) {  // g may be missing
       const stats = document.createElement('span');
       stats.className = 'muted small';
-      stats.textContent = m.stats.green_7d === undefined ? t('m_runs_only', { n: fmtInt(m.stats.runs_7d) })
-        : t('m_runs', { n: fmtInt(m.stats.runs_7d), g: fmtInt(m.stats.green_7d) });
+      stats.textContent = t(g === undefined ? 'm_runs_only' : 'm_runs', { n: fmtInt(n), g: fmtInt(g) });
       li.append(stats);
     }
     list.append(li);
