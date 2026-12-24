@@ -25,6 +25,7 @@ h1 { color: var(--accent); font-size: 1.1rem;
         margin-bottom: 1rem; }
 .card { background: var(--surface); border: 1px solid var(--line);
         border-radius: 8px; padding: 1rem; }
+:not(.grid) > .card { margin-bottom: 1rem; }
 .card h2 { font-size: .72rem; color: var(--muted);
            text-transform: uppercase; letter-spacing: .1em;
            margin-bottom: .75rem; }
@@ -119,6 +120,14 @@ textarea { width: 100%; min-height: 70px; padding: .6rem; }
 /* Jobs panel: like Ask, no colour of its own (a job does not push itself forward). */
 #jobs-list { list-style: none; display: flex; flex-direction: column; gap: .3rem; margin-bottom: .6rem; }
 #jobs-list:empty { display: none; }
+#branches-list { list-style: none; display: flex; flex-direction: column; gap: .7rem; margin-top: .5rem; font-size: .78rem; }
+#branches-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .75rem; align-items: start; }
+#branches-list li > *, #branch-dialog p { overflow-wrap: anywhere; }
+#branches-list details { grid-column: 1 / -1; }
+#branches-list code { display: block; margin: .2rem 0 .4rem; }
+#branch-dialog { margin: auto; max-width: min(32rem, calc(100vw - 2rem)); padding: 1rem; color: var(--text);
+                 background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+#branch-dialog h2 { margin-bottom: .5rem; font-size: 1rem; }
 #machines-list { list-style: none; display: flex; flex-direction: column; gap: .4rem; }
 #machines-list li { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: center; font-size: .78rem; }
 .job-item {

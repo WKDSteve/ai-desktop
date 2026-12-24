@@ -125,6 +125,22 @@
   </details>
 </div>
 
+<!-- Branches ended runs left behind with commits that are on no remote (GET /jobs/branches); hidden without any. -->
+<div class="card" id="branches-card" hidden>
+  <h2 data-i18n="branches"></h2>
+  <p class="small muted" data-i18n="branches_hint"></p>
+  <ul id="branches-list" data-i18n-aria-label="branches"></ul>
+  <p id="branches-status" class="small" role="status" tabindex="-1"></p>
+</div>
+<dialog id="branch-dialog" aria-labelledby="branch-dialog-title">
+  <h2 id="branch-dialog-title" data-i18n="branch_discard_title"></h2>
+  <p id="branch-dialog-text"></p>
+  <form method="dialog" class="actions">
+    <button class="btn btn-muted" value="" autofocus data-i18n="branch_keep"></button>
+    <button class="btn btn-red" value="discard" data-i18n="branch_discard"></button>
+  </form>
+</dialog>
+
 <!-- Machines: the pool machines of testing.nvim, read-only; hidden when there is no testing.nvim. -->
 <div class="card" id="machines-card" hidden>
   <h2 data-i18n="machines"></h2>

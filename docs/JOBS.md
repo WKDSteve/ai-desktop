@@ -86,6 +86,8 @@ that is not local; the job waits in the dashboard, `note` says why). A `run` whi
 | `POST /jobs/<id>/run` | the dashboard (its session token) or the control secret | `{ "model"?, "markdown"?, "confirm_private"? }`: run it with the text the person left; `409` with `"status": "needs_confirmation"` for a private area on a model that is not local without `confirm_private: true` |
 | `POST /jobs/<id>/cancel` | likewise | stop a running job: the process tree of an agent ends, a single answer is no longer shown; `409` when it does not run |
 | `DELETE /jobs/<id>` | likewise | put it away (`204`; a running job is cancelled first) |
+| `GET /jobs/branches` | likewise | the branches `ai-desktop/job-*` that ended runs left behind with commits on no remote ("Runs", 4.): per branch `repo` (its path), `name`, `branch`, `tip`, `when`, `subject` (of the last commit) and `unpushed` (its commits that are on no remote now); `problems` names a repository git could not read. The repositories are those ai-desktop made a worktree in, written down in `job-repos.json` of the config folder; a branch from before that file shows after the next run in its repository |
+| `POST /jobs/branches/discard` | likewise | `{ "repo", "branch", "tip" }`: delete such a branch (`204`); `404` for anything that is not in the list, `409` when its last commit is no longer `tip` |
 
 All of them refuse a foreign `Host` (`403`) and a request without the proof they want (`401`; see "The login of the
 dashboard"). The jobs live in memory only: a task can be private, so nothing of it is

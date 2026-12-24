@@ -181,6 +181,62 @@ describe("the worktree of a hand-over", { skip: !existsSync(fakeClaude) && "buil
     }
   });
 
+  it("a kept branch is listed until the person discards it, and nothing else can be deleted", async () => {
+    const w = world();
+    const server = await serverFor(w, { FAKE_CLAUDE_COMMIT: "1", FAKE_CLAUDE_NO_PUSH: "1" });
+    try {
+      const listed = async () => (await server.get("/jobs/branches", auth(server))).json;
+      const discard = (body) => server.post("/jobs/branches/discard", body, auth(server));
+      assert.deepEqual(await listed(), { branches: [], problems: [] });
+      const res = await server.post("/jobs", { ...TASK, vault: w.vault }, auth(server));
+      const id = res.json.job_id;
+      await waitFor(server, id, (j) => j.status !== "running");
+      const branch = `ai-desktop/job-${id}-1`;
+      // Branches that are not of a job: a person's own, one that only looks like it, and one whose run is not over.
+      const head = w.git(w.checkout, ["rev-parse", "HEAD"]);
+      w.git(w.checkout, ["branch", "feature"]);
+      w.git(w.checkout, ["branch", "ai-desktop/job-notes"]);
+      w.git(w.checkout, ["branch", "ai-desktop/job-0123456789abcdef-7"]);
+      writeFileSync(path.join(w.worktrees, "job-0123456789abcdef-7.json"), "{}");
+      // A title in another encoding than UTF-8 must not take the whole list away.
+      const latin = path.join(w.checkout, "..", "latin.txt");
+      writeFileSync(latin, Buffer.from([0x66, 0xfc, 0x72, 0x0a]));
+      const odd = w.git(w.checkout, ["-c", "i18n.commitEncoding=UTF-8", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-F", latin]);
+      w.git(w.checkout, ["branch", "ai-desktop/job-0123456789abcdef-8", odd]);
+
+      const { branches: list, problems } = await listed();
+      assert.deepEqual(problems, []);
+      assert.deepEqual(list.map((b) => b.branch).sort(), ["ai-desktop/job-0123456789abcdef-8", branch].sort());
+      const kept = list.find((b) => b.branch === branch);
+      assert.match(list.find((b) => b !== kept).subject, /^f.*r$/);
+      const tip = w.git(w.checkout, ["rev-parse", branch]);
+      assert.equal(kept.branch, branch);
+      assert.equal(kept.tip, tip);
+      assert.equal(kept.subject, "feat: the work of the agent");
+      assert.equal(kept.unpushed, 1);
+      assert.equal(kept.name, path.basename(w.checkout));
+      assert.ok(!Number.isNaN(Date.parse(kept.when)), kept.when);
+
+      const { repo } = kept;
+      assert.equal((await discard({ repo, branch })).status, 400);
+      assert.equal((await discard({ repo, branch: "feature", tip: head })).status, 404);
+      assert.equal((await discard({ repo, branch: "ai-desktop/job-notes", tip: head })).status, 404);
+      assert.equal((await discard({ repo, branch: "ai-desktop/job-0123456789abcdef-7", tip: head })).status, 404);
+      assert.equal((await discard({ repo: w.bare, branch, tip })).status, 404, "a repository ai-desktop never used");
+      assert.equal((await discard({ repo, branch, tip: head })).status, 409, "another last commit than the one shown");
+      assert.equal(w.git(w.checkout, ["rev-parse", branch]), tip, "still there");
+
+      assert.equal((await discard({ repo, branch, tip })).status, 204);
+      assert.deepEqual((await listed()).branches.map((b) => b.tip), [odd]);
+      assert.deepEqual(w.git(w.checkout, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").sort(),
+        ["ai-desktop/job-0123456789abcdef-7", "ai-desktop/job-0123456789abcdef-8", "ai-desktop/job-notes", "feature", "main"]);
+      assert.equal((await discard({ repo, branch, tip })).status, 404, "twice");
+    } finally {
+      await server.stop();
+      await w.cleanup();
+    }
+  });
+
   it("a cancel removes the worktree once the agent's process tree is gone", async () => {
     const w = world();
     const server = await serverFor(w, { FAKE_CLAUDE_SLEEP_MS: "30000" });

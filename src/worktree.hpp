@@ -59,6 +59,34 @@ std::vector<std::string> sweep(const std::filesystem::path& root, const std::vec
 // sweep() of every record in `root` now.
 std::vector<std::string> sweep(const std::filesystem::path& root, const std::string& when = "a sweep of ai-desktop");
 
+// A branch an ended run left behind because it had commits that are on no remote (remove() above keeps it).
+struct Kept {
+    std::filesystem::path repo;  // the shared checkout that has it
+    std::string branch;          // ai-desktop/job-<id>-<run>
+    std::string tip;             // its last commit, the full id
+    std::string when;            // the date of that commit (ISO 8601)
+    std::string subject;         // its first line
+    long unpushed = 0;           // the commits of the branch that are on no remote now (0: pushed since)
+};
+
+// The kept branches of every repository ai-desktop ever made a worktree in, per repository the newest first. create() writes these
+// repositories down in `job-repos.json` beside `root` (the records of the worktrees go with them); a repository that is
+// gone is passed over. The branch of a run that still has its record (it runs, or waits for the next sweep) is no kept
+// one. What could not be read is said in `problems`, one line per repository.
+std::vector<Kept> kept(const std::filesystem::path& root, std::vector<std::string>* problems = nullptr);
+
+enum class Discard {
+    Done,
+    NotKept,  // no such repository in the list, no such branch, or its run is not over
+    Moved,    // the branch has another last commit than the one the person saw
+    Failed,   // git refused (`error` says why)
+};
+
+// Deletes the kept branch `branch` of `repo` when its last commit is still `tip`. Nothing else than a branch kept()
+// names can be deleted. Its commits are then on no branch any more.
+Discard discard(const std::filesystem::path& root, const std::string& repo, const std::string& branch,
+                const std::string& tip, std::string* error);
+
 // The text of a removal for the job's output (one line, ends with a line break).
 std::string describe(const Worktree& worktree, const Removal& removal);
 

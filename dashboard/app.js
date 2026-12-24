@@ -663,6 +663,78 @@ setInterval(() => {
 }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMachines(); });
 
+// The branches ended runs left behind (GET /jobs/branches): read when the page opens, when a job changes and after a
+// discard. Subjects and paths are foreign text: textContent only.
+async function loadBranches() {
+  let data;
+  try {
+    const res = await api('/jobs/branches');
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (_) {
+    return;
+  }
+  const { branches, problems } = data;
+  $('branches-list').replaceChildren(...branches.map((b) => {
+    const li = el('li');
+    const what = el('div');
+    const count = b.unpushed ? t('branch_unpushed', { n: fmtInt(b.unpushed) }) : t('branch_pushed');
+    const line = el('div', 'muted small');
+    line.append(ident(b.branch), ` · ${count} · ${formatTs(b.when)}`);
+    const name = el('strong');
+    name.append(ident(b.name));
+    name.title = b.repo;
+    what.append(name, ' · ', ident(b.subject), line);
+    const drop = el('button', 'btn btn-muted', t('branch_discard'));
+    drop.type = 'button';
+    drop.setAttribute('aria-label', t('branch_discard_name', { branch: b.branch, repo: b.name }));
+    drop.addEventListener('click', () => askDiscard(b));
+    const how = el('details');
+    const code = (text) => {
+      const node = el('code', '', text);
+      node.translate = false;
+      return node;
+    };
+    how.append(el('summary', '', t('branch_take')),
+      t('branch_take_push'), code(`git -C "${b.repo}" push origin ${b.branch}:main`),
+      t('branch_take_pick'), code(`git -C "${b.repo}" cherry-pick origin/main..${b.branch}`));
+    li.append(what, drop, how);
+    return li;
+  }));
+  if (problems.length) say($('branches-status'), t('branch_problem') + problems.join(' · '), 'warn');
+  // After the last one is discarded the card stays to say so, until the page is opened again.
+  if (branches.length || problems.length) $('branches-card').hidden = false;
+}
+
+function askDiscard(branch) {
+  const dialog = $('branch-dialog');
+  $('branch-dialog-text').replaceChildren(...identNodes(branch.unpushed ? 'branch_discard_text' : 'branch_discard_text_pushed',
+    { branch: branch.branch, repo: branch.repo, n: branch.unpushed }));
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    if (dialog.returnValue === 'discard') discardBranch(branch);
+  };
+  dialog.showModal();
+}
+
+async function discardBranch({ repo, branch, tip }) {
+  const status = $('branches-status');
+  try {
+    const res = await api('/jobs/branches/discard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo, branch, tip }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error.message);
+    say(status, t('branch_discarded', { branch }), 'muted');
+  } catch (err) {
+    say(status, t('error') + err.message, 'bad');
+  }
+  await loadBranches();
+  status.focus();  // its button is gone
+}
+loadBranches();
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Jobs: tasks handed over by the apps of the family (POST /jobs). The list comes from GET /jobs, the shown job from
 // GET /jobs/<id>; its text and output are foreign text (a task file), so value and textContent only.
@@ -825,6 +897,7 @@ async function jobChanged(id) {
   // runs (the stream connects at once) would find every job "new" and select an older one over the one asked for.
   await jobsReady;
   const isNew = !knownJobs.has(id);
+  loadBranches();
   const jobs = await loadJobs();
   const job = jobs.find((j) => j.id === id);
   if (isNew && job) {

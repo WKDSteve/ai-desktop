@@ -48,6 +48,8 @@ describe("the management API wants a proof", () => {
     ["GET", "/usage", undefined],
     ["GET", "/events", undefined],
     ["GET", "/machines", undefined],
+    ["GET", "/jobs/branches", undefined],
+    ["POST", "/jobs/branches/discard", { repo: "x", branch: "ai-desktop/job-0-1", tip: "0" }],
     ["POST", "/decision", { id: "1", answer: "allow" }],
   ];
 

@@ -853,6 +853,56 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         api::send_json(res, 200, {{"jobs", list}, {"enabled", config::effective("jobs") == "on"}});
     });
 
+    // The branches ended runs left behind with commits that are on no remote (src/worktree.hpp): the list, and the
+    // person's "discard". It names the last commit the person saw, so a branch that moved since is not deleted.
+    server.Get("/jobs/branches", [hooks](const httplib::Request& req, httplib::Response& res) {
+        if (!own_host(req, res, hooks->port) || !dashboard_or_secret(req, res, *hooks)) {
+            return;
+        }
+        std::vector<std::string> problems;
+        json list = json::array();
+        for (const auto& entry : worktree::kept(worktree_root(), &problems)) {
+            list.push_back({{"repo", entry.repo.u8string()},
+                            {"name", entry.repo.filename().u8string()},
+                            {"branch", entry.branch},
+                            {"tip", entry.tip},
+                            {"when", entry.when},
+                            {"subject", entry.subject},
+                            {"unpushed", entry.unpushed}});
+        }
+        res.set_header("Cache-Control", "no-store");
+        api::send_json(res, 200, {{"branches", list}, {"problems", problems}});
+    });
+
+    server.Post("/jobs/branches/discard", [hooks](const httplib::Request& req, httplib::Response& res) {
+        if (!own_host(req, res, hooks->port) || !dashboard_or_secret(req, res, *hooks)) {
+            return;
+        }
+        const json body = json::parse(req.body, nullptr, false);
+        for (const char* field : {"repo", "branch", "tip"}) {
+            if (!body.is_object() || !body.contains(field) || !body[field].is_string()) {
+                api::send_error(res, 400, "'repo', 'branch' and 'tip' must be strings");
+                return;
+            }
+        }
+        std::string error;
+        switch (worktree::discard(worktree_root(), body["repo"].get<std::string>(), body["branch"].get<std::string>(),
+                                  body["tip"].get<std::string>(), &error)) {
+            case worktree::Discard::Done:
+                res.status = 204;
+                return;
+            case worktree::Discard::NotKept:
+                api::send_error(res, 404, "no such branch of an ended job");
+                return;
+            case worktree::Discard::Moved:
+                api::send_error(res, 409, "the branch has another last commit now; look at it again");
+                return;
+            case worktree::Discard::Failed:
+                api::send_error(res, 500, "git did not delete the branch: " + error);
+                return;
+        }
+    });
+
     server.Get(std::string("/jobs/") + kIdPattern, [hooks](const httplib::Request& req, httplib::Response& res) {
         if (!own_host(req, res, hooks->port)) {
             return;

@@ -3,6 +3,7 @@
 
 #include "worktree.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -11,6 +12,7 @@
 #include "jobs.hpp"
 #include "nlohmann/json.hpp"
 #include "process.hpp"
+#include "replace_file.hpp"
 
 using json = nlohmann::json;
 
@@ -97,6 +99,61 @@ bool read_record(const fs::path& file, Worktree& out) {
     return true;
 }
 
+// The repositories ai-desktop made worktrees in: a JSON array of paths beside the folder of the worktrees.
+fs::path repos_file(const fs::path& root) {
+    return root.parent_path() / "job-repos.json";
+}
+
+// False when the list is there and cannot be read (it is then never written over).
+bool read_repos(const fs::path& root, std::vector<fs::path>& repos) {
+    std::string text;
+    const files::Read read = files::read(repos_file(root), text);
+    if (read != files::Read::ok) {
+        return read == files::Read::missing;
+    }
+    const json doc = json::parse(text, nullptr, false);
+    if (!doc.is_array()) {
+        return false;
+    }
+    for (const auto& entry : doc) {
+        if (entry.is_string()) repos.push_back(fs::u8path(entry.get<std::string>()));
+    }
+    return true;
+}
+
+// Writes `repo` down once. A failure is no reason not to run: its branches are then only missing in the list.
+void remember_repo(const fs::path& root, const fs::path& repo) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<fs::path> repos;
+    const fs::path normal = repo.lexically_normal();
+    if (!read_repos(root, repos) || std::find(repos.begin(), repos.end(), normal) != repos.end()) {
+        return;
+    }
+    repos.push_back(normal);
+    json out = json::array();
+    for (const auto& known : repos) {
+        out.push_back(known.u8string());
+    }
+    files::replace(repos_file(root), out.dump());
+}
+
+// `ai-desktop/job-<id>-<run>`, and nothing git could take for an option or another ref.
+bool is_job_branch(const std::string& branch) {
+    const std::string prefix = "ai-desktop/job-";
+    if (branch.rfind(prefix, 0) != 0) return false;
+    const std::string rest = branch.substr(prefix.size());
+    const std::size_t dash = rest.find('-');
+    if (dash == 0 || dash == std::string::npos || dash + 1 == rest.size()) return false;
+    return rest.find_first_not_of("0123456789abcdef") == dash &&
+           rest.find_first_not_of("0123456789", dash + 1) == std::string::npos;
+}
+
+// Its run is over: no record names the worktree of the branch any more. One that cannot be looked for may be there.
+bool run_is_over(const fs::path& root, const std::string& branch) {
+    std::error_code ec;
+    return !fs::exists(record_of(root, branch.substr(branch.find('/') + 1)), ec) && !ec;
+}
+
 }  // namespace
 
 std::string name_of(const std::string& job_id, unsigned long long run) {
@@ -140,6 +197,7 @@ bool create(const fs::path& root, const fs::path& repo, const std::string& name,
         remove(root, worktree);
         return false;
     }
+    remember_repo(root, repo);
     out = std::move(worktree);
     return true;
 }
@@ -320,6 +378,90 @@ std::vector<std::string> sweep(const fs::path& root, const std::vector<fs::path>
         }
     }
     return lines;
+}
+
+std::vector<Kept> kept(const fs::path& root, std::vector<std::string>* problems) {
+    std::vector<Kept> out;
+    const fs::path program = git_program();
+    std::vector<fs::path> repos;
+    if (!read_repos(root, repos) && problems) {
+        problems->push_back(repos_file(root).u8string());
+    }
+    for (const auto& repo : repos) {
+        std::error_code ec;
+        if (!fs::is_directory(repo, ec)) {
+            continue;
+        }
+        const Git refs = git(program, repo,
+                             {"for-each-ref", "--count=100", "--sort=-committerdate",
+                              "--format=%(objectname) %(refname) %(committerdate:iso-strict) %(contents:subject)",
+                              "refs/heads/ai-desktop/"},
+                             std::chrono::seconds(20));
+        if (!refs.ok()) {
+            if (problems) problems->push_back(repo.u8string() + ": " + first_line(refs.error));
+            continue;
+        }
+        std::size_t pos = 0;
+        while (pos < refs.out.size()) {
+            const std::size_t eol = std::min(refs.out.find('\n', pos), refs.out.size());
+            const std::string line = refs.out.substr(pos, eol - pos);
+            pos = eol + 1;
+            // Three words without a space in them, then the subject.
+            const std::size_t a = line.find(' ');
+            const std::size_t b = a == std::string::npos ? a : line.find(' ', a + 1);
+            const std::size_t c = b == std::string::npos ? b : line.find(' ', b + 1);
+            if (c == std::string::npos) continue;
+            const std::string heads = "refs/heads/";
+            Kept entry;
+            entry.repo = repo;
+            entry.tip = line.substr(0, a);
+            entry.branch = line.substr(a + 1 + heads.size(), b - a - 1 - heads.size());
+            entry.when = line.substr(b + 1, c - b - 1);
+            entry.subject = first_line(line.substr(c + 1));
+            if (!is_job_branch(entry.branch) || !run_is_over(root, entry.branch)) continue;
+            const Git count = git(program, repo, {"rev-list", "--count", entry.tip, "--not", "--remotes"},
+                                  std::chrono::seconds(20));
+            if (!count.ok()) {
+                if (problems) problems->push_back(repo.u8string() + ": " + first_line(count.error));
+                continue;
+            }
+            entry.unpushed = std::strtol(trimmed(count.out).c_str(), nullptr, 10);
+            out.push_back(std::move(entry));
+        }
+    }
+    return out;
+}
+
+Discard discard(const fs::path& root, const std::string& repo, const std::string& branch, const std::string& tip,
+                std::string* error) {
+    // One at a time with the removals: a branch is not taken away while its run is being cleaned up.
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<fs::path> repos;
+    read_repos(root, repos);
+    const auto known = std::find(repos.begin(), repos.end(), fs::u8path(repo));
+    if (known == repos.end() || !is_job_branch(branch) || !run_is_over(root, branch)) {
+        return Discard::NotKept;
+    }
+    const fs::path program = git_program();
+    if (program.empty()) {
+        if (error) *error = "git is not on PATH";
+        return Discard::Failed;
+    }
+    const Git now = git(program, *known, {"rev-parse", "--verify", "--quiet", "refs/heads/" + branch},
+                        std::chrono::seconds(20));
+    if (!now.ok()) {
+        return Discard::NotKept;
+    }
+    if (trimmed(now.out) != tip) {
+        return Discard::Moved;
+    }
+    // git itself refuses a branch that is checked out somewhere.
+    const Git del = git(program, *known, {"branch", "-D", "--quiet", branch}, std::chrono::seconds(60));
+    if (!del.ok()) {
+        if (error) *error = first_line(del.error);
+        return Discard::Failed;
+    }
+    return Discard::Done;
 }
 
 std::string describe(const Worktree& worktree, const Removal& removal) {
