@@ -18,6 +18,7 @@
 #include "models.hpp"
 #include "ollama_client.hpp"
 #include "providers.hpp"
+#include "resolve.hpp"
 #include "secrets.hpp"
 
 using json = nlohmann::json;
@@ -95,6 +96,10 @@ Fetched fetch_ollama() {
 
 Fetched fetch_provider(const providers::Cloud& provider, const std::string& key) {
     Fetched fetched;
+    fetched.error = ai_desktop::resolve::failure(provider.list_origin, provider.name, kFetchTimeoutMs);
+    if (!fetched.error.empty()) {
+        return fetched;
+    }
     json body;
     httplib::Headers headers;
     for (auto& [name, value] : providers::list_headers(provider, key)) {

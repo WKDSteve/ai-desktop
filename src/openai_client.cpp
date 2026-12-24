@@ -3,6 +3,7 @@
 
 #include "openai_client.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -13,6 +14,7 @@
 #include "image.hpp"
 #include "legacy.hpp"
 #include "net_util.hpp"
+#include "resolve.hpp"
 #include "secrets.hpp"
 
 namespace ai_desktop::openai {
@@ -52,6 +54,11 @@ httplib::Headers auth_headers(const Endpoint& endpoint) {
         headers.emplace("Authorization", "Bearer " + endpoint.api_key);
     }
     return headers;
+}
+
+// Why the host of the endpoint cannot be asked: no address, or no answer to the question for it in time.
+std::string unresolved(const Endpoint& endpoint, int timeout_ms) {
+    return resolve::failure(endpoint.base_url, endpoint.label, std::min(timeout_ms, resolve::kNameTimeoutMs));
 }
 
 std::string chat_path(const Endpoint& endpoint) {
@@ -106,6 +113,10 @@ AskResult ask(const std::string& prompt,
     }
     if (std::string refused = key_transport_error(endpoint); !refused.empty()) {
         result.error_message = refused;
+        return result;
+    }
+    if (std::string unknown = unresolved(endpoint, timeout_ms); !unknown.empty()) {
+        result.error_message = unknown;
         return result;
     }
 
@@ -166,6 +177,9 @@ std::string ask_stream(const std::string& prompt,
     }
     if (std::string refused = key_transport_error(endpoint); !refused.empty()) {
         return refused;
+    }
+    if (std::string unknown = unresolved(endpoint, timeout_ms); !unknown.empty()) {
+        return unknown;
     }
 
     auto lease = ai_desktop::client_for(endpoint.base_url, timeout_ms);
@@ -283,6 +297,10 @@ ImageResult generate_image(const std::string& prompt, const std::string& model, 
     }
     if (std::string refused = key_transport_error(endpoint); !refused.empty()) {
         result.error = refused;
+        return result;
+    }
+    if (std::string unknown = unresolved(endpoint, timeout_ms); !unknown.empty()) {
+        result.error = unknown;
         return result;
     }
     const std::string edge = std::to_string(size);

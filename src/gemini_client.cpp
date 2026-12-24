@@ -2,11 +2,13 @@
 
 #include "gemini_client.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 
 #include "http_pool.hpp"
 #include "httplib.h"
+#include "resolve.hpp"
 #include "secrets.hpp"
 
 namespace ai_desktop::gemini {
@@ -26,10 +28,17 @@ std::string api_key() {
     return secrets::get("GEMINI_API_KEY");
 }
 
+constexpr const char* kOrigin = "https://generativelanguage.googleapis.com";
+
+// Why the host cannot be asked: no address, or no answer to the question for it in time.
+std::string unresolved(int timeout_ms) {
+    return resolve::failure(kOrigin, "gemini", std::min(timeout_ms, resolve::kNameTimeoutMs));
+}
+
 // A keep-alive client (TCP + TLS session) borrowed from the pool of http_pool.hpp instead of a fresh connection and
 // handshake on every /ask and /ask/stream request; the host is a fixed literal here.
 ai_desktop::ClientLease client_for_thread(int timeout_ms) {
-    return ai_desktop::client_for("https://generativelanguage.googleapis.com", timeout_ms);
+    return ai_desktop::client_for(kOrigin, timeout_ms);
 }
 
 // Unlike OpenAI/Anthropic (`model` goes into the JSON body), Gemini has no
@@ -138,6 +147,10 @@ AskResult ask(const std::string& prompt,
         result.error_message = "gemini: invalid model name: " + model;
         return result;
     }
+    result.error_message = unresolved(timeout_ms);
+    if (!result.error_message.empty()) {
+        return result;
+    }
 
     auto lease = client_for_thread(timeout_ms);
     auto& cli = *lease;
@@ -192,6 +205,9 @@ std::string ask_stream(const std::string& prompt,
     }
     if (!is_safe_model_name(model)) {
         return "gemini: invalid model name: " + model;
+    }
+    if (std::string unknown = unresolved(timeout_ms); !unknown.empty()) {
+        return unknown;
     }
 
     auto lease = client_for_thread(timeout_ms);

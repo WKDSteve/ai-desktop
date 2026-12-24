@@ -279,7 +279,8 @@ the model a request without `model` goes to (`name`, `source`: `env`,
 request ends in an Ollama error. This is the one thing `/health` asks Ollama
 (a local call, 1.5 s limit each for the address, the connection and the answer,
 kept for 15 s). The start does not ask Ollama: the server takes requests at once,
-also when the machine in `ollama_host` cannot be found.
+also when the machine in `ollama_host` cannot be found. A question to any model
+waits at most 10 s for the address of its machine and then fails with a message.
 
 ## Found by the other apps (the family)
 

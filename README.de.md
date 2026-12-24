@@ -256,7 +256,8 @@ erreichbar ist); `false` heißt, jede solche Anfrage endet mit einem
 Ollama-Fehler. Das ist das Einzige, was `/health` bei Ollama erfragt (lokaler
 Aufruf, je 1,5 s Limit für Adresse, Verbindung und Antwort, 15 s gemerkt). Der
 Start fragt Ollama nicht: Der Server nimmt auch dann sofort Anfragen an, wenn
-der Rechner in `ollama_host` nicht gefunden wird.
+der Rechner in `ollama_host` nicht gefunden wird. Eine Frage an ein Modell wartet
+höchstens 10 s auf die Adresse seines Rechners und endet dann mit einer Meldung.
 
 ## Von den anderen Apps gefunden (die Familie)
 

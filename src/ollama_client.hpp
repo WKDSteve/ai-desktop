@@ -25,7 +25,7 @@ namespace ai_desktop::ollama {
 // which is a different thing from "address a client should connect to".
 std::string host();
 
-// Whether the name in host() has an address, asked with a limit (name_lookup.hpp): empty, or the error to report.
+// Whether the name in host() has an address, asked with a limit (resolve.hpp): empty, or the error to report.
 // Called before every connection to Ollama, so a resolver that hangs holds no request for longer than `limit_ms`.
 // It never decides whether Ollama is on this machine: that is read from the setting alone (models.cpp).
 std::string unresolved(int limit_ms);

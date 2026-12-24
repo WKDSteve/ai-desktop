@@ -69,6 +69,7 @@ add_library(ai_desktop_server STATIC
     src/openai_client.cpp
     src/anthropic_client.cpp
     src/gemini_client.cpp
+    src/resolve.cpp
 )
 target_include_directories(ai_desktop_server PUBLIC src)
 target_link_libraries(ai_desktop_server PUBLIC ai_desktop_core third_party_headers)
@@ -135,6 +136,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_paths.cpp
         tests/unit/test_process.cpp
         tests/unit/test_replace_file.cpp
+        tests/unit/test_resolve.cpp
         tests/unit/test_settings_trouble.cpp
         tests/unit/test_review.cpp
         tests/unit/test_draft.cpp
@@ -148,7 +150,8 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_usage.cpp
         tests/unit/test_worktree.cpp
     )
-    target_link_libraries(ai_desktop_tests PRIVATE ai_desktop_core)
+    # The server library too: test_resolve.cpp asks the clients of the models.
+    target_link_libraries(ai_desktop_tests PRIVATE ai_desktop_server)
     add_test(NAME ai_desktop_unit COMMAND ai_desktop_tests)
 
     # Stand-ins for Claude Code and the tasks command (tests/doubles/): the API and browser tests run a job of the

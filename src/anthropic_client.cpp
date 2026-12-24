@@ -2,10 +2,12 @@
 
 #include "anthropic_client.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "http_pool.hpp"
 #include "httplib.h"
+#include "resolve.hpp"
 #include "secrets.hpp"
 
 namespace ai_desktop::anthropic {
@@ -28,10 +30,17 @@ std::string api_key() {
     return secrets::get("ANTHROPIC_API_KEY");
 }
 
+constexpr const char* kOrigin = "https://api.anthropic.com";
+
+// Why the host cannot be asked: no address, or no answer to the question for it in time.
+std::string unresolved(int timeout_ms) {
+    return resolve::failure(kOrigin, "anthropic", std::min(timeout_ms, resolve::kNameTimeoutMs));
+}
+
 // A keep-alive client (TCP + TLS session) borrowed from the pool of http_pool.hpp instead of a fresh connection and
 // handshake on every /ask and /ask/stream request; the host is a fixed literal here.
 ai_desktop::ClientLease client_for_thread(int timeout_ms) {
-    return ai_desktop::client_for("https://api.anthropic.com", timeout_ms);
+    return ai_desktop::client_for(kOrigin, timeout_ms);
 }
 
 json build_body(const std::string& prompt,
@@ -75,6 +84,10 @@ AskResult ask(const std::string& prompt,
     std::string key = api_key();
     if (key.empty()) {
         result.error_message = "anthropic: ANTHROPIC_API_KEY not set";
+        return result;
+    }
+    result.error_message = unresolved(timeout_ms);
+    if (!result.error_message.empty()) {
         return result;
     }
 
@@ -125,6 +138,9 @@ std::string ask_stream(const std::string& prompt,
     std::string key = api_key();
     if (key.empty()) {
         return "anthropic: ANTHROPIC_API_KEY not set";
+    }
+    if (std::string unknown = unresolved(timeout_ms); !unknown.empty()) {
+        return unknown;
     }
 
     auto lease = client_for_thread(timeout_ms);

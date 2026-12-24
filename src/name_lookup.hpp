@@ -1,7 +1,7 @@
 // Asking the system for the address of a host name, with a limit on the wait.
 //
 // getaddrinfo() has no timeout, and the timeouts of cpp-httplib cover the connection, not the name: with a resolver
-// that does not answer, a request to Ollama would hold its thread for as long as the system likes.
+// that does not answer, a request to a model would hold its thread for as long as the system likes.
 
 #pragma once
 
