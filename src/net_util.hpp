@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <regex>
 #include <string>
 
 namespace ai_desktop {
@@ -18,6 +19,15 @@ inline std::string host_of(const std::string& url) {
     }
     size_t end = url.find_first_of(":/", start);
     return url.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+// The host name cpp-httplib (0.15) connects to for the address `origin`, by its own pattern. Empty when the address does
+// not match: httplib then takes the whole text, scheme and all, for a host name and sends that to the resolver.
+inline std::string connect_name(const std::string& origin) {
+    static const std::regex pattern(R"((?:([a-z]+):\/\/)?(?:\[([\d:]+)\]|([^:/?#]+))(?::(\d+))?)");
+    std::smatch match;
+    if (!std::regex_match(origin, match, pattern)) return "";
+    return match[2].matched ? match[2].str() : match[3].str();
 }
 
 // True for the machine itself: localhost (any case), an IPv4 literal in 127.0.0.0/8 (four numbers of 0 to 255, so

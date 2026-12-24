@@ -130,6 +130,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_http_pool.cpp
         tests/unit/test_jobs.cpp
         tests/unit/test_models.cpp
+        tests/unit/test_name_lookup.cpp
         tests/unit/test_paths.cpp
         tests/unit/test_process.cpp
         tests/unit/test_replace_file.cpp

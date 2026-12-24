@@ -254,7 +254,9 @@ geht (`name`, `source`: `env`, `config`, `installed` oder `builtin`), und ob
 Ollama es hat (`installed`: `true`, `false` oder `null`, wenn Ollama nicht
 erreichbar ist); `false` heißt, jede solche Anfrage endet mit einem
 Ollama-Fehler. Das ist das Einzige, was `/health` bei Ollama erfragt (lokaler
-Aufruf mit 1,5 s Limit, 15 s gemerkt).
+Aufruf, je 1,5 s Limit für Adresse, Verbindung und Antwort, 15 s gemerkt). Der
+Start fragt Ollama nicht: Der Server nimmt auch dann sofort Anfragen an, wenn
+der Rechner in `ollama_host` nicht gefunden wird.
 
 ## Von den anderen Apps gefunden (die Familie)
 

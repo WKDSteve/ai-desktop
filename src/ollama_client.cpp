@@ -2,6 +2,7 @@
 
 #include "ollama_client.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
@@ -10,6 +11,8 @@
 #include "config.hpp"
 #include "http_pool.hpp"
 #include "httplib.h"
+#include "name_lookup.hpp"
+#include "net_util.hpp"
 #include "nlohmann/json.hpp"
 
 namespace ai_desktop::ollama {
@@ -25,6 +28,21 @@ namespace {
 // Most relevant here since AI_DESKTOP_OLLAMA_HOST is user-configurable and can
 // point at a non-local host, unlike the hardcoded cloud-provider hosts.
 constexpr size_t kMaxLineBufferBytes = 1 << 20;  // 1 MiB
+
+// How long a question waits for the address of the Ollama host: two tries of a usual resolver (5 s each).
+constexpr int kNameTimeoutMs = 10000;
+
+bool has_address(const std::string& name) {
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    if (getaddrinfo(name.c_str(), nullptr, &hints, &found) != 0) {
+        return false;
+    }
+    freeaddrinfo(found);
+    return true;
+}
 
 // Keep-alive client for the *current* Ollama host (see http_pool.hpp). host()
 // is read on every request, so a host changed in the settings dialog takes
@@ -62,6 +80,27 @@ std::string host() {
     return config::ollama_host();
 }
 
+std::string unresolved(int limit_ms) {
+    const std::string name = connect_name(host());
+    if (name.empty()) {
+        return "ollama: the setting ollama_host is no address like http://127.0.0.1:11434";
+    }
+    if (is_loopback_host(name)) {
+        return "";
+    }
+    // Never destroyed: a lookup may still hang while the process exits.
+    static NameLookup* const names = new NameLookup(has_address);
+    switch (names->within(name, std::chrono::milliseconds(limit_ms))) {
+        case NameLookup::Result::kFound:
+            return "";
+        case NameLookup::Result::kNotFound:
+            return "ollama: no address found for " + name;
+        case NameLookup::Result::kPending:
+            break;
+    }
+    return "ollama: no answer yet to the question for the address of " + name;
+}
+
 namespace {
 
 constexpr int kTagsTimeoutMs = 1500;
@@ -89,12 +128,15 @@ Tags installed_tags() {
     }
     Tags fresh;
     fresh.host = current;
-    httplib::Client client(current);
-    client.set_connection_timeout(std::chrono::milliseconds(kTagsTimeoutMs));
-    client.set_read_timeout(std::chrono::milliseconds(kTagsTimeoutMs));
-    if (auto res = client.Get("/api/tags"); res && res->status == 200) {
-        fresh.body = json::parse(res->body, nullptr, false);
-        fresh.reachable = fresh.body.is_object() && fresh.body.contains("models") && fresh.body["models"].is_array();
+    if (unresolved(kTagsTimeoutMs).empty()) {
+        httplib::Client client(current);
+        client.set_connection_timeout(std::chrono::milliseconds(kTagsTimeoutMs));
+        client.set_read_timeout(std::chrono::milliseconds(kTagsTimeoutMs));
+        if (auto res = client.Get("/api/tags"); res && res->status == 200) {
+            fresh.body = json::parse(res->body, nullptr, false);
+            fresh.reachable =
+                fresh.body.is_object() && fresh.body.contains("models") && fresh.body["models"].is_array();
+        }
     }
     fresh.at = std::chrono::steady_clock::now();
     fresh.valid = true;
@@ -136,6 +178,10 @@ AskResult ask(const std::string& prompt,
               const std::string& model,
               int timeout_ms) {
     AskResult result;
+    result.error_message = unresolved(std::min(timeout_ms, kNameTimeoutMs));
+    if (!result.error_message.empty()) {
+        return result;
+    }
 
     auto lease = client_for_thread(timeout_ms);
     auto& cli = *lease;
@@ -176,6 +222,9 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& model,
                         int timeout_ms,
                         const std::function<void(const std::string&)>& on_delta) {
+    if (std::string error = unresolved(std::min(timeout_ms, kNameTimeoutMs)); !error.empty()) {
+        return error;
+    }
     auto lease = client_for_thread(timeout_ms);
     auto& cli = *lease;
     auto body = build_request(prompt, system, model, /*stream=*/true);

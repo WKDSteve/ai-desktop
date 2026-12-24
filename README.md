@@ -277,7 +277,9 @@ the model a request without `model` goes to (`name`, `source`: `env`,
 `config`, `installed` or `builtin`) and whether Ollama has it (`installed`:
 `true`, `false`, or `null` if Ollama is not reachable); `false` means every such
 request ends in an Ollama error. This is the one thing `/health` asks Ollama
-(a local call with a 1.5 s limit, kept for 15 s).
+(a local call, 1.5 s limit each for the address, the connection and the answer,
+kept for 15 s). The start does not ask Ollama: the server takes requests at once,
+also when the machine in `ollama_host` cannot be found.
 
 ## Found by the other apps (the family)
 

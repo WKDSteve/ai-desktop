@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { startServer } from "./helpers/server.mjs";
+import { freePort, startServer } from "./helpers/server.mjs";
 
 // A fake Ollama with the given models; remembers the "model" of every /api/generate.
 function startFakeOllama(models) {
@@ -102,6 +103,31 @@ describe("default model from the installed Ollama models", () => {
   it("reports the built-in model as not installed when Ollama has no model", async () => {
     const { server } = await setup([]);
     assert.deepEqual(await health(server), { name: "llama3.1:8b-q5_K_M", source: "builtin", installed: false });
+  });
+
+  it("asks Ollama nothing before the server listens", async () => {
+    // The first question to Ollama must find the port of the server open: a start that asks first would wait for a slow
+    // Ollama, or for a resolver that does not answer.
+    const port = await freePort();
+    let listening;
+    const ollama = http.createServer((req, res) => {
+      const probe = net.connect(port, "127.0.0.1");
+      const answer = (open) => {
+        listening ??= open;
+        probe.destroy();
+        res.end(JSON.stringify({ models: [] }));
+      };
+      probe.once("connect", () => answer(true));
+      probe.once("error", () => answer(false));
+    });
+    await new Promise((resolve) => ollama.listen(0, "127.0.0.1", resolve));
+    const server = await startServer({ port, env: { AI_DESKTOP_OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}` } });
+    try {
+      assert.equal(listening, true);
+    } finally {
+      await server.stop();
+      await new Promise((resolve) => ollama.close(resolve));
+    }
   });
 
   it("reports installed as null when Ollama is not reachable", async () => {

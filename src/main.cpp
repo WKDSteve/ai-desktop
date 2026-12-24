@@ -758,8 +758,13 @@ int main(int argc, char** argv) {
     std::cout << "Stream:    POST " << base << "/ask/stream\n";
     std::cout << "Jobs:      POST " << base << "/jobs (family apps, with the control secret; docs/JOBS.md)\n";
     std::cout << "Usage:     " << base << "/usage (metadata only, usage.jsonl in the config folder)\n";
-    std::cout << "Ollama:    " << ai_desktop::ollama::host()
-               << " (model default: " << ai_desktop::ollama::default_model() << ")\n";
+    // Ollama itself is not asked here: the server must listen even when the answer, or only the address of the host,
+    // takes long. GET /health says which model is used and whether it is installed.
+    const bool model_chosen =
+        ai_desktop::config::settings_json()["default_model"].value("source", "default") != "default";
+    std::cout << "Ollama:    " << ai_desktop::ollama::host() << " (model default: "
+               << (model_chosen ? ai_desktop::config::effective("default_model") : "chosen by what is installed")
+               << ")\n";
     std::cout << "OpenAI:    "
                << (ai_desktop::openai::configured() ? "configured" : "not configured (OPENAI_API_KEY unset)")
                << "\n";

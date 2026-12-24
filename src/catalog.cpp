@@ -82,6 +82,10 @@ struct Fetched {
 
 Fetched fetch_ollama() {
     Fetched fetched;
+    fetched.error = ollama::unresolved(kFetchTimeoutMs);
+    if (!fetched.error.empty()) {
+        return fetched;
+    }
     json body;
     if (get_json(ollama::host(), "/api/tags", {}, "ollama", body, fetched.error)) {
         fetched.entries = parse_ollama_tags(body);
@@ -271,6 +275,11 @@ InfoResult info(const std::string& id) {
                 result.body = hit->second.second;
                 return result;
             }
+        }
+        if (const std::string error = ollama::unresolved(kFetchTimeoutMs); !error.empty()) {
+            result.http = 502;
+            result.body = {{"error", {{"message", error}}}};
+            return result;
         }
         httplib::Client client(host);
         client.set_connection_timeout(std::chrono::milliseconds(kFetchTimeoutMs));
