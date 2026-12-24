@@ -487,6 +487,32 @@ doubling with every failure in a row up to 10 minutes, ended by the first succes
 down, the one that is due first is tried. `/health` shows `fallback.chain`, `fallback.cooldown_s` and
 `fallback.cooling` (`[{"model", "failures", "retry_in_s"}]`). The cooldown lives in the running server only.
 
+## A Claude chat on a pool machine
+
+The "Machines" tile of the dashboard shows the computers of the pool of
+[testing.nvim](https://github.com/WKDSteve/testing.nvim). ai-desktop only reads that list: it starts no job there and
+hands no key to them. A task that should run on such a computer gets an ordinary Claude session on the machine
+itself, signed in there, and the result comes back as a branch:
+
+- The session works in clones of public repositories only. No private repository, no signing key and no API key goes
+  to the machine.
+- It commits to a branch `esp/<topic>` and pushes that branch, never `main` and never a tag. What is not committed is
+  not part of the result.
+- It starts heavy runs only while no test run holds the machine (`~/jobs/lock` is free).
+- The PC lands the branch. Read the changes first, then sign them with the key of the PC, check and push:
+
+```bash
+git fetch origin
+git log -p origin/main..origin/esp/<topic>
+git switch -c land-<topic> origin/esp/<topic>
+git rebase --force-rebase --gpg-sign origin/main
+git log --format='%G? %h %s' origin/main..HEAD
+git push origin HEAD:main
+```
+
+`--force-rebase` signs the commits even when the branch already sits on top of `main`. Every line of the `git log`
+before the push has to start with `G`; run the tests of the repository between the two.
+
 ## Status / what's missing
 
 - No auth/API key needed for the server itself. `127.0.0.1`-only binding

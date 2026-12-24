@@ -462,6 +462,32 @@ jedem Fehler in Folge verdoppelt bis höchstens 10 Minuten, beendet vom ersten E
 Kette, wird das versucht, dessen Pause zuerst endet. `/health` zeigt `fallback.chain`, `fallback.cooldown_s` und
 `fallback.cooling` (`[{"model", "failures", "retry_in_s"}]`). Der Cooldown lebt nur im laufenden Server.
 
+## Ein Claude-Chat auf einer Pool-Maschine
+
+Die Kachel „Maschinen“ des Dashboards zeigt die Rechner des Pools von
+[testing.nvim](https://github.com/WKDSteve/testing.nvim). ai-desktop liest diese Liste nur: es startet dort keinen
+Auftrag und gibt keinen Schlüssel dorthin. Eine Aufgabe, die auf so einem Rechner laufen soll, bekommt eine
+gewöhnliche Claude-Sitzung auf der Maschine selbst, dort angemeldet, und das Ergebnis kommt als Branch zurück:
+
+- Die Sitzung arbeitet nur in Klonen öffentlicher Repos. Kein privates Repo, kein Signierschlüssel und kein
+  API-Schlüssel kommt auf die Maschine.
+- Sie committet auf einen Branch `esp/<zweck>` und pusht ihn, nie `main` und nie ein Tag. Was nicht committet ist,
+  gehört nicht zum Ergebnis.
+- Schwere Läufe startet sie nur, solange kein Testlauf die Maschine belegt (`~/jobs/lock` ist frei).
+- Der PC landet den Branch. Erst die Änderungen lesen, dann mit dem Schlüssel des PCs signieren, prüfen und pushen:
+
+```bash
+git fetch origin
+git log -p origin/main..origin/esp/<zweck>
+git switch -c land-<zweck> origin/esp/<zweck>
+git rebase --force-rebase --gpg-sign origin/main
+git log --format='%G? %h %s' origin/main..HEAD
+git push origin HEAD:main
+```
+
+`--force-rebase` signiert die Commits auch dann, wenn der Branch schon auf `main` aufsetzt. Jede Zeile des `git log`
+vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
+
 ## Stand / was fehlt
 
 - Kein Auth/API-Key für den Server selbst nötig. Das reine Binden auf
