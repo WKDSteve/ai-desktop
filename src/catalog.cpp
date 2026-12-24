@@ -3,6 +3,7 @@
 
 #include "catalog.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <future>
@@ -147,6 +148,9 @@ json custom_entry(const json& view) {
     json details = {{"upstream_model", view.value("upstream_model", view.value("id", ""))}};
     if (view.contains("base_url")) {
         details["base_url"] = view["base_url"];
+    }
+    if (view.contains("context_length")) {
+        details["context_length"] = view["context_length"];
     }
     details["has_key"] = view.value("has_key", false);
     return {{"id", view.value("id", "")},
@@ -333,6 +337,33 @@ InfoResult info(const std::string& id) {
     result.http = 404;
     result.body = {{"error", {{"message", "unknown model '" + id + "'"}}}};
     return result;
+}
+
+long long context_length(const std::string& model) {
+    const models::Route route = models::resolve(model);
+    if (route.provider == providers::kLocal) {
+        const long long asked = config::ollama_num_ctx();
+        long long size = route.context_length;
+        if (size == 0) {
+            const InfoResult known = info(model.empty() ? ollama::default_model() : model);
+            if (known.http == 200) {
+                size = known.body["details"].value("context_length", 0LL);
+            }
+        }
+        // 0 sends no num_ctx: then only the Ollama server knows, unless the person said it.
+        return asked > 0 ? std::min(size, asked) : route.context_length;
+    }
+    if (route.context_length > 0) {
+        return route.context_length;
+    }
+    const auto* provider = providers::find(route.provider);
+    const std::string key = provider ? secrets::get(provider->key_name) : "";
+    if (key.empty()) {
+        return 0;
+    }
+    const Remote listed = cached(provider->name, key_fingerprint(key), kCloudTtl, false,
+                                 [&] { return fetch_provider(*provider, key); });
+    return listed_context(listed.entries, route.upstream_model);
 }
 
 }  // namespace ai_desktop::catalog

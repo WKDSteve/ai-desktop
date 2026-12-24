@@ -16,6 +16,8 @@
 // while -- the cooldown doubles with every failure in a row and ends with the first success -- so the next requests
 // do not wait for a dead backend again. A model the client named without a "fallback" list is never swapped for
 // another one: that would be a silent change of model, and a switch to a cloud model costs money.
+// A prompt that is larger than the context of a model (context_overflow) says nothing about the backend: no cooldown,
+// and only a model that is known to have a larger context is tried after it. Nothing is cut or summarized.
 // Pure logic, no HTTP, so it lives in ai_desktop_core and is unit-tested directly.
 namespace ai_desktop::fallback {
 
@@ -24,8 +26,12 @@ using Clock = std::chrono::steady_clock;
 constexpr std::size_t kMaxChain = 8;            // models in one chain, the first one included
 constexpr int kMaxCooldownCapSeconds = 600;     // a cooldown grows to this at most (or to the base, if that is larger)
 
-// A coarse class for a failed request, derived from the backend's message: no_key, invalid_request or backend_error.
+// A coarse class for a failed request, derived from the backend's message: no_key, invalid_request, context_overflow or
+// backend_error.
 std::string error_kind_for(const std::string& message);
+
+// The size of the context in tokens that the message of a context_overflow names, 0 when it names none.
+long long context_in(const std::string& message);
 
 // Splits "a, b,,c" into {"a","b","c"}: trimmed, empty and repeated entries dropped. At most kMaxChain are kept.
 std::vector<std::string> parse_chain(const std::string& text);
@@ -36,7 +42,7 @@ std::string chain_error(const std::string& text);
 
 struct Attempt {
     std::string model;       // the model as named in the chain ("" = the default model)
-    std::string error_kind;  // backend_error | no_key | invalid_request
+    std::string error_kind;  // backend_error | no_key | invalid_request | context_overflow
     std::string message;
 };
 
@@ -80,11 +86,14 @@ struct Outcome {
 };
 
 // Tries the models of plan(chain) in turn. `before` runs ahead of every try (a stream announces its model there).
-// A failure of kind backend_error starts a cooldown; a missing key or a refused request only moves on.
+// A failure of kind backend_error starts a cooldown; a missing key or a refused request only moves on. After a
+// context_overflow a model is tried only if `context_of` (tokens, 0 = not known; asked only then) says that its context
+// is larger than that of the model that failed; if there is none, that failure is the answer.
 Outcome run(const std::vector<std::string>& chain, Cooldowns& cooldowns, int base_seconds,
             const std::function<Clock::time_point()>& now,
             const std::function<void(const std::string& model, const std::vector<Attempt>& failed)>& before,
-            const std::function<Step(const std::string& model)>& try_model);
+            const std::function<Step(const std::string& model)>& try_model,
+            const std::function<long long(const std::string& model)>& context_of = nullptr);
 
 // The cooldown shared by the server, and the base cooldown from the setting "fallback_cooldown_s".
 Cooldowns& shared();

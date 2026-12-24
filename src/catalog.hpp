@@ -35,4 +35,9 @@ struct InfoResult {
 // the list are returned. 404 for an unknown id, 502 if Ollama cannot be reached.
 InfoResult info(const std::string& id);
 
+// How many tokens the context of `model` holds as /ask would use it ("" = the default model): what the person gave a
+// custom model, what its provider lists, for Ollama at most the setting ollama_num_ctx. 0 when nobody says (OpenAI
+// lists no sizes). May ask the provider or Ollama, with the short timeouts and the cache of the listing.
+long long context_length(const std::string& model);
+
 }  // namespace ai_desktop::catalog

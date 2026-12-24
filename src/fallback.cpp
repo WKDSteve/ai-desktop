@@ -3,6 +3,9 @@
 #include "fallback.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <initializer_list>
+#include <limits>
 
 namespace ai_desktop::fallback {
 
@@ -33,7 +36,50 @@ std::vector<std::string> split_names(const std::string& text) {
     return out;
 }
 
+std::string lower(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
+// Whether a message says that the prompt does not fit into the context. A limit on tokens per minute is none.
+bool says_overflow(const std::string& message) {
+    const std::string text = lower(message);
+    const auto has = [&](const char* part) { return text.find(part) != std::string::npos; };
+    return has("exceed_context_size") || has("context_length_exceeded") ||  // llama.cpp and Ollama, OpenAI
+           has("maximum context length") ||                                 // OpenAI and the servers that copy it
+           has("prompt is too long") ||                                     // Anthropic
+           (has("exceed") && (has("context window") || has("context size") || has("context length") ||
+                              has("context limit") || has("input token count")));  // Anthropic with max_tokens, Gemini
+}
+
 }  // namespace
+
+long long context_in(const std::string& message) {
+    const std::string text = lower(message);
+    // "maximum context length is 8192 tokens", "the available context size (2048 tokens)", "250000 tokens > 200000
+    // maximum", "the maximum number of tokens allowed (1048576)", "188240 + 21333 > 200000"
+    for (const char* before : {"context length is ", "context size (", " tokens > ", "tokens allowed (", " > "}) {
+        auto at = text.find(before);
+        if (at == std::string::npos) {
+            continue;
+        }
+        long long size = 0;
+        for (at += std::char_traits<char>::length(before); at < text.size() && size < 1'000'000'000; ++at) {
+            if (text[at] == ',') {
+                continue;  // 8,192
+            }
+            if (text[at] < '0' || text[at] > '9') {
+                break;
+            }
+            size = size * 10 + (text[at] - '0');
+        }
+        if (size > 0) {
+            return size;
+        }
+    }
+    return 0;
+}
 
 std::string error_kind_for(const std::string& message) {
     if (message.find("not set") != std::string::npos || message.find("no API key") != std::string::npos) {
@@ -41,6 +87,9 @@ std::string error_kind_for(const std::string& message) {
     }
     if (message.find("refusing to send") != std::string::npos) {
         return "invalid_request";
+    }
+    if (says_overflow(message)) {
+        return "context_overflow";
     }
     return "backend_error";
 }
@@ -152,9 +201,17 @@ nlohmann::json Cooldowns::status(Clock::time_point now) const {
 Outcome run(const std::vector<std::string>& chain, Cooldowns& cooldowns, int base_seconds,
             const std::function<Clock::time_point()>& now,
             const std::function<void(const std::string&, const std::vector<Attempt>&)>& before,
-            const std::function<Step(const std::string&)>& try_model) {
+            const std::function<Step(const std::string&)>& try_model,
+            const std::function<long long(const std::string&)>& context_of) {
     Outcome outcome;
+    const auto size_of = [&](const std::string& model) { return context_of ? context_of(model) : 0; };
+    long long too_small = 0;  // the largest context the prompt did not fit into, 0 while it fitted
+    bool skipped = false;
     for (const auto& model : cooldowns.plan(chain, now())) {
+        if (too_small > 0 && size_of(model) <= too_small) {
+            skipped = true;
+            continue;
+        }
         if (before) {
             before(model, outcome.failed);
         }
@@ -170,6 +227,12 @@ Outcome run(const std::vector<std::string>& chain, Cooldowns& cooldowns, int bas
         if (kind == "backend_error") {
             cooldowns.failure(model, now(), base_seconds);
         }
+        if (kind == "context_overflow") {
+            const long long named = context_in(step.error_message);
+            const long long size = named > 0 ? named : size_of(model);
+            // Not known: no other model can be said to be larger.
+            too_small = std::max(too_small, size > 0 ? size : std::numeric_limits<long long>::max());
+        }
         outcome.error_message = step.error_message;
         if (step.delivered) {
             return outcome;  // text went out already: another model cannot continue the answer
@@ -178,6 +241,9 @@ Outcome run(const std::vector<std::string>& chain, Cooldowns& cooldowns, int bas
     }
     // The last failure is the answer, not a "failed before" entry.
     if (!outcome.failed.empty()) {
+        if (skipped && outcome.failed.back().error_kind == "context_overflow") {
+            outcome.error_message += " (no other model of the chain is known to have a larger context)";
+        }
         outcome.failed.pop_back();
     }
     return outcome;

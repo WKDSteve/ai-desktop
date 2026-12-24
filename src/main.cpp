@@ -140,9 +140,11 @@ const Backend kBackends[] = {
          return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, endpoint_for(r), d);
      }},
     {ai_desktop::providers::kLocal,
-     [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::ollama::ask(p, s, r.upstream_model, t); },
+     [](const auto& r, const auto& p, const auto& s, int t) {
+         return ai_desktop::ollama::ask(p, s, r.upstream_model, t, r.whole_prompt);
+     },
      [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d) {
-         return ai_desktop::ollama::ask_stream(p, s, r.upstream_model, t, d);
+         return ai_desktop::ollama::ask_stream(p, s, r.upstream_model, t, d, r.whole_prompt);
      }},
 };
 
@@ -158,8 +160,10 @@ const Backend& backend_for(const std::string& provider) {
 ai_desktop::AskResult route_ask(const std::string& prompt,
                              const std::string& system,
                              const std::string& model,
-                             int timeout_ms) {
-    const auto route = ai_desktop::models::resolve(model);
+                             int timeout_ms,
+                             bool in_chain = false) {
+    auto route = ai_desktop::models::resolve(model);
+    route.whole_prompt = in_chain;  // a chain has to see a prompt that does not fit, so it can go to a larger model
     return backend_for(route.provider).ask(route, prompt, system, timeout_ms);
 }
 
@@ -167,8 +171,10 @@ std::string route_ask_stream(const std::string& prompt,
                               const std::string& system,
                               const std::string& model,
                               int timeout_ms,
-                              const OnDelta& on_delta) {
-    const auto route = ai_desktop::models::resolve(model);
+                              const OnDelta& on_delta,
+                              bool in_chain = false) {
+    auto route = ai_desktop::models::resolve(model);
+    route.whole_prompt = in_chain;
     return backend_for(route.provider).ask_stream(route, prompt, system, timeout_ms, on_delta);
 }
 
@@ -1058,9 +1064,11 @@ int main(int argc, char** argv) {
                 [] { return Clock::now(); }, nullptr,
                 [&](const std::string& candidate) {
                     result = route_ask(prompt, system, candidate,
-                                       body.value("timeout_ms", default_timeout_for(candidate)));
+                                       body.value("timeout_ms", default_timeout_for(candidate)), /*in_chain=*/true);
                     return ai_desktop::fallback::Step{result.ok, result.error_message, false};
-                });
+                },
+                ai_desktop::catalog::context_length);
+            result.error_message = outcome.error_message;
             model = outcome.model;
         }
         record_usage(model, false, started, result.ok, error_kind_for(result.error_message), result.prompt_tokens,
@@ -1162,9 +1170,11 @@ int main(int argc, char** argv) {
                                     [&](const std::string& delta) {
                                         delivered = true;
                                         write_event(json{{"delta", delta}});
-                                    });
+                                    },
+                                    /*in_chain=*/true);
                                 return ai_desktop::fallback::Step{message.empty(), message, delivered};
-                            });
+                            },
+                            ai_desktop::catalog::context_length);
                         err = outcome.ok ? "" : outcome.error_message;
                         used = outcome.model;
                         from = first_failed(outcome.failed);

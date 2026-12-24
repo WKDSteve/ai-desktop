@@ -30,6 +30,8 @@ struct Route {
     std::string key_name;             // secret holding the API key, "" if none
     std::string label;                // prefix for error messages
     bool custom = false;
+    long long context_length = 0;     // of a custom model, as the person gave it (tokens), 0 = not given
+    bool whole_prompt = false;        // set by the caller; Ollama: fail instead of dropping the start of a prompt too long
     bool local = false;               // Ollama or a loopback endpoint: gets the longer default timeout
 };
 
@@ -40,11 +42,11 @@ Route resolve(const std::string& model);
 const std::vector<std::string>& prefixes(std::string_view provider);
 
 // Public view of the custom models (never contains a key):
-// [{"id","name","provider","upstream_model","base_url"?,"has_key"}].
+// [{"id","name","provider","upstream_model","base_url"?,"context_length"?,"has_key"}].
 nlohmann::json custom_list();
 
 // Adds a custom model from {"id","provider","name"?,"upstream_model"?,"base_url"?,
-// "api_key"?}. 400 for invalid input, 409 for a duplicate id, 500 on a storage
+// "api_key"?,"context_length"? (tokens, a number)}. 400 for invalid input, 409 for a duplicate id, 500 on a storage
 // failure. `created` receives the public view of the new entry.
 config::Status custom_add(const nlohmann::json& body, nlohmann::json& created);
 

@@ -229,6 +229,12 @@ json parse_anthropic_models(const json& response) {
         if (created.size() >= 10) {
             details["created"] = created.substr(0, 10);
         }
+        if (long long limit = integer_field(model, "max_input_tokens"); limit > 0) {
+            details["context_length"] = limit;
+        }
+        if (long long limit = integer_field(model, "max_tokens"); limit > 0) {
+            details["max_output_tokens"] = limit;
+        }
         out.push_back(entry(id, string_field(model, "display_name"), "cloud", "anthropic", std::move(details)));
     }
     return out;  // the API already lists newest first
@@ -275,6 +281,28 @@ json parse_gemini_models(const json& response) {
         out.push_back(entry(id, string_field(model, "displayName"), "cloud", "gemini", std::move(details)));
     }
     return out;
+}
+
+long long listed_context(const json& entries, const std::string& id) {
+    if (id.empty() || !entries.is_array()) {
+        return 0;
+    }
+    long long dated = 0;
+    for (const auto& item : entries) {
+        const std::string listed = string_field(item, "id");
+        if (!item.contains("details") || (listed != id && listed.rfind(id + "-20", 0) != 0)) {
+            continue;
+        }
+        const long long tokens = integer_field(item["details"], "context_length");
+        if (listed == id) {
+            return tokens;
+        }
+        // Several dates: the smallest, so that no model counts as larger than the one that answers.
+        if (tokens > 0) {
+            dated = dated == 0 ? tokens : std::min(dated, tokens);
+        }
+    }
+    return dated;
 }
 
 json parse_ollama_show(const json& response) {

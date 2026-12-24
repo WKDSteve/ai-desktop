@@ -73,8 +73,9 @@ TEST(openai_list_keeps_only_chat_models_newest_first) {
 
 TEST(anthropic_list_uses_the_display_name) {
     json response = json::parse(R"({"data":[
-      {"type":"model","id":"claude-sonnet-5-5","display_name":"Claude Sonnet 5.5","created_at":"2026-05-01T00:00:00Z"},
-      {"id":"claude-no-name"},
+      {"type":"model","id":"claude-sonnet-5-5","display_name":"Claude Sonnet 5.5","created_at":"2026-05-01T00:00:00Z",
+       "max_input_tokens":1000000,"max_tokens":64000},
+      {"id":"claude-no-name","max_input_tokens":null},
       {"display_name":"no id"}
     ],"has_more":false})");
     json out = catalog::parse_anthropic_models(response);
@@ -82,6 +83,26 @@ TEST(anthropic_list_uses_the_display_name) {
     CHECK_EQ(out[0]["name"].get<std::string>(), std::string("Claude Sonnet 5.5"));
     CHECK_EQ(out[0]["details"]["created"].get<std::string>(), std::string("2026-05-01"));
     CHECK_EQ(out[1]["name"].get<std::string>(), std::string("claude-no-name"));  // falls back to the id
+    CHECK_EQ(out[0]["details"]["context_length"].get<long long>(), 1000000LL);
+    CHECK_EQ(out[0]["details"]["max_output_tokens"].get<long long>(), 64000LL);
+    CHECK(!out[1]["details"].contains("context_length"));
+}
+
+TEST(listed_context_finds_a_model_by_its_id_or_its_alias) {
+    const json list = json::parse(R"([
+      {"id":"claude-haiku-4-5-20251001","details":{"context_length":200000}},
+      {"id":"claude-x-20260101","details":{"context_length":1000000}},
+      {"id":"claude-x-20260601","details":{"context_length":500000}},
+      {"id":"claude-x-20260701","details":{}},
+      {"id":"claude-x-20260801","details":{"context_length":1000000}},
+      {"id":"claude-old","details":{}}, {"id":"claude-bare"}, 7])");
+    CHECK_EQ(catalog::listed_context(list, "claude-haiku-4-5-20251001"), 200000LL);
+    CHECK_EQ(catalog::listed_context(list, "claude-haiku-4-5"), 200000LL);
+    CHECK_EQ(catalog::listed_context(list, "claude-x"), 500000LL);
+    for (const char* none : {"claude-haiku-4", "claude-old", "claude-bare", "claude", ""}) {
+        CHECK_EQ(catalog::listed_context(list, none), 0LL);
+    }
+    CHECK_EQ(catalog::listed_context(json(nullptr), "claude-x"), 0LL);
 }
 
 TEST(gemini_list_strips_models_prefix_and_filters_on_generateContent) {

@@ -43,11 +43,13 @@ struct DefaultModel {
 };
 DefaultModel default_model_info();
 
-// Blocking, non-streaming call to /api/generate.
+// Blocking, non-streaming call to /api/generate. Ollama drops the beginning of a prompt that is larger than the context
+// and answers from the rest, without a word; with `whole_prompt` it refuses such a prompt instead ("truncate": false).
 ai_desktop::AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
-              int timeout_ms);
+              int timeout_ms,
+              bool whole_prompt = false);
 
 // Streaming call to /api/generate. Invokes on_delta once per text chunk as
 // it arrives. Returns an empty string on success, or an error message.
@@ -55,6 +57,7 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta);
+                        const std::function<void(const std::string&)>& on_delta,
+                        bool whole_prompt = false);
 
 }  // namespace ai_desktop::ollama

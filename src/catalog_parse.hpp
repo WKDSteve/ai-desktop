@@ -47,6 +47,10 @@ std::string pick_installed_model(const nlohmann::json& tags, const std::string& 
 // Whether `name` is one of the models in GET <ollama>/api/tags.
 bool is_installed_model(const nlohmann::json& tags, const std::string& name);
 
+// The context length in tokens of the model `id` in a list of entries, 0 if it is not there or the provider does not say.
+// An alias counts as its dated version: "claude-haiku-4-5" is "claude-haiku-4-5-20251001".
+long long listed_context(const nlohmann::json& entries, const std::string& id);
+
 // "YYYY-MM-DD" for a Unix timestamp (UTC), "" for non-positive input.
 std::string iso_date(long long epoch_seconds);
 

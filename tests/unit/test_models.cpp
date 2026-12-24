@@ -69,6 +69,23 @@ TEST(split_base_url_rejects_unsafe_input) {
     }
 }
 
+TEST(a_custom_model_can_say_how_large_its_context_is) {
+    Sandbox box("context");
+    json created;
+    json body = compat("big", "http://localhost:8080/v1");
+    for (const json& bad : {json(0), json(-1), json(1.5), json("8192"), json(true), json(100000001)}) {
+        body["context_length"] = bad;
+        CHECK_EQ(models::custom_add(body, created).http, 400);
+    }
+    body["context_length"] = 8192;
+    CHECK(models::custom_add(body, created).ok());
+    CHECK_EQ(created["context_length"].get<long long>(), 8192LL);
+    CHECK_EQ(models::resolve("big").context_length, 8192LL);
+    CHECK(models::custom_add(compat("silent", "http://localhost:8080/v1"), created).ok());
+    CHECK(!created.contains("context_length"));
+    CHECK_EQ(models::resolve("silent").context_length, 0LL);
+}
+
 TEST(resolve_keeps_the_prefix_routing_of_the_old_router) {
     Sandbox box("prefix");
     struct Case {

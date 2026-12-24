@@ -141,3 +141,94 @@ TEST(status_lists_the_models_that_cool_down) {
     CHECK_EQ(status[0]["retry_in_s"].get<int>(), 20);
     CHECK(cooldowns.status(kT0 + seconds(30)).empty());
 }
+
+namespace {
+
+const char* const kTooLong =
+    R"(ollama: HTTP 400: {"error":{"code":400,"message":"request (4009 tokens) exceeds the available context size (2048 tokens), try increasing it","type":"exceed_context_size_error"}})";
+
+}  // namespace
+
+TEST(a_prompt_that_does_not_fit_has_a_kind_of_its_own) {
+    const struct {
+        const char* message;
+        long long context;
+    } said[] = {
+        {kTooLong, 2048},
+        {"openai: This model's maximum context length is 128,000 tokens. However, your messages resulted in 130000 tokens.",
+         128000},
+        {"openai: Your input exceeds the context window of this model. Please adjust your input and try again.", 0},
+        {"anthropic: prompt is too long: 250000 tokens > 200000 maximum", 200000},
+        {"anthropic: input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000, decrease input length",
+         200000},
+        {"gemini: The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).", 1048576},
+    };
+    for (const auto& item : said) {
+        CHECK_EQ(fb::error_kind_for(item.message), std::string("context_overflow"));
+        CHECK_EQ(fb::context_in(item.message), item.context);
+    }
+    for (const char* other : {"openai: Rate limit reached: limit 30000 tokens per minute, requested 31000",
+                              "anthropic: max_tokens: 300000 > 64000, which is the maximum allowed number of output tokens",
+                              "ollama: connection refused"}) {
+        CHECK_EQ(fb::error_kind_for(other), std::string("backend_error"));
+    }
+}
+
+TEST(after_an_overflow_only_a_model_with_a_larger_context_is_tried) {
+    fb::Cooldowns cooldowns;
+    std::vector<std::string> tried;
+    std::vector<std::string> asked;
+    const auto outcome = fb::run({"small", "same", "unknown", "large"}, cooldowns, 30, [] { return kT0; }, nullptr,
+                                 [&](const std::string& model) {
+                                     tried.push_back(model);
+                                     return model == "large" ? ok() : fb::Step{false, kTooLong, false};
+                                 },
+                                 [&](const std::string& model) {
+                                     asked.push_back(model);
+                                     return model == "same" ? 2048LL : model == "large" ? 200000LL : 0LL;
+                                 });
+    CHECK(outcome.ok);
+    CHECK(tried == (std::vector<std::string>{"small", "large"}));
+    CHECK(asked == (std::vector<std::string>{"same", "unknown", "large"}));
+    CHECK_EQ(outcome.failed.size(), static_cast<size_t>(1));
+    CHECK_EQ(outcome.failed[0].error_kind, std::string("context_overflow"));
+    // No cooldown: the next prompt, a shorter one, goes to the first model again.
+    CHECK_EQ(cooldowns.plan({"small", "large"}, kT0).size(), static_cast<size_t>(2));
+}
+
+TEST(an_overflow_without_a_larger_model_is_reported) {
+    fb::Cooldowns cooldowns;
+    for (const char* message : {kTooLong, "openai: Your input exceeds the context window of this model."}) {
+        int tries = 0;
+        // The second message names no size and nobody knows it: then no other model can be called larger.
+        const auto outcome = fb::run({"a", "b"}, cooldowns, 30, [] { return kT0; }, nullptr,
+                                     [&](const std::string&) {
+                                         ++tries;
+                                         return fb::Step{false, message, false};
+                                     },
+                                     [&](const std::string& model) {
+                                         return model == "b" ? (message == kTooLong ? 2048LL : 1000000LL) : 0LL;
+                                     });
+        CHECK(!outcome.ok);
+        CHECK_EQ(tries, 1);
+        CHECK_EQ(outcome.model, std::string("a"));
+        CHECK_EQ(outcome.error_message.rfind(message, 0), static_cast<size_t>(0));
+        CHECK(outcome.error_message.find("no other model of the chain is known to have a larger context") !=
+              std::string::npos);
+        CHECK(outcome.failed.empty());
+    }
+}
+
+TEST(a_failure_after_an_overflow_does_not_open_the_way_to_a_smaller_model) {
+    fb::Cooldowns cooldowns;
+    std::vector<std::string> tried;
+    const auto outcome = fb::run({"small", "large", "tiny"}, cooldowns, 30, [] { return kT0; }, nullptr,
+                                 [&](const std::string& model) {
+                                     tried.push_back(model);
+                                     return model == "small" ? fb::Step{false, kTooLong, false} : down();
+                                 },
+                                 [](const std::string& model) { return model == "large" ? 200000LL : 1024LL; });
+    CHECK(tried == (std::vector<std::string>{"small", "large"}));
+    CHECK_EQ(outcome.error_message, std::string("ollama: connection refused"));
+    CHECK_EQ(cooldowns.plan({"small", "large"}, kT0).size(), static_cast<size_t>(1));
+}

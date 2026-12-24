@@ -39,7 +39,8 @@ ai_desktop::ClientLease client_for_thread(int timeout_ms) {
 json build_request(const std::string& prompt,
                     const std::string& system,
                     const std::string& model,
-                    bool stream) {
+                    bool stream,
+                    bool whole_prompt) {
     json body;
     body["model"] = model.empty() ? default_model() : model;
     body["prompt"] = prompt;
@@ -52,6 +53,9 @@ json build_request(const std::string& prompt,
     // value per server: a request with another one makes Ollama reload the model.
     if (int num_ctx = config::ollama_num_ctx(); num_ctx > 0) {
         body["options"] = {{"num_ctx", num_ctx}};
+    }
+    if (whole_prompt) {
+        body["truncate"] = false;
     }
     return body;
 }
@@ -148,7 +152,8 @@ std::string default_model() {
 AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
-              int timeout_ms) {
+              int timeout_ms,
+              bool whole_prompt) {
     AskResult result;
     result.error_message = unresolved(std::min(timeout_ms, resolve::kNameTimeoutMs));
     if (!result.error_message.empty()) {
@@ -157,7 +162,7 @@ AskResult ask(const std::string& prompt,
 
     auto lease = client_for_thread(timeout_ms);
     auto& cli = *lease;
-    auto body = build_request(prompt, system, model, /*stream=*/false);
+    auto body = build_request(prompt, system, model, /*stream=*/false, whole_prompt);
 
     auto res = cli.Post("/api/generate", body.dump(), "application/json");
     if (!res) {
@@ -193,13 +198,14 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta) {
+                        const std::function<void(const std::string&)>& on_delta,
+                        bool whole_prompt) {
     if (std::string error = unresolved(std::min(timeout_ms, resolve::kNameTimeoutMs)); !error.empty()) {
         return error;
     }
     auto lease = client_for_thread(timeout_ms);
     auto& cli = *lease;
-    auto body = build_request(prompt, system, model, /*stream=*/true);
+    auto body = build_request(prompt, system, model, /*stream=*/true, whole_prompt);
 
     // Ollama streams NDJSON (one JSON object per line), not SSE -- reframe
     // it into individual text deltas for the caller, who turns those into
@@ -254,7 +260,10 @@ std::string ask_stream(const std::string& prompt,
         return "ollama: " + httplib::to_string(res.error()) + " (" + host() + ")";
     }
     if (res->status != 200) {
-        return "ollama: HTTP " + std::to_string(res->status) + ": " + res->body;
+        // The receiver took the body: an error that ended without a newline is still in `buffer`.
+        const auto parsed = json::parse(buffer, nullptr, false);
+        return "ollama: HTTP " + std::to_string(res->status) + ": " +
+               (parsed.is_object() && parsed.contains("error") ? error_text(parsed["error"]) : buffer);
     }
     return "";
 }

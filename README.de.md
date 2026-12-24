@@ -376,7 +376,8 @@ Provider über `POST /usage/events`. Ein Ereignis:
 
 `provider` ist das Backend, das der ModelRouter gewählt hat (`ollama`,
 `openai`, `anthropic`, `gemini`, `openai-compatible`); `error_kind` ist
-`backend_error`, `invalid_request`, `no_key` oder `internal_error`. Eine
+`backend_error`, `invalid_request`, `no_key`, `context_overflow` oder
+`internal_error`. Eine
 gestreamte Anfrage wird mit null Tokens aufgezeichnet (die Streaming-Backends
 melden keine). Das `model` der Anfrage wird wie geliefert gespeichert, auf 200
 Zeichen gekürzt; eines mit Steuerzeichen als `(invalid)`. Eine Zeile der Datei,
@@ -459,6 +460,15 @@ abgelehnter Request ebenso, aber ohne Cooldown. Ein Stream weicht nur aus, solan
 Antwort eines Kettenrequests nennt `model` (das Modell, das geantwortet hat) und nach einem Wechsel `fallback_from`
 (`[{"model", "error_kind"}]`); ein Stream meldet jeden Versuch als Event `{"model": "...", "fallback_from": [...]}`
 vor dem Text. Die Zeile des Usage-Logs nennt das antwortende Modell und `fallback_from` (das zuerst ausgefallene Modell).
+
+Ein Prompt, der größer ist als der Kontext eines Modells (`error_kind` `context_overflow`), sagt nichts über das Backend:
+Er löst keinen Cooldown aus, und danach wird nur ein Modell versucht, von dem ein größerer Kontext bekannt ist. Gibt es
+keins, scheitert der Request, und die Meldung sagt das; gekürzt oder zusammengefasst wird nichts. Ollama selbst lässt den
+Anfang eines solchen Prompts still weg, darum verlangt eine Kette stattdessen eine Ablehnung (`"truncate": false`); ein
+Request ohne Kette behält Ollamas Verhalten. Die Größe kennt ai-desktop aus der Fehlermeldung, aus den Listen von
+Anthropic und Gemini und von Ollama (höchstens `ollama_num_ctx`). OpenAI und OpenAI-kompatible Server nennen keine: Trage
+ein solches Modell mit seiner Größe ein (`POST /models/custom` mit `"context_length": 128000`), sonst wird es nach einem
+Überlauf übergangen.
 
 Ein ausgefallenes Backend pausiert: `fallback_cooldown_s` Sekunden (Vorgabe 30, `AI_DESKTOP_FALLBACK_COOLDOWN_S`), mit
 jedem Fehler in Folge verdoppelt bis höchstens 10 Minuten, beendet vom ersten Erfolg. Pausieren alle Modelle einer

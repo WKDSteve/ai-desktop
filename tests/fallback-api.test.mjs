@@ -154,3 +154,96 @@ describe("fallback chain", () => {
     assert.equal((await server.get("/health")).json.fallback.cooldown_s, 5);
   });
 });
+
+// A stand-in Ollama with a context of 100 tokens (a word is one). It answers as Ollama 0.30 does: a longer prompt loses
+// its beginning without a word, or is refused when the request says "truncate": false (no newline ends that body).
+function startOllama() {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const reply = (status, value, end = "") => {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(value) + end);
+      };
+      if (req.url === "/api/show") return reply(200, { model_info: { "x.context_length": 100 } });
+      if (req.url !== "/api/generate") return reply(200, { models: [] });
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      seen.push(body);
+      const tokens = body.prompt.split(" ").length;
+      if (tokens > 100 && body.truncate === false) {
+        const message = `request (${tokens} tokens) exceeds the available context size (100 tokens), try increasing it`;
+        return reply(400, { error: JSON.stringify({ error: { code: 400, message, type: "exceed_context_size_error" } }) });
+      }
+      return reply(200, { response: "local", done: true }, "\n");
+    });
+  });
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () =>
+      resolve({ port: server.address().port, seen, close: () => new Promise((r) => server.close(r)) }),
+    ),
+  );
+}
+
+describe("a prompt larger than the context", () => {
+  const LONG = "word ".repeat(150).trim();
+  let ollama;
+  let large;
+  let server;
+
+  before(async () => {
+    ollama = await startOllama();
+    large = await startBackend({ fail: false, tag: "large" });
+    server = await startServer({ env: { AI_DESKTOP_OLLAMA_HOST: `http://127.0.0.1:${ollama.port}` } });
+    const base_url = `http://127.0.0.1:${large.port}/v1`;
+    for (const [id, context_length] of [["large", 8192], ["same", 100], ["silent", null]]) {
+      const res = await server.post("/models/custom", { id, provider: "openai-compatible", base_url, context_length });
+      assert.equal(res.status, 201, res.text);
+    }
+  });
+  after(async () => {
+    await server.stop();
+    await ollama.close();
+    await large.close();
+  });
+
+  const overflow = [{ model: "local", error_kind: "context_overflow" }];
+
+  it("goes on to a model with a larger context only, and starts no cooldown", async () => {
+    const body = { prompt: LONG, model: "local", fallback: ["same", "silent", "large"] };
+    const res = await server.post("/ask", body);
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.model, "large");
+    assert.deepEqual(res.json.fallback_from, overflow);
+    assert.equal(large.seen.length, 1, "neither the one as small nor the one nobody knows was asked");
+
+    const events = sse((await server.post("/ask/stream", body)).text);
+    assert.deepEqual(events, [{ model: "local" }, { model: "large", fallback_from: overflow }, { delta: "large" }]);
+
+    assert.deepEqual((await server.get("/health")).json.fallback.cooling, []);
+    const short = await server.post("/ask", { ...body, prompt: "hi" });
+    assert.equal(short.json.model, "local");
+  });
+
+  it("says so when no model of the chain is larger", async () => {
+    large.seen.length = 0;
+    const body = { prompt: LONG, model: "local", fallback: ["same", "silent"] };
+    const said = /exceeds the available context size[^]*no other model of the chain is known to have a larger context/;
+    const res = await server.post("/ask", body);
+    assert.equal(res.status, 502);
+    assert.match(res.json.error.message, said);
+    const events = sse((await server.post("/ask/stream", body)).text);
+    assert.match(events.at(-1).error.message, said);
+    assert.equal(large.seen.length, 0);
+    const { events: log } = (await server.get("/usage")).json;
+    assert.ok(log.some((e) => e.model === "local" && e.error_kind === "context_overflow"));
+  });
+
+  it("leaves a request without a chain as it was", async () => {
+    ollama.seen.length = 0;
+    const res = await server.post("/ask", { prompt: LONG, model: "local" });
+    assert.equal(res.status, 200, res.text);
+    assert.equal("truncate" in ollama.seen[0], false);
+  });
+});

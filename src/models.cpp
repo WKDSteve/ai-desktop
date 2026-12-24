@@ -17,6 +17,7 @@ namespace ai_desktop::models {
 namespace {
 
 constexpr size_t kMaxCustomModels = 100;
+constexpr long long kMaxContextLength = 100'000'000;  // tokens
 constexpr size_t kMaxNameLength = 100;
 
 std::vector<std::string> split_csv(const std::string& value) {
@@ -82,6 +83,16 @@ bool ollama_is_local() {
     return config::normalize_http_origin(origin) && ai_desktop::is_loopback_host(ai_desktop::host_of(origin));
 }
 
+// The context a custom model was given; the file may be edited by hand, so anything but a sensible number counts as none.
+long long context_length_of(const json& record) {
+    const auto found = record.find("context_length");
+    if (found == record.end() || !found->is_number_integer()) {
+        return 0;
+    }
+    const auto tokens = found->get<long long>();
+    return tokens >= 1 && tokens <= kMaxContextLength ? tokens : 0;
+}
+
 Route route_from_custom(const json& record, bool ollama_local) {
     Route route;
     route.custom = true;
@@ -92,6 +103,7 @@ Route route_from_custom(const json& record, bool ollama_local) {
         route.upstream_model = id;
     }
     route.label = id;
+    route.context_length = context_length_of(record);
     if (route.provider == providers::kCompatible) {
         std::string origin;
         std::string path;
@@ -115,6 +127,9 @@ json public_view(const json& record) {
                  {"upstream_model", record.value("upstream_model", "")}};
     if (record.contains("base_url") && record["base_url"].is_string()) {
         view["base_url"] = record["base_url"];
+    }
+    if (const long long tokens = context_length_of(record); tokens > 0) {
+        view["context_length"] = tokens;
     }
     const std::string id = record.value("id", "");
     view["has_key"] = record.value("provider", "") == providers::kCompatible &&
@@ -239,6 +254,12 @@ config::Status custom_add(const json& body, json& created) {
     }
     for (const auto& item : body.items()) {
         const std::string& key = item.key();
+        if (key == "context_length") {
+            if (!item.value().is_null() && context_length_of(body) == 0) {
+                return {400, "context_length: expected a whole number of tokens from 1 to 100000000"};
+            }
+            continue;
+        }
         if (key != "id" && key != "provider" && key != "name" && key != "upstream_model" && key != "base_url" &&
             key != "api_key") {
             return {400, "unknown field '" + key + "'"};
@@ -277,6 +298,9 @@ config::Status custom_add(const json& body, json& created) {
     json record = {{"id", id}, {"name", name}, {"provider", provider}};
     if (!upstream.empty()) {
         record["upstream_model"] = upstream;
+    }
+    if (const long long tokens = context_length_of(body); tokens > 0) {
+        record["context_length"] = tokens;
     }
     if (provider == providers::kCompatible) {
         std::string origin;

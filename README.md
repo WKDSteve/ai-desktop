@@ -403,7 +403,7 @@ through `POST /usage/events`. One event:
 
 `provider` is the backend the ModelRouter picked (`ollama`, `openai`,
 `anthropic`, `gemini`, `openai-compatible`); `error_kind` is `backend_error`,
-`invalid_request`, `no_key` or `internal_error`. A streamed request is logged
+`invalid_request`, `no_key`, `context_overflow` or `internal_error`. A streamed request is logged
 with zero tokens (the streaming backends report none). The request's `model`
 is stored as given, cut to 200 characters; one with a control character is
 stored as `(invalid)`. A line of the file that does not parse, or whose fields
@@ -484,6 +484,14 @@ request carries `model` (the model that answered) and, after a switch, `fallback
 (`[{"model", "error_kind"}]`); a stream announces each try as an event `{"model": "...", "fallback_from": [...]}`
 ahead of its text. The usage log line of the request names the model that answered and `fallback_from` (the first
 model that failed).
+
+A prompt that is larger than the context of a model (`error_kind` `context_overflow`) says nothing about the backend: it
+starts no cooldown, and only a model known to have a larger context is tried after it. If there is none, the request
+fails and the message says so; nothing is cut or summarized. Ollama itself drops the beginning of such a prompt without
+a word, so a chain asks it to refuse instead (`"truncate": false`); a request without a chain keeps Ollama's way.
+ai-desktop knows the size from the error, from the lists of Anthropic and Gemini, and from Ollama (at most
+`ollama_num_ctx`). OpenAI and OpenAI-compatible servers list none: add such a model with its size
+(`POST /models/custom` with `"context_length": 128000`), or it is passed over after an overflow.
 
 A backend that failed sits out a cooldown: `fallback_cooldown_s` seconds (default 30, `AI_DESKTOP_FALLBACK_COOLDOWN_S`),
 doubling with every failure in a row up to 10 minutes, ended by the first success. If every model of a chain cools
