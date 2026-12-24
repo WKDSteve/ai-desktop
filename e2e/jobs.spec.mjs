@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { removeTree } from '../tests/helpers/remove-tree.mjs';
 import { binaryPath, startServer } from '../tests/helpers/server.mjs';
 
 // The jobs of the family apps in the dashboard (docs/JOBS.md), against the real binary: a prefilled job waits with its
@@ -216,7 +217,7 @@ test('a job of claude-code shows how it runs, and Stop ends it', async ({ page }
     await expect(page.getByRole('button', { name: /Run/ })).toBeEnabled();
   } finally {
     await agentServer.stop();
-    rmSync(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 });
 
