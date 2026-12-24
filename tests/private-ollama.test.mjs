@@ -3,13 +3,15 @@
 // cloud model (docs/JOBS.md, "Private areas").
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { binaryPath, startServer } from "./helpers/server.mjs";
 
 const exe = process.platform === "win32" ? ".exe" : "";
+const fakeClaude = path.join(path.dirname(binaryPath()), `fake_claude${exe}`);
 const fakeTasks = path.join(path.dirname(binaryPath()), `fake_tasks${exe}`);
 
 const TASK = {
@@ -35,46 +37,158 @@ async function post(host) {
   }
 }
 
-describe("a private job whose Ollama moves to another machine while it runs", { skip: !existsSync(fakeTasks) && "build the test doubles first" }, () => {
-  it("sends nothing: what was local at the start is judged again before the text goes out", async () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-moved-"));
-    const configDir = path.join(root, "config");
-    const gate = path.join(root, "gate");
-    const briefs = path.join(root, "briefs.log");
+// split-plan asks the tasks command for its brief first; the stand-in holds it until `gate` is there, so a test can change
+// something between the start of the run and the moment its text goes out.
+describe("what changes while a job reads its brief", { skip: !existsSync(fakeTasks) && "build the test doubles first" }, () => {
+  const REMOTE = "http://192.0.2.10:11434"; // TEST-NET: nobody answers there
+  let root;
+  let config;
+  let ollama;
+  let server;
+
+  beforeEach(async () => {
+    root = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-moved-"));
+    config = path.join(root, "config", "config.json");
     const tasks = path.join(root, `tasks${exe}`);
-    mkdirSync(configDir);
+    mkdirSync(path.dirname(config));
     copyFileSync(fakeTasks, tasks);
-    writeFileSync(path.join(configDir, "config.json"), JSON.stringify({ version: 1, settings: { ollama_host: "http://127.0.0.1:1" } }));
-    const server = await startServer({
-      configDir,
-      env: { AI_DESKTOP_OLLAMA_HOST: "", AI_DESKTOP_TASKS_CLI: tasks, FAKE_TASKS_BRIEF_LOG: briefs, FAKE_TASKS_BRIEF_WAIT: gate },
+    // An Ollama of this machine that keeps the prompts it is sent.
+    const prompts = [];
+    const state = { tags: undefined };
+    const listener = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", async () => {
+        if (req.url === "/api/tags") await state.tags?.();
+        if (req.url === "/api/generate") prompts.push(JSON.parse(Buffer.concat(chunks).toString("utf8")).prompt);
+        res.end(JSON.stringify({ models: [], response: "ok", done: true }));
+      });
     });
-    try {
-      // split-plan asks the tasks command for its brief first, which waits for the gate.
-      const res = await server.post("/jobs", { ...TASK, vault: root, kind: "split-plan" });
-      assert.equal(res.status, 201, res.text);
-      assert.equal(res.json.status, "running", "local when it starts");
-      const until = async (done, what) => {
-        for (const end = Date.now() + 15000; ; await new Promise((r) => setTimeout(r, 50))) {
-          const value = await done();
-          if (value) return value;
-          assert.ok(Date.now() < end, what);
-        }
-      };
-      await until(() => existsSync(briefs), "the run asked for its brief");
-      const put = await server.put("/settings", { ollama_host: "http://192.0.2.10:11434" });
-      assert.equal(put.status, 200, put.text);
-      writeFileSync(gate, "");
-      const job = await until(async () => {
-        const { json } = await server.get(`/jobs/${res.json.job_id}`);
-        return json.status !== "running" && json;
-      }, "the run ended");
-      assert.equal(job.status, "failed", JSON.stringify(job));
-      assert.match(job.error, /is private and llama3\.1:8b is no longer local: nothing was sent/);
-    } finally {
-      await server.stop();
-      rmSync(root, { recursive: true, force: true });
+    await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    ollama = { host: `http://127.0.0.1:${listener.address().port}`, prompts, state, close: () => new Promise((r) => listener.close(r)) };
+    writeFileSync(config, JSON.stringify({ version: 1, settings: { ollama_host: ollama.host } }));
+    await start();
+  });
+  async function start(env = {}) {
+    server = await startServer({
+      configDir: path.dirname(config),
+      env: {
+        AI_DESKTOP_OLLAMA_HOST: "",
+        AI_DESKTOP_TASKS_CLI: path.join(root, `tasks${exe}`),
+        AI_DESKTOP_CLAUDE_CLI: fakeClaude,
+        FAKE_CLAUDE_LOG: path.join(root, "claude.log"),
+        FAKE_TASKS_BRIEF_LOG: path.join(root, "briefs.log"),
+        FAKE_TASKS_BRIEF_WAIT: path.join(root, "gate"),
+        ...env,
+      },
+    });
+  }
+  afterEach(async () => {
+    await server?.stop();
+    await ollama?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  async function until(done, what) {
+    for (const end = Date.now() + 15000; ; await new Promise((r) => setTimeout(r, 50))) {
+      const value = await done();
+      if (value) return value;
+      assert.ok(Date.now() < end, what);
     }
+  }
+
+  // A job that runs and waits for its brief.
+  async function waiting(over) {
+    const res = await server.post("/jobs", { ...TASK, vault: root, kind: "split-plan", ...over });
+    assert.equal(res.status, 201, res.text);
+    assert.equal(res.json.status, "running", res.text);
+    await until(() => existsSync(path.join(root, "briefs.log")), "the run asked for its brief");
+    return res.json.job_id;
+  }
+
+  async function set(settings) {
+    const res = await server.put("/settings", settings);
+    assert.equal(res.status, 200, res.text);
+  }
+
+  const open = () => writeFileSync(path.join(root, "gate"), "");
+  const ended = (id) =>
+    until(async () => {
+      const { json } = await server.get(`/jobs/${id}`);
+      return json.status !== "running" && json;
+    }, "the run ended");
+
+  async function sendsNothing(id, model) {
+    const job = await ended(id);
+    assert.equal(job.status, "failed", JSON.stringify(job));
+    assert.equal(job.error, `the job is private and ${model} is not local: nothing was sent`);
+    assert.deepEqual(ollama.prompts, []);
+    assert.ok(!existsSync(path.join(root, "claude.log")), "Claude Code did not start");
+  }
+
+  it("ollama_host names another machine: a private job sends nothing", async () => {
+    const id = await waiting();
+    await set({ ollama_host: REMOTE });
+    open();
+    await sendsNothing(id, TASK.model);
+  });
+
+  it("the area became private: a job that was open sends nothing to a model elsewhere", async () => {
+    await set({ ollama_host: REMOTE });
+    const id = await waiting({ private: false });
+    await set({ private_areas: "demo" });
+    open();
+    await sendsNothing(id, TASK.model);
+  });
+
+  it("the area became private: Claude Code does not start either", async () => {
+    const id = await waiting({ private: false, model: "claude-code" });
+    await set({ private_areas: "demo" });
+    open();
+    await sendsNothing(id, "claude-code");
+  });
+
+  it("the person deleted the job: its text goes nowhere, not even to this machine", async () => {
+    const id = await waiting();
+    const gone = await server.del(`/jobs/${id}`);
+    assert.ok(gone.status < 300, gone.text);
+    open();
+    await new Promise((r) => setTimeout(r, 1000)); // the deleted run, let go, has gone past its brief by then
+    const next = await server.post("/jobs", { ...TASK, vault: root, kind: "split-plan" });
+    assert.equal((await ended(next.json.job_id)).status, "done");
+    assert.equal(ollama.prompts.length, 1, "only the job that is still there");
+    assert.ok(ollama.prompts[0].includes(next.json.job_id) && !ollama.prompts[0].includes(id), ollama.prompts[0]);
+  });
+
+  it("the person deleted the job while ai-desktop looked for a model instead of Claude Code: nothing goes out", async () => {
+    // Without Claude Code the job is answered once by the default model, and Ollama is asked first which one that is.
+    await server.stop();
+    writeFileSync(config, JSON.stringify({ version: 1, settings: { ollama_host: "http://127.0.0.1:1" } }));
+    await start({ AI_DESKTOP_CLAUDE_CLI: path.join(root, "no-claude") });
+    const held = new Promise((asked) => {
+      ollama.state.tags = () => new Promise((release) => asked(release));
+    });
+    await set({ ollama_host: ollama.host }); // its models are not known yet
+    const res = await server.post("/jobs", { ...TASK, vault: root, private: false, model: "claude-code" });
+    assert.equal(res.json.status, "running", res.text);
+    const release = await held;
+    ollama.state.tags = undefined;
+    const gone = await server.del(`/jobs/${res.json.job_id}`);
+    assert.ok(gone.status < 300, gone.text);
+    release();
+    await new Promise((r) => setTimeout(r, 1000)); // long enough for the deleted run to send, if it did
+    assert.deepEqual(ollama.prompts, []);
+  });
+
+  it("a person's yes lasts: the confirmed run goes out", async () => {
+    await set({ private_areas: "demo" });
+    const res = await server.post("/jobs", { ...TASK, vault: root, kind: "split-plan", model: "claude-code" });
+    assert.equal(res.json.status, "needs_confirmation", res.text);
+    open();
+    const yes = await server.post(`/jobs/${res.json.job_id}/run`, { confirm_private: true });
+    assert.ok(yes.status < 300, yes.text);
+    assert.equal((await ended(res.json.job_id)).status, "done");
+    assert.ok(existsSync(path.join(root, "claude.log")), "Claude Code got the text");
   });
 });
 

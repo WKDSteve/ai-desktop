@@ -127,6 +127,34 @@ bool still_running(const std::string& id, std::uint64_t run) {
     return job && job->status == jobs::Status::Running && job->run == run;
 }
 
+// Does the job count as private now? A draft is made before its area is chosen: the strictest class holds (a local
+// model, or the person's yes).
+bool private_now(const jobs::Request& request) {
+    return request.kind == draft::kKind || jobs::is_private(request.area, request.private_hint);
+}
+
+// Whether a run with `model` stays on this machine, by the settings of now. run_image sends an image model of OpenAI to
+// OpenAI whatever models::resolve says, so such a model is never local here: neither a custom model of that id nor
+// AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same holds for claude-code, which runs Claude Code whatever
+// AI_DESKTOP_PREFIXES_CLAUDE says.
+bool stays_here(const std::string& model) {
+    return models::resolve(model).local && !image::is_openai_model(model) && !agent::is_agent_model(model);
+}
+
+// Why the text of this run may not go to `model`, or "": asked right before it goes out, wherever it goes. Reading
+// diffs or a brief takes a while; by now the person may have deleted or stopped the job, its area may be private (every
+// area is while the settings cannot be read), or the model may be on another machine. Only the person's yes lasts.
+std::string must_not_send(const std::string& id, std::uint64_t run, const std::string& model) {
+    const auto job = jobs::store().get(id);
+    if (!job || job->status != jobs::Status::Running || job->run != run) {
+        return "the job was deleted or stopped: nothing was sent";
+    }
+    if (!job->confirmed && !jobs::may_send(private_now(job->request), stays_here(model))) {
+        return "the job is private and " + model + " is not local: nothing was sent";
+    }
+    return "";
+}
+
 // The claim name of the agent of a job (the brief's examples and the prompt use it).
 std::string by_of(const std::string& id) {
     return "ai-desktop:" + id;
@@ -140,6 +168,9 @@ std::string one_line(const std::string& text) {
 // Runs Claude Code headless as `spec` says; returns "" or the error. The output streams into the job.
 std::string run_claude(const HooksPtr& hooks, const std::string& id, std::uint64_t run, process::Spec spec,
                        const std::string& model) {
+    if (std::string why = must_not_send(id, run, model); !why.empty()) {
+        return why;
+    }
     for (auto& removal : agent::session_env_removals(process::env_names())) {
         spec.env.push_back(std::move(removal));
     }
@@ -309,21 +340,11 @@ std::string run_agent(const HooksPtr& hooks, const std::string& id, std::uint64_
     return error;
 }
 
-// Whether a run with `model` stays on this machine, by the settings of now. run_image sends an image model of OpenAI to
-// OpenAI whatever models::resolve says, so such a model is never local here: neither a custom model of that id nor
-// AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same holds for claude-code, which runs Claude Code whatever
-// AI_DESKTOP_PREFIXES_CLAUDE says.
-bool stays_here(const std::string& model) {
-    return models::resolve(model).local && !image::is_openai_model(model) && !agent::is_agent_model(model);
-}
-
 // One answer of a model, streamed into the job.
 std::string run_once(const HooksPtr& hooks, const std::string& id, std::uint64_t run, const std::string& prompt,
                      const std::string& system, const std::string& model) {
-    // Judged again: reading diffs or a brief takes a while, and ollama_host or the model may name another machine by
-    // now. What was local when the job started says nothing about where the text would go.
-    if (const auto job = jobs::store().get(id); job && job->local_only && !stays_here(model)) {
-        return "the job is private and " + model + " is no longer local: nothing was sent";
+    if (std::string why = must_not_send(id, run, model); !why.empty()) {
+        return why;
     }
     return hooks->run(prompt, system, model,
                       [&id, run](const std::string& delta) { jobs::store().append(id, run, delta); });
@@ -498,6 +519,10 @@ void run_image(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
                                           "outside this machine: nothing was sent");
             return;
         }
+        if (const std::string why = must_not_send(id, run, model); !why.empty()) {
+            jobs::store().finish(id, run, why);
+            return;
+        }
         jobs::store().describe(id, run, "model", "image: OpenAI Images API, " + model + ", quality low", nullptr);
         const auto started = std::chrono::steady_clock::now();
         const openai::ImageResult result =
@@ -639,12 +664,6 @@ void spawn_run(const HooksPtr& hooks, const std::string& id, std::uint64_t run) 
     }).detach();
 }
 
-// Does the job count as private now? A draft is made before its area is chosen: the strictest class holds (a local
-// model, or the person's yes).
-bool private_now(const jobs::Request& request) {
-    return request.kind == draft::kKind || jobs::is_private(request.area, request.private_hint);
-}
-
 // A job as the routes show it: one that waits is judged by the settings of now, not of when it came.
 json shown(jobs::Job job, bool with_text) {
     if (job.status == jobs::Status::Prefilled || job.status == jobs::Status::NeedsConfirmation) {
@@ -691,7 +710,7 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const s
                          "' is private: it goes to a local model only, or after you confirmed it"};
     }
     std::uint64_t run = 0;
-    config::Status st = jobs::store().start(id, model, markdown, &run, is_private && !confirmed);
+    config::Status st = jobs::store().start(id, model, markdown, &run, confirmed);
     if (!st.ok()) {
         return st;
     }

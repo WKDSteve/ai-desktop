@@ -443,11 +443,13 @@ has the secret (see the threat model), so the question protects against pages, o
 against a program of the person that means harm.
 
 Whether a job is private is judged when it starts, by the settings of that moment, not of when it came: an area made
-private meanwhile holds the jobs that wait. Whether the model is local is judged once more right before the text goes
-out, since a run may first read diffs or a brief: with `ollama_host` on another machine by then, the job fails and
-nothing is sent (unless the person said yes to this run). Only the text of the setting counts, never what the name
-resolves to, so a name whose lookup still hangs is not local. `claude-code` is never local, whatever
-`AI_DESKTOP_PREFIXES_CLAUDE` says.
+private meanwhile holds the jobs that wait. Both questions, private and local, are asked once more right before the
+text goes out, since a run may first read diffs or a brief: when the area became private by then or `ollama_host`
+names another machine, the job fails and nothing is sent. Only the person's yes to this run lasts. A job deleted or
+stopped by then sends nothing at all.
+
+For "local" only the text of the setting counts, never what the name resolves to, so a name whose lookup still hangs is
+not local. `claude-code` is never local, whatever `AI_DESKTOP_PREFIXES_CLAUDE` says.
 
 ## When the settings are lost
 
