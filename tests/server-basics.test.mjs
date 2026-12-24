@@ -57,7 +57,7 @@ describe("server basics", () => {
     assert.match(res.text, /<img id="app-icon"/);
     const script = await server.get("/app.js");
     assert.equal(script.status, 200);
-    assert.match(script.text, /getElementById\('app-icon'\)\.src = document\.querySelector\('link\[rel="icon"\]'\)\.href/);
+    assert.match(script.text, /\$\('app-icon'\)\.src = document\.querySelector\('link\[rel="icon"\]'\)\.href/);
   });
 
   it("sends the dashboard's Content-Security-Policy on the page, its script and the API", async () => {
