@@ -263,6 +263,9 @@ jobs:
           # Every CSS feature of the dashboard against the target of .mwgrc (Biome's useBaseline, biome.jsonc): a gate.
           pnpm lint:css
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # No new legacy pattern (modern-web-guidance legacy-scan; what is kept stands in e2e/lint/legacy-kept.json).
+          pnpm lint:legacy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

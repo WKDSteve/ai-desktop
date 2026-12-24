@@ -40,8 +40,9 @@ Conventional subjects (`feat(scope): ...`, `test(...)`, `fix(...)`), a body that
 - Before writing or changing HTML, CSS or client-side JS, use the `modern-web-guidance` skill (`search` → `retrieve` →
   verify). Not for C++, backend, CI or build config.
 - For open-ended modernisation: `npx -y modern-web-guidance@latest legacy-scan dashboard --json`, check each finding
-  against `keepWhen`/`dropWhen`. The scan runs only locally / in agent sessions; there is no CI scanner here (no
-  package manager in this repo).
+  against `keepWhen`/`dropWhen`. `pnpm lint:legacy` (in `e2e/`, job `dashboard`) is the gate on new findings, with the
+  exact version of `e2e/package.json`; a finding that stays gets an entry with its reason in `e2e/lint/legacy-kept.json`.
+  Raise the version in a commit of its own and go through what its new rules find.
 - Known findings: none open. The log's scrollbar uses `scrollbar-width`/`scrollbar-color` (no `::-webkit-scrollbar`), and
   the prompt is a `<textarea>` with no Enter handler (Enter inserts a newline, there is no submit-on-Enter to make
   IME-safe). A submit on Enter added later must ignore `event.isComposing`.

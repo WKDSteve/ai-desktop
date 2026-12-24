@@ -5,12 +5,14 @@
   "description": "Browser checks of the dashboard against the real binary (axe, light and dark).",
   "scripts": {
     "test": "playwright test",
-    "lint:css": "node --test lint/baseline.test.mjs"
+    "lint:css": "node --test lint/baseline.test.mjs",
+    "lint:legacy": "node --test lint/legacy.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@biomejs/biome": "2.6.10",
     "@playwright/test": "1.64.1",
+    "modern-web-guidance": "1.0.5",
     "playwright-core": "1.64.1"
   }
 }
