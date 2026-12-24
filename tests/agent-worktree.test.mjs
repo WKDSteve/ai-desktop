@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 
 import { removeTree } from "./helpers/remove-tree.mjs";
 import { binaryPath, startServer } from "./helpers/server.mjs";
+import { waitForJob } from "./helpers/wait-for-job.mjs";
 
 const exe = process.platform === "win32" ? ".exe" : "";
 const buildDir = path.dirname(binaryPath());
@@ -92,13 +93,8 @@ function auth(server) {
   return { Authorization: `Bearer ${secret}` };
 }
 
-async function waitFor(server, id, done, ms = 20000) {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const job = (await server.get(`/jobs/${id}`)).json;
-    if (done(job) || Date.now() > deadline) return job;
-    await new Promise((r) => setTimeout(r, 100));
-  }
+function waitFor(server, id, done) {
+  return waitForJob(async () => (await server.get(`/jobs/${id}`)).json, done);
 }
 
 async function until(check, ms = 10000) {
