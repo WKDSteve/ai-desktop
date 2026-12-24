@@ -47,7 +47,7 @@ test('after a reset it names the backup, and saving ends it, also without privat
   server = await startServer({ configDir });
   await page.goto(await server.dashboardUrl());
   await expect(notice(page)).toContainText(/config\.json\.corrupt-\d+/);
-  await expect(notice(page)).toContainText('Enter your private areas again');
+  await expect(notice(page)).toContainText(/own models again, then your private areas/);
   await expect(page.locator('#private-areas')).toBeVisible();
   await accessible(page);
   await save(page).click();

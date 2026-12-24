@@ -463,7 +463,11 @@ again as soon as it can be read, without a restart. Until then:
 Every job then counts as private: it goes to a local model, or after a yes. This holds over a restart (the key
 `settings_reset` in the new `config.json`, or the backup alone when that could not be written) and ends when the person
 saves `private_areas`, or sends `"confirm_reset": true` with `PUT /settings`, as the button of the dashboard does.
-Saving any other setting does not end it. `/ask` works as usual in this case.
+Saving any other setting does not end it.
+
+`/ask` works as usual in this case, so add your own models again first (`POST /models/custom`; the backup lists them as
+`custom_models`): without its entry, a local model whose name begins like one of a cloud provider goes to that provider
+when a key for it is there.
 
 The dashboard shows a notice in both. `GET /settings` has `trouble`: `{"state": "ok" | "unreadable" | "reset",
 "detail": "<the reason, or the name of the backup>"}`, `/health` the state alone as `settings_state`.
