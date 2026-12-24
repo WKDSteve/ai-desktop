@@ -14,6 +14,7 @@
 
 #include "ids.hpp"
 #include "legacy.hpp"
+#include "replace_file.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -117,44 +118,11 @@ config::Status save_file_locked(const json& doc) {
         return {500, "cannot create the config directory: " + ec.message()};
     }
 
-    fs::path tmp = path;
-    tmp += ".tmp";
-    {
-        // Create it empty and restrict it *before* any secret goes in, so there is
-        // no moment where the key sits in a world-readable file.
-        std::ofstream create(tmp, std::ios::binary | std::ios::trunc);
-        if (!create) {
-            return {500, "cannot write the secrets file"};
-        }
-    }
-#ifndef _WIN32
-    fs::permissions(tmp, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(tmp, ignored);
-        return {500, "cannot restrict the secrets file to its owner"};
-    }
-#endif
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << doc.dump(2) << "\n";
-        out.flush();
-        if (!out) {
-            std::error_code ignored;
-            fs::remove(tmp, ignored);
-            return {500, "failed while writing the secrets file"};
-        }
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(path, ignored);
-        fs::rename(tmp, path, ec);
-    }
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(tmp, ignored);
-        return {500, "cannot replace the secrets file: " + ec.message()};
+    // Owner-only before any secret goes in.
+    files::ReplaceOptions options;
+    options.rights = files::Rights::owner_only;
+    if (const std::string error = files::replace(path, doc.dump(2) + "\n", options); !error.empty()) {
+        return {500, error};
     }
     return {};
 }

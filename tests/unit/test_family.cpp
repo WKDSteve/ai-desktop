@@ -46,7 +46,7 @@ TEST(the_record_is_written_whole_and_without_a_temporary_file_left) {
     CHECK(family::write_record(dir, sample(), &error));
     CHECK(error.empty());
     CHECK(read_all(dir / "hub.json") == family::record_text(sample()));
-    CHECK(!fs::exists(dir / "hub.json.tmp"));
+    CHECK_EQ(std::distance(fs::directory_iterator(dir), fs::directory_iterator()), 1);
     // A second start writes over it.
     auto next = sample();
     next.instance = "ffffffffffffffffffffffffffffffff";

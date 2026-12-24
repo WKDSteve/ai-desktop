@@ -13,6 +13,7 @@
 #include <system_error>
 
 #include "nlohmann/json.hpp"
+#include "replace_file.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -84,23 +85,8 @@ bool write_record(const fs::path& dir, const HubRecord& record, std::string* err
         if (error) *error = "cannot create " + dir.u8string() + ": " + ec.message();
         return false;
     }
-    const fs::path tmp = dir / "hub.json.tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << record_text(record);
-        out.flush();
-        if (!out) {
-            if (error) *error = "cannot write " + tmp.u8string();
-            out.close();
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    fs::rename(tmp, record_path(dir), ec);
-    if (ec) {
-        if (error) *error = "cannot replace " + record_path(dir).u8string() + ": " + ec.message();
-        std::error_code ignored;
-        fs::remove(tmp, ignored);
+    if (const std::string problem = files::replace(record_path(dir), record_text(record)); !problem.empty()) {
+        if (error) *error = problem;
         return false;
     }
     return true;

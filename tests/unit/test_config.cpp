@@ -1,4 +1,5 @@
 #include <filesystem>
+#include <iterator>
 
 #include "config.hpp"
 #include "minitest.hpp"
@@ -79,7 +80,8 @@ TEST(update_persists_and_survives_a_reload) {
     CHECK(st.ok());
     CHECK_EQ(config::effective("theme"), std::string("dark"));
     CHECK(fs::exists(box.file()));
-    CHECK(!fs::exists(box.dir / "config.json.tmp"));  // the temp file is renamed away
+    // The file beside it is renamed away: config.json is alone in its folder.
+    CHECK_EQ(std::distance(fs::directory_iterator(box.dir), fs::directory_iterator()), 1);
 
     config::reload();  // forces a re-read from disk
     CHECK_EQ(config::effective("theme"), std::string("dark"));

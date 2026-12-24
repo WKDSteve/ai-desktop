@@ -40,7 +40,7 @@ std::string record_text(const HubRecord& record);
 // `<dir>/hub.json`.
 std::filesystem::path record_path(const std::filesystem::path& dir);
 
-// Writes `hub.json` into `dir` (made if missing) through `hub.json.tmp` and a rename. False with `*error` set
+// Writes `hub.json` into `dir` (made if missing) through a file beside it and a rename. False with `*error` set
 // when it cannot.
 bool write_record(const std::filesystem::path& dir, const HubRecord& record, std::string* error);
 

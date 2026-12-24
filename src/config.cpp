@@ -6,6 +6,7 @@
 #include "fallback.hpp"
 #include "jobs.hpp"
 #include "legacy.hpp"
+#include "replace_file.hpp"
 
 #include <cctype>
 #include <cstdlib>
@@ -265,8 +266,7 @@ void ensure_loaded_locked() {
     }
 }
 
-// Caller holds g_mutex. Temp file + rename, so a crash mid-write never leaves a
-// half-written config.json behind.
+// Caller holds g_mutex. A crash never leaves a half-written config.json behind, a failure leaves the old one.
 Status save_locked() {
     const fs::path path = file_path();
     std::error_code ec;
@@ -275,31 +275,8 @@ Status save_locked() {
         return {500, "cannot create config directory: " + ec.message()};
     }
 
-    fs::path tmp = path;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            return {500, "cannot write " + tmp.u8string()};
-        }
-        out << g_doc.dump(2) << "\n";
-        out.flush();
-        if (!out) {
-            return {500, "failed while writing " + tmp.u8string()};
-        }
-    }
-
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        // Some platforms refuse to rename over an existing file.
-        std::error_code ignored;
-        fs::remove(path, ignored);
-        fs::rename(tmp, path, ec);
-    }
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(tmp, ignored);
-        return {500, "cannot replace " + path.u8string() + ": " + ec.message()};
+    if (const std::string error = files::replace(path, g_doc.dump(2) + "\n"); !error.empty()) {
+        return {500, error};
     }
     return {};
 }

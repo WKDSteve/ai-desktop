@@ -11,6 +11,7 @@
 #include <system_error>
 
 #include "nlohmann/json.hpp"
+#include "replace_file.hpp"
 
 namespace ai_desktop::cli {
 
@@ -73,34 +74,10 @@ std::string write_starter(const fs::path& path, const std::string& text) {
     if (fs::exists(path, ec) && !is_starter(path)) {
         return path.string() + " is there and is not a starter: it is left as it is";
     }
-    fs::path part = path;
-    part += ".appkit-new";
-    {
-        std::ofstream out(part, std::ios::binary | std::ios::trunc);
-        out << text;
-        if (!out) {
-            out.close();
-            fs::remove(part, ec);
-            return "cannot write " + part.string();
-        }
-    }
-#ifndef _WIN32
-    fs::permissions(part, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
-                              fs::perms::others_read | fs::perms::others_exec,
-                    fs::perm_options::replace, ec);
-#endif
-    fs::rename(part, path, ec);
-    if (ec) {
-        // Windows does not rename over a file that exists.
-        fs::remove(path, ec);
-        ec.clear();
-        fs::rename(part, path, ec);
-    }
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(part, ignored);
-        return "cannot replace " + path.string() + ": " + ec.message();
-    }
+    files::ReplaceOptions options;
+    options.rights = files::Rights::program;
+    options.suffix = ".appkit-new";  // what the uninstall sweeps out of the shared folder
+    if (const std::string error = files::replace(path, text, options); !error.empty()) return error;
     return "";
 }
 

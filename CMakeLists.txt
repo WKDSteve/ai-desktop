@@ -34,6 +34,7 @@ add_library(ai_desktop_core STATIC
     src/process.cpp
     src/tray_text.cpp
     src/providers.cpp
+    src/replace_file.cpp
     src/review.cpp
     src/draft.cpp
     src/image.cpp
@@ -131,6 +132,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_models.cpp
         tests/unit/test_paths.cpp
         tests/unit/test_process.cpp
+        tests/unit/test_replace_file.cpp
         tests/unit/test_review.cpp
         tests/unit/test_draft.cpp
         tests/unit/test_image.cpp
