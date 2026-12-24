@@ -3,11 +3,27 @@
 // The texts and the language come from i18n.js (loaded first): t(key), LANG, LOCALE.
 // The name the page shows for the program: "KI" in German, "ai" in English (the program itself is ai-desktop;
 // that name stays in the file names, the installer and the repository).
+const $ = (id) => document.getElementById(id);
+
+// A new element with its class and its text (always text, never HTML: most of it comes from elsewhere).
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// Writes a state line in the colour of a token of palette.css.
+function say(node, text, color) {
+  node.textContent = text;
+  node.style.color = `var(--${color})`;
+}
+
 const APP_NAME = t('app_name');
 document.title = APP_NAME + ' Dashboard';
-document.getElementById('app-title').replaceChildren('▸ ', ident(APP_NAME), ' Dashboard');
+$('app-title').replaceChildren('▸ ', ident(APP_NAME), ' Dashboard');
 // The mark of the app (rule APP-11) is the favicon: the icon generator rewrites only that one inline copy.
-document.getElementById('app-icon').src = document.querySelector('link[rel="icon"]').href;
+$('app-icon').src = document.querySelector('link[rel="icon"]').href;
 let currentDecisionTs = null;
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -36,7 +52,7 @@ function setToken(token) {
 }
 
 function showLogin(show) {
-  document.getElementById('login-banner').hidden = !show;
+  $('login-banner').hidden = !show;
 }
 
 // Takes the ticket out of the address at once (it is used up, and the address stays in the history), then trades it
@@ -85,7 +101,7 @@ const COLORS = {
 // text, `identNodes` fills the {placeholders} of a text of i18n.js with such marked values (the text itself stays
 // translatable).
 function ident(text) {
-  const span = document.createElement('span');
+  const span = el('span');
   span.translate = false;
   span.textContent = String(text);
   return span;
@@ -108,9 +124,7 @@ function identNodes(key, values) {
 
 // A number inside a line of text, in digits of one width.
 function figure(text) {
-  const span = document.createElement('span');
-  span.className = 'tnum';
-  span.textContent = text;
+  const span = el('span', 'tnum', text);
   return span;
 }
 
@@ -136,31 +150,25 @@ function ts() {
 }
 
 function appendLog(agent, message, color) {
-  const log = document.getElementById('log');
-  const line = document.createElement('div');
-  line.className = 'log-line';
+  const log = $('log');
+  const line = el('div', 'log-line');
   const c = color || COLORS[agent] || 'var(--secondary)';
   // Agent and message are foreign text (any local program may send an event): nodes and textContent only.
-  const stamp = document.createElement('span');
-  stamp.className = 'log-ts';
-  stamp.textContent = ts();
-  const who = document.createElement('span');
-  who.className = 'log-agent';
+  const stamp = el('span', 'log-ts', ts());
+  const who = el('span', 'log-agent');
   who.style.color = c;
   who.textContent = String(agent);
   who.translate = false; // the name of a sender is an identifier; the message beside it stays translatable
-  const what = document.createElement('span');
-  what.className = 'log-msg';
-  what.textContent = String(message);
+  const what = el('span', 'log-msg', String(message));
   line.append(stamp, who, what);
-  document.getElementById('log-empty').hidden = true;
+  $('log-empty').hidden = true;
   log.appendChild(line);
   log.scrollTop = log.scrollHeight;
 }
 
 function setAgent(name, message, dotClass) {
-  const dot = document.getElementById('dot-' + name);
-  const msg = document.getElementById('msg-' + name);
+  const dot = $('dot-' + name);
+  const msg = $('msg-' + name);
   if (dot) dot.className = 'dot ' + (dotClass || 'active');
   if (msg) msg.textContent = message;
 }
@@ -173,14 +181,14 @@ function handleEvent(ev) {
 
   if (ev.type === 'decision_point') {
     currentDecisionTs = ev.ts;
-    document.getElementById('decision-text').textContent = ev.message;
-    document.getElementById('decision-banner').classList.add('visible');
+    $('decision-text').textContent = ev.message;
+    $('decision-banner').classList.add('visible');
     setAgent(ev.agent, t('waiting_decision'), 'waiting');
     appendLog('SYSTEM', '⚠ Decision Point: ' + ev.message, 'var(--bad)');
   }
 
   if (ev.type === 'decision_answer') {
-    document.getElementById('decision-banner').classList.remove('visible');
+    $('decision-banner').classList.remove('visible');
     setAgent('human', ev.message, 'active');
     appendLog('human', ev.message);
   }
@@ -197,13 +205,13 @@ function sendDecision(answer) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: currentDecisionTs, answer })
   }).catch(console.error);
-  document.getElementById('decision-banner').classList.remove('visible');
+  $('decision-banner').classList.remove('visible');
   appendLog('human', t('decision_sent') + answer, 'var(--ok)');
 }
 
 // A badge of the card "System" shows the result of its check: idle (neutral) until then, ok or err after it.
 function setBadge(id, state) {
-  document.getElementById(id).className = `badge badge-${state}`;
+  $(id).className = `badge badge-${state}`;
 }
 
 // The state of the backends (it replaced a fixed "Model: simulation" line, misleading since /ask/stream is real).
@@ -230,12 +238,12 @@ function failedBackends() {
 function renderBackends() {
   if (!knownBackends) return;
   const failures = failedBackends();
-  const status = document.getElementById('backends-status');
+  const status = $('backends-status');
   status.replaceChildren();
   Object.keys(BACKEND_NAMES).forEach((id, i) => {
     const present = !!knownBackends[id];
     const failed = failures.includes(id);
-    const part = document.createElement('span');
+    const part = el('span');
     part.translate = false;
     part.style.color = failed ? 'var(--warn)' : present ? 'var(--ok)' : 'var(--muted)';
     part.textContent = `${BACKEND_NAMES[id]} ${failed ? '⚠' : present ? '✓' : '✗'}`;
@@ -243,9 +251,9 @@ function renderBackends() {
     status.append(part);
   });
   setBadge('backends-badge', failures.length ? 'warn' : 'ok');
-  const detail = document.getElementById('backends-errors');
+  const detail = $('backends-errors');
   detail.replaceChildren(...failures.map((id) => {
-    const line = document.createElement('div');
+    const line = el('div');
     line.translate = false;  // a backend's name and the server's own text
     line.textContent = backendErrorText(id, backendErrors[id]);
     return line;
@@ -262,7 +270,7 @@ fetch('/health')
   })
   .catch(() => {
     setBadge('backends-badge', 'err');
-    document.getElementById('backends-status').textContent = t('unreachable');
+    $('backends-status').textContent = t('unreachable');
   });
 
 // The suggestions of the model field: the models the server knows (GET /models), asked for on the first focus of the
@@ -276,9 +284,9 @@ function fillModelPresets() {
   fetch('/models')
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((data) => {
-      const list = document.getElementById('ask-model-presets');
+      const list = $('ask-model-presets');
       list.replaceChildren(...(data.models || []).map((m) => {
-        const option = document.createElement('option');
+        const option = el('option');
         option.value = m.id;
         return option;
       }));
@@ -287,30 +295,55 @@ function fillModelPresets() {
       backendErrors = errors;
       errorsFromList = true;
       renderBackends();
-      const hint = document.getElementById('ask-model-errors');
+      const hint = $('ask-model-errors');
       const lines = Object.keys(errors).map((id) => backendErrorText(id, errors[id]));
       hint.textContent = lines.length ? `${t('model_list_incomplete')} ${lines.join(' · ')}` : '';
       hint.hidden = lines.length === 0;
     })
     .catch(() => {});
 }
-document.getElementById('ask-model').addEventListener('focus', fillModelPresets);
-document.getElementById('job-model').addEventListener('focus', fillModelPresets);
+$('ask-model').addEventListener('focus', fillModelPresets);
+$('job-model').addEventListener('focus', fillModelPresets);
 
-// The Ask panel: POST /ask/stream, its SSE lines parsed by hand. EventSource cannot send a POST body, so fetch() and
-// response.body.getReader(): the same "data: <json>\n\n" form as ai.nvim's providers/sse.lua, here in JS.
+// The objects of an event stream, its "data: <json>" lines parsed by hand (the same form as ai.nvim's providers/sse.lua).
+// EventSource can neither send a POST body nor the session token. A line that is no JSON ("[DONE]") is passed over.
+async function* streamObjects(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, nl);
+      buffer = buffer.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      let object;
+      try {
+        object = JSON.parse(line.slice(5));
+      } catch (_) {
+        continue;
+      }
+      yield object;
+    }
+  }
+}
+
+// The Ask panel: POST /ask/stream.
 let askAbort = null;
 
 function setAskBusy(busy) {
-  document.getElementById('ask-send').disabled = busy;
-  document.getElementById('ask-stop').disabled = !busy;
+  $('ask-send').disabled = busy;
+  $('ask-stop').disabled = !busy;
 }
 
 // An error at its field: the field is aria-invalid and names the message by aria-describedby while it shows;
 // the first field with an error gets the focus.
 function setFieldError(fieldId, errorId, message) {
-  const field = document.getElementById(fieldId);
-  const error = document.getElementById(errorId);
+  const field = $(fieldId);
+  const error = $(errorId);
   error.textContent = message || '';
   error.hidden = !message;
   if (message) {
@@ -322,7 +355,7 @@ function setFieldError(fieldId, errorId, message) {
   }
 }
 
-document.getElementById('ask-prompt').addEventListener('input', () => setFieldError('ask-prompt', 'ask-prompt-error', ''));
+$('ask-prompt').addEventListener('input', () => setFieldError('ask-prompt', 'ask-prompt-error', ''));
 
 // The draft of the prompt: what is typed in the field and not sent survives a reload. Only this text is kept,
 // in localStorage (this origin and port alone, as the token); never an answer, and it is dropped when the request
@@ -338,7 +371,7 @@ function saveAskDraft(text) {
   }
 }
 (function restoreAskDraft() {
-  const field = document.getElementById('ask-prompt');
+  const field = $('ask-prompt');
   try {
     const draft = localStorage.getItem(ASK_DRAFT_KEY);
     if (draft && !field.value) field.value = draft;
@@ -349,7 +382,7 @@ function saveAskDraft(text) {
 })();
 
 async function sendAsk() {
-  const field = document.getElementById('ask-prompt');
+  const field = $('ask-prompt');
   const prompt = field.value.trim();
   if (!prompt) {
     setFieldError('ask-prompt', 'ask-prompt-error', t('prompt_required'));
@@ -358,13 +391,12 @@ async function sendAsk() {
   }
   setFieldError('ask-prompt', 'ask-prompt-error', '');
 
-  const model = document.getElementById('ask-model').value.trim();
-  const output = document.getElementById('ask-output');
-  const status = document.getElementById('ask-status');
+  const model = $('ask-model').value.trim();
+  const output = $('ask-output');
+  const status = $('ask-status');
 
   output.textContent = '';
-  status.textContent = t('sending');
-  status.style.color = 'var(--muted)';
+  say(status, t('sending'), 'muted');
   setAskBusy(true);
 
   askAbort = new AbortController();
@@ -399,62 +431,32 @@ async function sendAsk() {
     });
 
     if (!res.ok || !res.body) {
-      status.textContent = t('error') + 'HTTP ' + res.status;
-      status.style.color = 'var(--bad)';
+      say(status, t('error') + 'HTTP ' + res.status, 'bad');
       setAskBusy(false);
       return;
     }
 
     status.textContent = t('streaming');
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let gotError = false;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      let nl;
-      while ((nl = buffer.indexOf('\n')) !== -1) {
-        const line = buffer.slice(0, nl).replace(/\r$/, '');
-        buffer = buffer.slice(nl + 1);
-        if (!line.startsWith('data:')) continue;
-
-        const payload = line.slice(5).trim();
-        if (payload === '' || payload === '[DONE]') continue;
-
-        let obj;
-        try {
-          obj = JSON.parse(payload);
-        } catch (_) {
-          continue;
-        }
-
-        if (obj.error) {
-          gotError = true;
-          const msg = (obj.error && obj.error.message) || obj.error;
-          status.textContent = t('error') + msg;
-          status.style.color = 'var(--bad)';
-        } else if (typeof obj.delta === 'string') {
-          pendingOutput += obj.delta;
-          scheduleFlush();
-        }
+    for await (const obj of streamObjects(res.body)) {
+      if (obj.error) {
+        gotError = true;
+        say(status, t('error') + (obj.error.message || obj.error), 'bad');
+      } else if (typeof obj.delta === 'string') {
+        pendingOutput += obj.delta;
+        scheduleFlush();
       }
     }
 
     if (!gotError) {
       saveAskDraft('');  // sent and answered: no draft any more
-      status.textContent = t('done');
-      status.style.color = 'var(--ok)';
+      say(status, t('done'), 'ok');
     }
   } catch (err) {
     if (err.name === 'AbortError') {
       status.textContent = t('aborted');
     } else {
-      status.textContent = t('error') + err.message;
-      status.style.color = 'var(--bad)';
+      say(status, t('error') + err.message, 'bad');
     }
   } finally {
     flushOutput();
@@ -487,7 +489,7 @@ function fmtCost(group) {
 }
 
 function cell(row, text, numeric, isName) {
-  const td = document.createElement('td');
+  const td = el('td');
   if (numeric) td.className = 'num';
   if (isName) td.translate = false;
   td.textContent = text;
@@ -496,12 +498,12 @@ function cell(row, text, numeric, isName) {
 }
 
 function renderProviderSelect(byProvider) {
-  const select = document.getElementById('usage-provider');
+  const select = $('usage-provider');
   Object.keys(byProvider || {}).forEach((p) => knownProviders.add(p));
   const current = select.value;
   while (select.options.length > 1) select.remove(1);
   [...knownProviders].sort().forEach((p) => {
-    const opt = document.createElement('option');
+    const opt = el('option');
     opt.value = p;
     opt.translate = false;
     opt.textContent = p;
@@ -513,9 +515,9 @@ function renderProviderSelect(byProvider) {
 
 // The x shows only while something is chosen; the field then makes room for it.
 function syncProviderClear() {
-  const select = document.getElementById('usage-provider');
+  const select = $('usage-provider');
   const chosen = select.value !== '';
-  document.getElementById('usage-provider-clear').hidden = !chosen;
+  $('usage-provider-clear').hidden = !chosen;
   select.classList.toggle('clearable', chosen);
 }
 
@@ -526,13 +528,13 @@ function providerChanged() {
 
 // A click on the x (or Delete/Backspace in the field) takes the choice back; the focus goes to the field.
 function clearProvider() {
-  const select = document.getElementById('usage-provider');
+  const select = $('usage-provider');
   select.value = '';
   providerChanged();
   select.focus();
 }
 
-document.getElementById('usage-provider').addEventListener('keydown', (e) => {
+$('usage-provider').addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && e.currentTarget.value !== '') {
     e.preventDefault();
     clearProvider();
@@ -540,9 +542,9 @@ document.getElementById('usage-provider').addEventListener('keydown', (e) => {
 });
 
 async function loadUsage() {
-  const status = document.getElementById('usage-status');
-  const provider = document.getElementById('usage-provider').value;
-  const range = document.getElementById('usage-range').value;
+  const status = $('usage-status');
+  const provider = $('usage-provider').value;
+  const range = $('usage-range').value;
   const params = new URLSearchParams();
   if (provider) params.set('provider', provider);
   if (RANGE_MS[range]) params.set('since', isoSeconds(new Date(Date.now() - RANGE_MS[range])));
@@ -554,35 +556,34 @@ async function loadUsage() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     data = await res.json();
   } catch (err) {
-    status.textContent = t('usage_failed') + err.message;
-    status.style.color = 'var(--bad)';
+    say(status, t('usage_failed') + err.message, 'bad');
     return;
   }
   status.style.color = 'var(--muted)';
 
   const totals = data.totals || {};
-  document.getElementById('usage-requests').textContent = fmtInt(totals.requests);
-  document.getElementById('usage-requests-sub').textContent =
+  $('usage-requests').textContent = fmtInt(totals.requests);
+  $('usage-requests-sub').textContent =
     fmtInt(totals.ok) + ' ok · ' + fmtInt(totals.failed) + ' ' + t('failed');
-  document.getElementById('usage-prompt-tokens').textContent = fmtInt(totals.prompt_tokens);
-  document.getElementById('usage-completion-tokens').textContent = fmtInt(totals.completion_tokens);
-  document.getElementById('usage-cost').textContent = fmtCost(totals);
-  document.getElementById('usage-cost-sub').textContent =
+  $('usage-prompt-tokens').textContent = fmtInt(totals.prompt_tokens);
+  $('usage-completion-tokens').textContent = fmtInt(totals.completion_tokens);
+  $('usage-cost').textContent = fmtCost(totals);
+  $('usage-cost-sub').textContent =
     totals.unpriced ? fmtInt(totals.unpriced) + ' ' + t('unpriced') : '';
 
   renderProviderSelect(data.by_provider);
 
-  const tbody = document.getElementById('usage-by-provider');
+  const tbody = $('usage-by-provider');
   tbody.textContent = '';
   const providers = Object.keys(data.by_provider || {}).sort();
   if (providers.length === 0) {
-    const row = document.createElement('tr');
+    const row = el('tr');
     cell(row, t('no_events'), false).colSpan = 5;
     tbody.appendChild(row);
   }
   providers.forEach((p) => {
     const g = data.by_provider[p];
-    const row = document.createElement('tr');
+    const row = el('tr');
     cell(row, p, false, true);
     cell(row, fmtInt(g.requests), true);
     cell(row, fmtInt(g.prompt_tokens), true);
@@ -591,25 +592,17 @@ async function loadUsage() {
     tbody.appendChild(row);
   });
 
-  const list = document.getElementById('usage-events');
+  const list = $('usage-events');
   list.textContent = '';
   if ((data.events || []).length === 0) {
-    const none = document.createElement('p');
-    none.className = 'muted';
-    none.textContent = t('no_events');
+    const none = el('p', 'muted', t('no_events'));
     list.appendChild(none);
   }
   (data.events || []).forEach((ev) => {
-    const line = document.createElement('div');
-    line.className = 'usage-event';
-    const ts = document.createElement('span');
-    ts.className = 'log-ts';
-    ts.textContent = formatTs(ev.ts);
-    const state = document.createElement('span');
-    state.className = ev.ok ? 'usage-ok' : 'usage-err';
-    state.textContent = ev.ok ? '✓' : '✗ ' + (ev.error_kind || t('error_short'));
-    const what = document.createElement('span');
-    what.className = 'log-msg';
+    const line = el('div', 'usage-event');
+    const ts = el('span', 'log-ts', formatTs(ev.ts));
+    const state = el('span', ev.ok ? 'usage-ok' : 'usage-err', ev.ok ? '✓' : '✗ ' + (ev.error_kind || t('error_short')));
+    const what = el('span', 'log-msg');
     what.append(
       ident(ev.provider), ' · ', ev.model ? ident(ev.model) : t('default_model'), ev.stream ? ' · stream' : '', ' · ',
       figure(fmtInt(ev.prompt_tokens)), '/', figure(fmtInt(ev.completion_tokens)), ' ' + t('tokens') + ' · ',
@@ -628,7 +621,7 @@ loadUsage();
 // The machines of testing.nvim (GET /machines, read-only). Names come from a foreign document: textContent only. Any
 // failure hides the tile (404: no testing.nvim).
 async function loadMachines() {
-  const card = document.getElementById('machines-card');
+  const card = $('machines-card');
   let data;
   try {
     const res = await api('/machines');
@@ -638,18 +631,15 @@ async function loadMachines() {
     card.hidden = true;
     return;
   }
-  const list = document.getElementById('machines-list');
+  const list = $('machines-list');
   list.textContent = '';
   (data.machines || []).forEach((m) => {
-    const li = document.createElement('li');
-    const badge = document.createElement('span');
-    badge.className = 'badge ' + ({ online: 'badge-ok', asleep: 'badge-warn', offline: 'badge-err' }[m.state] || 'badge-idle');
-    badge.textContent = t('m_' + m.state);
-    const name = document.createElement('strong');
+    const li = el('li');
+    const badge = el('span', 'badge ' + ({ online: 'badge-ok', asleep: 'badge-warn', offline: 'badge-err' }[m.state] || 'badge-idle'), t('m_' + m.state));
+    const name = el('strong');
     name.translate = false;
     name.textContent = m.label;
-    const what = document.createElement('span');
-    what.className = 'muted';
+    const what = el('span', 'muted');
     // `free` only if it answers; an open chat may be idle.
     const { what: word, repo, since } = m.current || {};
     const doing = [/^(busy|chat)$/.test(word) ? t('m_' + word, { t: formatTs(since) }) : word, repo].filter(Boolean).join(' · ');
@@ -657,9 +647,7 @@ async function loadMachines() {
     li.append(badge, name, what);
     const { runs_7d: n, green_7d: g } = m.stats || {};
     if (n !== undefined) {  // g may be missing
-      const stats = document.createElement('span');
-      stats.className = 'muted small';
-      stats.textContent = t(g === undefined ? 'm_runs_only' : 'm_runs', { n: fmtInt(n), g: fmtInt(g) });
+      const stats = el('span', 'muted small', t(g === undefined ? 'm_runs_only' : 'm_runs', { n: fmtInt(n), g: fmtInt(g) }));
       li.append(stats);
     }
     list.append(li);
@@ -712,20 +700,17 @@ function jobFromHash() {
 }
 
 function renderJobList(jobs) {
-  const list = document.getElementById('jobs-list');
-  document.getElementById('jobs-empty').hidden = jobs.length > 0;
+  const list = $('jobs-list');
+  $('jobs-empty').hidden = jobs.length > 0;
   list.replaceChildren(...jobs.toReversed().map((job) => {
-    const item = document.createElement('li');
-    const button = document.createElement('button');
+    const item = el('li');
+    const button = el('button');
     button.type = 'button';
     button.className = 'job-item';
     button.dataset.job = job.id;
     if (job.id === selectedJob) button.setAttribute('aria-current', 'true');
-    const title = document.createElement('span');
-    title.className = 'job-title';
-    title.textContent = job.title;
-    const state = document.createElement('span');
-    state.className = 'job-state muted';
+    const title = el('span', 'job-title', job.title);
+    const state = el('span', 'job-state muted');
     state.replaceChildren(ident(job.source), ' · ', ident(job.kind), ` · ${t('status_' + job.status)}`);
     button.append(title, state);
     button.addEventListener('click', () => selectJob(job.id));
@@ -749,13 +734,13 @@ async function loadJobs() {
 }
 
 function showJobStatus(job) {
-  const status = document.getElementById('job-status');
+  const status = $('job-status');
   status.style.color = job.status === 'failed' ? 'var(--bad)' : job.status === 'done' ? 'var(--ok)' : 'var(--muted)';
   status.textContent = t('job_status_' + job.status) + (job.status === 'failed' ? (job.error || '') : '');
   const busy = job.status === 'running';
-  document.getElementById('job-run').disabled = busy;
-  document.getElementById('job-stop').disabled = !busy;
-  document.getElementById('job-markdown').readOnly = busy;
+  $('job-run').disabled = busy;
+  $('job-stop').disabled = !busy;
+  $('job-markdown').readOnly = busy;
   // How it runs: Claude Code with the brief (its versions), or one answer of a model; and why, when it fell back.
   const runner = [];
   if (job.runner === 'claude-code' && job.brief) {
@@ -766,17 +751,17 @@ function showJobStatus(job) {
     runner.push(...identNodes('job_runner_model', { model: job.model }));
   }
   if (job.note) runner.push((runner.length ? ' · ' : '') + job.note);
-  document.getElementById('job-runner').replaceChildren(...runner);
-  const confirm = document.getElementById('job-confirm');
+  $('job-runner').replaceChildren(...runner);
+  const confirm = $('job-confirm');
   confirm.hidden = job.status !== 'needs_confirmation';
   if (!confirm.hidden) {
-    document.getElementById('job-confirm-text').replaceChildren(
+    $('job-confirm-text').replaceChildren(
       ...identNodes('job_private_question', { area: job.area, model: job.model || defaultModel }));
   }
 }
 
 function showJobOutput(job) {
-  const output = document.getElementById('job-output');
+  const output = $('job-output');
   output.textContent = job.output + (job.output_truncated ? '\n' + t('job_output_truncated') : '');
   output.scrollTop = output.scrollHeight;
 }
@@ -795,18 +780,18 @@ async function refreshJob(id, fillText) {
   if (!res.ok) {
     selectedJob = null;
     selectedJobData = null;
-    document.getElementById('job-detail').hidden = true;
+    $('job-detail').hidden = true;
     return;
   }
   const job = await res.json();
   selectedJobData = job;
-  document.getElementById('job-detail').hidden = false;
-  document.getElementById('job-meta').replaceChildren(
+  $('job-detail').hidden = false;
+  $('job-meta').replaceChildren(
     ...identNodes('job_meta', { task_id: job.task_id, area: job.area, source: job.source, kind: job.kind }),
     job.private ? t('job_private') : '');
   if (fillText) {
-    document.getElementById('job-markdown').value = job.markdown;
-    document.getElementById('job-model').value = job.model || '';
+    $('job-markdown').value = job.markdown;
+    $('job-model').value = job.model || '';
   }
   showJobStatus(job);
   showJobOutput(job);
@@ -853,8 +838,8 @@ async function jobChanged(id) {
 // A run is sent once: Run and "send anyway" are disabled from the click until the answer (and the job read after it)
 // is in, as the Ask panel does with setAskBusy; a second click meanwhile would post the job twice.
 function setJobSubmitting(submitting) {
-  document.getElementById('job-confirm-send').disabled = submitting;
-  document.getElementById('job-run').disabled = submitting || (!!selectedJobData && selectedJobData.status === 'running');
+  $('job-confirm-send').disabled = submitting;
+  $('job-run').disabled = submitting || (!!selectedJobData && selectedJobData.status === 'running');
 }
 
 let jobSubmitting = false;
@@ -871,15 +856,15 @@ async function postRun(confirmPrivate) {
     setJobSubmitting(false);
   }
   // The question of a private area: its button takes the focus once it is enabled again.
-  if (asksFirst) document.getElementById('job-confirm-send').focus();
+  if (asksFirst) $('job-confirm-send').focus();
 }
 
 async function postRunNow(id, confirmPrivate) {
-  const body = { markdown: document.getElementById('job-markdown').value };
-  const model = document.getElementById('job-model').value.trim();
+  const body = { markdown: $('job-markdown').value };
+  const model = $('job-model').value.trim();
   if (model) body.model = model;
   if (confirmPrivate) body.confirm_private = true;
-  const status = document.getElementById('job-status');
+  const status = $('job-status');
   try {
     const res = await api(`/jobs/${id}/run`, {
       method: 'POST',
@@ -892,13 +877,11 @@ async function postRunNow(id, confirmPrivate) {
         showJobStatus({ ...selectedJobData, status: 'needs_confirmation', model: model || defaultModel });
         return true;
       }
-      status.textContent = t('error') + ((data.error && data.error.message) || 'HTTP ' + res.status);
-      status.style.color = 'var(--bad)';
+      say(status, t('error') + ((data.error && data.error.message) || 'HTTP ' + res.status), 'bad');
       return false;
     }
   } catch (err) {
-    status.textContent = t('error') + err.message;
-    status.style.color = 'var(--bad)';
+    say(status, t('error') + err.message, 'bad');
     return false;
   }
   await refreshJob(id, false);
@@ -928,7 +911,7 @@ async function dismissJob() {
   parkedWhileHidden.delete('job');
   selectedJob = null;
   selectedJobData = null;
-  document.getElementById('job-detail').hidden = true;
+  $('job-detail').hidden = true;
   if (location.hash) history.replaceState(null, '', location.pathname);
   loadJobs();
 }
@@ -936,7 +919,7 @@ async function dismissJob() {
 // A reload (or closing the tab) with an edited job text asks first: the edit exists only in the field. The text of a job
 // that runs is read-only, and one sent is the job's text again, so neither counts.
 window.addEventListener('beforeunload', (event) => {
-  const field = document.getElementById('job-markdown');
+  const field = $('job-markdown');
   if (selectedJobData && !field.readOnly && field.value !== selectedJobData.markdown) {
     event.preventDefault();
     event.returnValue = '';
@@ -948,12 +931,12 @@ let settingsState = 'ok';
 function showTrouble(trouble) {
   settingsState = trouble ? trouble.state : 'ok';
   const reset = settingsState === 'reset';
-  document.getElementById('settings-notice').hidden = settingsState === 'ok';
-  document.getElementById('settings-confirm').hidden = !reset;
+  $('settings-notice').hidden = settingsState === 'ok';
+  $('settings-confirm').hidden = !reset;
   if (settingsState === 'ok') return;
-  document.getElementById('settings-notice-text').textContent =
+  $('settings-notice-text').textContent =
     t(`settings_${settingsState}`, { file: trouble.detail || 'config.json.corrupt-…' });
-  if (reset) document.getElementById('job-settings').open = true;
+  if (reset) $('job-settings').open = true;
 }
 
 // The two settings of the jobs; a setting an environment variable locks cannot be changed here.
@@ -966,12 +949,12 @@ async function loadJobSettings() {
     const unreadable = settingsState === 'unreadable';
     // The model of a job that names none: jobs_model (claude-code: Claude Code with the brief), else default_model.
     defaultModel = (s.jobs_model && s.jobs_model.value) || (s.default_model && s.default_model.value) || '';
-    document.getElementById('job-model').placeholder = t('job_model_placeholder', { model: defaultModel });
+    $('job-model').placeholder = t('job_model_placeholder', { model: defaultModel });
     // A field the person touched before this answer came keeps what they did.
-    const enabled = document.getElementById('jobs-enabled');
+    const enabled = $('jobs-enabled');
     if (!enabled.dataset.touched) enabled.checked = s.jobs ? s.jobs.value === 'on' : true;
     enabled.disabled = unreadable || !!(s.jobs && s.jobs.locked);
-    const areas = document.getElementById('private-areas');
+    const areas = $('private-areas');
     if (!areas.dataset.touched) areas.value = s.private_areas ? s.private_areas.value : '';
     areas.disabled = unreadable || !!(s.private_areas && s.private_areas.locked);
   } catch (_) {
@@ -983,10 +966,10 @@ async function loadJobSettings() {
 // field would still show the page's default. "confirm" saves both after a reset: a person without private areas has
 // nothing to type.
 async function saveJobSettings(which) {
-  const status = document.getElementById('job-settings-status');
+  const status = $('job-settings-status');
   const patch = {};
-  const enabled = document.getElementById('jobs-enabled');
-  const areas = document.getElementById('private-areas');
+  const enabled = $('jobs-enabled');
+  const areas = $('private-areas');
   const confirm = which === 'confirm';
   if (confirm) patch.confirm_reset = true;
   if ((confirm || which === 'jobs') && !enabled.disabled) patch.jobs = enabled.checked ? 'on' : 'off';
@@ -1000,23 +983,20 @@ async function saveJobSettings(which) {
     });
     const data = await res.json();
     if (!res.ok) {
-      status.textContent = t('error') + ((data.error && data.error.message) || 'HTTP ' + res.status);
-      status.style.color = 'var(--bad)';
+      say(status, t('error') + ((data.error && data.error.message) || 'HTTP ' + res.status), 'bad');
       return;
     }
     if (patch.private_areas !== undefined) areas.value = data.settings.private_areas.value;
     showTrouble(data.trouble);
-    status.textContent = t('job_settings_saved');
-    status.style.color = 'var(--muted)';
+    say(status, t('job_settings_saved'), 'muted');
   } catch (err) {
-    status.textContent = t('error') + err.message;
-    status.style.color = 'var(--bad)';
+    say(status, t('error') + err.message, 'bad');
   }
 }
 
 // What the person changes before the settings arrive is not overwritten by them (loadJobSettings).
 for (const fieldId of ['jobs-enabled', 'private-areas']) {
-  const field = document.getElementById(fieldId);
+  const field = $(fieldId);
   for (const kind of ['input', 'change']) {
     field.addEventListener(kind, () => {
       field.dataset.touched = '1';
@@ -1032,7 +1012,7 @@ window.addEventListener('hashchange', () => {
   // A new address with a ticket (ai-desktop opened this tab again): a page that had no valid token (none, or one of an
   // earlier start of the server, which showed the login) reads everything anew.
   if (new URLSearchParams(location.hash.slice(1)).has('ticket')) {
-    const wasLoggedOut = !sessionToken || !document.getElementById('login-banner').hidden;
+    const wasLoggedOut = !sessionToken || !$('login-banner').hidden;
     loginReady = takeTicket();
     loginReady.then((ok) => {
       if (ok && wasLoggedOut) location.reload();
@@ -1046,28 +1026,23 @@ window.addEventListener('hashchange', () => {
 });
 
 // The SSE connection
-const sseDot   = document.getElementById('sse-dot');
-const sseLabel = document.getElementById('sse-label');
-const sseStatus = document.getElementById('sse-status');
+const sseDot   = $('sse-dot');
+const sseLabel = $('sse-label');
+const sseStatus = $('sse-status');
 
-// GET /events wants the session token, which EventSource cannot send: fetch() and the "data: <json>" lines by hand
-// (as the Ask panel), connected again after a pause when the stream ends.
+// GET /events, connected again after a pause when the stream ends.
 function eventsOpened() {
   sseDot.className = 'dot active';
-  sseLabel.textContent = t('connected');
-  sseLabel.style.color = 'var(--ok)';
-  sseStatus.textContent = t('connected');
-  sseStatus.style.color = 'var(--ok)';
+  say(sseLabel, t('connected'), 'ok');
+  say(sseStatus, t('connected'), 'ok');
   setBadge('sse-badge', 'ok');
   appendLog('SYSTEM', t('dashboard_connected') + APP_NAME, 'var(--accent)');
 }
 
 function eventsLost() {
   sseDot.className = 'dot';
-  sseLabel.textContent = t('disconnected_retry');
-  sseLabel.style.color = 'var(--bad)';
-  sseStatus.textContent = t('disconnected');
-  sseStatus.style.color = 'var(--bad)';
+  say(sseLabel, t('disconnected_retry'), 'bad');
+  say(sseStatus, t('disconnected'), 'bad');
   setBadge('sse-badge', 'err');
 }
 
@@ -1076,20 +1051,8 @@ async function connectEvents() {
     const res = await api('/events');
     if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
     eventsOpened();
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let nl;
-      while ((nl = buffer.indexOf('\n')) !== -1) {
-        const line = buffer.slice(0, nl).replace(/\r$/, '');
-        buffer = buffer.slice(nl + 1);
-        if (!line.startsWith('data:')) continue;
-        try { handleEvent(JSON.parse(line.slice(5).trim())); } catch (_) {}
-      }
+    for await (const event of streamObjects(res.body)) {
+      try { handleEvent(event); } catch (_) {}
     }
   } catch (_) {
     // shown below

@@ -5,6 +5,8 @@
 :root { color-scheme: light dark; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* `hidden` wins over every rule that sets a display. */
+[hidden] { display: none !important; }
 body {
   background: var(--bg); color: var(--text);
   font-family: 'Cascadia Code', 'JetBrains Mono', monospace;
@@ -42,29 +44,29 @@ h1 { color: var(--accent); font-size: 1.1rem;
 .status-row { display: flex; gap: .5rem; align-items: center;
               padding: .3rem 0; font-size: .78rem; }
 /* A badge names its state in its word; the colour only goes with it. The tint keeps the text at 4.5:1. */
-.badge { padding: .15rem .5rem; border-radius: 4px; font-size: .68rem;
+.badge { background: color-mix(in srgb, currentColor 12%, var(--surface)); padding: .15rem .5rem; border-radius: 4px; font-size: .68rem;
          text-transform: uppercase; letter-spacing: .05em; flex-shrink: 0; }
-.badge-ok   { background: color-mix(in srgb, var(--ok) 12%, var(--surface)); color: var(--ok); }
-.badge-warn { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); color: var(--warn); }
-.badge-err  { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: var(--bad); }
+.badge-ok   { color: var(--ok); }
+.badge-warn { color: var(--warn); }
+.badge-err  { color: var(--bad); }
 /* Not checked yet: no state colour before the check. */
-.badge-idle { background: color-mix(in srgb, var(--muted) 12%, var(--surface)); color: var(--muted); }
+.badge-idle { color: var(--muted); }
 
-/* Decision Banner */
-#decision-banner {
-  display: none; margin-bottom: 1rem;
-  background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border: 1px solid var(--bad);
-  border-radius: 8px; padding: 1rem;
-  animation: pulse-border 1.5s ease-in-out infinite;
-}
-#decision-banner.visible { display: block; }
-#login-banner, #settings-notice {
+/* The banners: the login, the settings, and the decision of an agent. */
+#login-banner, #settings-notice, #decision-banner {
   margin-bottom: 1rem; padding: 1rem; border-radius: 8px;
   background: color-mix(in srgb, var(--warn) 8%, var(--surface)); border: 1px solid var(--warn);
 }
-#login-banner[hidden], #settings-notice[hidden] { display: none; }
+#login-banner h2, #settings-notice h2, #decision-banner h2 {
+  font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; margin-bottom: .5rem;
+}
 #settings-confirm { margin-top: .5rem; }
-#login-banner h2, #settings-notice h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; margin-bottom: .5rem; }
+#decision-banner {
+  display: none;
+  background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border-color: var(--bad);
+  animation: pulse-border 1.5s ease-in-out infinite;
+}
+#decision-banner.visible { display: block; }
 @keyframes pulse-border {
   0%, 100% { border-color: var(--bad); }
   50%       { border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
@@ -72,11 +74,7 @@ h1 { color: var(--accent); font-size: 1.1rem;
 @media (prefers-reduced-motion: reduce) {
   #decision-banner { animation: none; }
 }
-#decision-banner h2 {
-  color: var(--bad); font-size: .75rem;
-  text-transform: uppercase; letter-spacing: .1em;
-  margin-bottom: .5rem;
-}
+#decision-banner h2 { color: var(--bad); }
 #decision-text { color: var(--text); margin-bottom: .75rem;
                  font-size: .85rem; line-height: 1.5; }
 .btn { border: none; border-radius: 5px; padding: .4rem 1rem;
@@ -88,23 +86,18 @@ h1 { color: var(--accent); font-size: 1.1rem;
 .btn-red   { background: var(--bad); color: var(--surface); }
 .btn-red:hover:not(:disabled) { background: color-mix(in oklab, var(--bad) 85%, var(--text)); }
 
-/* Ask panel. A field is 1rem at least: a smaller one makes a phone's browser zoom in on focus. */
-@supports (resize: vertical) { #ask-prompt, #job-markdown { resize: vertical; } }
-#ask-prompt {
-  width: 100%; min-height: 70px;
-  background: var(--bg); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; padding: .6rem; font-family: inherit; font-size: 1rem;
-}
-.field-error { font-size: .8rem; color: var(--bad); margin-top: .35rem; }
-.field-error[hidden] { display: none; }
-#ask-prompt[aria-invalid="true"] { border-color: var(--bad); }
-.ask-row { display: flex; gap: .5rem; align-items: center;
-           margin-top: .6rem; flex-wrap: wrap; }
-#ask-model {
-  flex: 1; min-width: 200px;
+/* The fields. A field is 1rem at least: a smaller one makes a phone's browser zoom in on focus. */
+input:not([type]), textarea, select, .job-item {
   background: var(--bg); color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: .45rem .6rem; font-family: inherit; font-size: 1rem;
 }
+input:not([type]) { flex: 1; min-width: 200px; }
+textarea { width: 100%; min-height: 70px; padding: .6rem; }
+@supports (resize: vertical) { textarea { resize: vertical; } }
+.field-error { font-size: .8rem; color: var(--bad); margin-top: .35rem; }
+#ask-prompt[aria-invalid="true"] { border-color: var(--bad); }
+.ask-row { display: flex; gap: .5rem; align-items: center;
+           margin-top: .6rem; flex-wrap: wrap; }
 /* The main action: the accent of the app. */
 .btn-teal  { background: var(--accent); color: var(--accent-text); }
 .btn-teal:hover:not(:disabled) { background: var(--accent-hover); }
@@ -113,11 +106,12 @@ h1 { color: var(--accent); font-size: 1.1rem;
 .btn:disabled { opacity: .4; cursor: default; }
 #ask-hint { font-size: .68rem; color: var(--muted); margin-top: .4rem; }
 .backend-errors { font-size: .72rem; color: var(--warn); margin-top: .4rem; overflow-wrap: anywhere; }
-.backend-errors[hidden] { display: none; }
-#ask-status { font-size: .74rem; color: var(--muted); margin-top: .5rem; }
-#ask-output {
+/* The state and the answer of a request, in the Ask panel and of a job. */
+#ask-status, #job-status { font-size: .74rem; color: var(--muted); margin-top: .5rem; }
+#ask-output { min-height: 60px; }
+#ask-output, #job-output {
   margin-top: .5rem; background: var(--bg); border: 1px solid var(--line);
-  border-radius: 6px; padding: .75rem; min-height: 60px; max-height: 340px;
+  border-radius: 6px; padding: .75rem; max-height: 340px;
   overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   font-size: .82rem; line-height: 1.55;
 }
@@ -129,32 +123,15 @@ h1 { color: var(--accent); font-size: 1.1rem;
 #machines-list li { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: center; font-size: .78rem; }
 .job-item {
   width: 100%; text-align: left; display: flex; justify-content: space-between; gap: .75rem;
-  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
-  padding: .45rem .6rem; font-family: inherit; font-size: .78rem; cursor: pointer;
+  font-size: .78rem; cursor: pointer;
 }
 .job-item:hover { background: var(--surface-2); }
 .job-item[aria-current="true"] { border-color: var(--accent); }
 .job-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-state { flex-shrink: 0; font-size: .7rem; }
 #job-meta { margin-bottom: .4rem; }
-#job-markdown {
-  width: 100%; min-height: 160px;
-  background: var(--bg); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; padding: .6rem; font-family: inherit; font-size: 1rem;
-}
-#job-model, #private-areas {
-  flex: 1; min-width: 200px;
-  background: var(--bg); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; padding: .45rem .6rem; font-family: inherit; font-size: 1rem;
-}
+#job-markdown { min-height: 160px; }
 #job-confirm { margin-top: .6rem; padding: .6rem; border: 1px solid var(--warn); border-radius: 6px; }
-#job-status { font-size: .74rem; color: var(--muted); margin-top: .5rem; }
-#job-output {
-  margin-top: .5rem; background: var(--bg); border: 1px solid var(--line);
-  border-radius: 6px; padding: .75rem; max-height: 340px;
-  overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-  font-size: .82rem; line-height: 1.55;
-}
 #job-output:empty { display: none; }
 #job-settings { margin-top: .6rem; font-size: .75rem; }
 /* The padding makes the line a target of 24 px at least. */
@@ -164,13 +141,9 @@ h1 { color: var(--accent); font-size: 1.1rem;
 /* Usage panel */
 .usage-filters { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap;
                  margin-bottom: .75rem; }
-.usage-filters select {
-  background: var(--bg); color: var(--text); border: 1px solid var(--line);
-  border-radius: 6px; padding: .4rem .6rem; font-family: inherit; font-size: 1rem;
-}
 /* The x of a choice sits inside its border, before the arrow of the browser. */
 .clear-select { position: relative; display: inline-flex; align-items: center; max-width: 100%; }
-.usage-filters select { max-width: 100%; min-width: 0; }
+.usage-filters select { padding: .4rem .6rem; max-width: 100%; min-width: 0; }
 .usage-filters .clear-select > select.clearable { padding-right: 3rem; }
 .clear-select .clear {
   position: absolute; top: 50%; right: 1.4rem; transform: translateY(-50%);
@@ -179,7 +152,6 @@ h1 { color: var(--accent); font-size: 1.1rem;
   width: 1.5rem; height: 1.5rem; min-width: 24px; min-height: 24px; padding: 0; border: none; border-radius: 4px;
   background: none; color: var(--muted); cursor: pointer; line-height: 1;
 }
-.clear-select .clear[hidden] { display: none; }
 .clear-select .clear:hover, .clear-select .clear:focus-visible { background: var(--surface); color: var(--text); }
 .usage-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem;
               margin-bottom: .75rem; }
@@ -236,7 +208,7 @@ h1 { color: var(--accent); font-size: 1.1rem;
   body { padding: 1rem; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .usage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #ask-model, #job-model, #private-areas { min-width: 0; }
+  input:not([type]) { min-width: 0; }
   .usage-event { flex-wrap: wrap; }
   .usage-event .log-ts { min-width: 0; }
 }
