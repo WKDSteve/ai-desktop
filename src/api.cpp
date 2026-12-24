@@ -34,7 +34,11 @@ bool parse_object(const httplib::Request& req, httplib::Response& res, json& out
 // The price table sits beside the string settings: the dashboard's settings
 // view lists the latter, the usage view reads the former.
 json settings_response() {
-    return {{"settings", config::settings_json()}, {"config_dir", config::directory()}, {"prices", config::prices()}};
+    const config::Trouble trouble = config::trouble();
+    return {{"settings", config::settings_json()},
+            {"config_dir", config::directory()},
+            {"prices", config::prices()},
+            {"trouble", {{"state", config::trouble_name(trouble.state)}, {"detail", trouble.detail}}}};
 }
 
 // A usage event from a client is small by construction; anything bigger is not one.

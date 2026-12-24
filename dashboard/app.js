@@ -667,7 +667,11 @@ async function loadMachines() {
 }
 loadMachines();
 // Each read starts testing (nvim, and ssh behind it): once a minute while the page is shown, and once on coming back.
-setInterval(() => { if (!document.hidden) loadMachines(); }, 60000);
+setInterval(() => {
+  if (document.hidden) return;
+  loadMachines();
+  if (settingsState === 'unreadable') loadJobSettings();
+}, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMachines(); });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -938,36 +942,54 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 
+// Says that the defaults are in force instead of the person's settings (`trouble` of GET /settings), and what to do.
+let settingsState = 'ok';
+function showTrouble(trouble) {
+  settingsState = trouble ? trouble.state : 'ok';
+  const reset = settingsState === 'reset';
+  document.getElementById('settings-notice').hidden = settingsState === 'ok';
+  document.getElementById('settings-confirm').hidden = !reset;
+  if (settingsState === 'ok') return;
+  document.getElementById('settings-notice-text').textContent =
+    t(`settings_${settingsState}`, { file: trouble.detail || 'config.json.corrupt-…' });
+  if (reset) document.getElementById('job-settings').open = true;
+}
+
 // The two settings of the jobs; a setting an environment variable locks cannot be changed here.
 async function loadJobSettings() {
   try {
     const res = await api('/settings');
     const data = await res.json();
     const s = data.settings || {};
+    showTrouble(data.trouble);
+    const unreadable = settingsState === 'unreadable';
     // The model of a job that names none: jobs_model (claude-code: Claude Code with the brief), else default_model.
     defaultModel = (s.jobs_model && s.jobs_model.value) || (s.default_model && s.default_model.value) || '';
     document.getElementById('job-model').placeholder = t('job_model_placeholder', { model: defaultModel });
     // A field the person touched before this answer came keeps what they did.
     const enabled = document.getElementById('jobs-enabled');
     if (!enabled.dataset.touched) enabled.checked = s.jobs ? s.jobs.value === 'on' : true;
-    enabled.disabled = !!(s.jobs && s.jobs.locked);
+    enabled.disabled = unreadable || !!(s.jobs && s.jobs.locked);
     const areas = document.getElementById('private-areas');
     if (!areas.dataset.touched) areas.value = s.private_areas ? s.private_areas.value : '';
-    areas.disabled = !!(s.private_areas && s.private_areas.locked);
+    areas.disabled = unreadable || !!(s.private_areas && s.private_areas.locked);
   } catch (_) {
     // the fields keep their defaults
   }
 }
 
 // Saves the one setting that changed (`which`, the data-arg of the field): the other may not have arrived yet, and its
-// field would still show the page's default.
+// field would still show the page's default. "confirm" saves both after a reset: a person without private areas has
+// nothing to type.
 async function saveJobSettings(which) {
   const status = document.getElementById('job-settings-status');
   const patch = {};
   const enabled = document.getElementById('jobs-enabled');
   const areas = document.getElementById('private-areas');
-  if (which === 'jobs' && !enabled.disabled) patch.jobs = enabled.checked ? 'on' : 'off';
-  if (which === 'private_areas' && !areas.disabled) patch.private_areas = areas.value;
+  const confirm = which === 'confirm';
+  if (confirm) patch.confirm_reset = true;
+  if ((confirm || which === 'jobs') && !enabled.disabled) patch.jobs = enabled.checked ? 'on' : 'off';
+  if ((confirm || which === 'private_areas') && !areas.disabled) patch.private_areas = areas.value;
   if (Object.keys(patch).length === 0) return;
   try {
     const res = await api('/settings', {
@@ -981,7 +1003,8 @@ async function saveJobSettings(which) {
       status.style.color = 'var(--bad)';
       return;
     }
-    if (which === 'private_areas') areas.value = data.settings.private_areas.value;
+    if (patch.private_areas !== undefined) areas.value = data.settings.private_areas.value;
+    showTrouble(data.trouble);
     status.textContent = t('job_settings_saved');
     status.style.color = 'var(--muted)';
   } catch (err) {

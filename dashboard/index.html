@@ -29,6 +29,12 @@
   <h2 data-i18n="login_title"></h2>
   <p data-i18n="login_hint"></p>
 </div>
+<!-- Shown while config.json cannot be read, or after it was not valid and the defaults took its place. -->
+<div id="settings-notice" role="alert" hidden>
+  <h2 data-i18n="settings_lost"></h2>
+  <p id="settings-notice-text"></p>
+  <button class="btn btn-muted" id="settings-confirm" data-on-click="saveJobSettings" data-arg="confirm" data-i18n="settings_confirm"></button>
+</div>
 <!-- Decision Banner (Hard Stop) -->
 <div id="decision-banner">
   <h2 data-i18n="decision_title"></h2>

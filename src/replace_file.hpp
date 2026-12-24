@@ -46,4 +46,8 @@ Read read(const std::filesystem::path& path, std::string& text, bool patient = t
 // `aside`. Returns "" or why it failed; the file is then still in its place.
 std::string set_aside(const std::filesystem::path& path, std::filesystem::path& aside);
 
+// Is there a file beside `path` that set_aside() once moved away? `name` gets the newest one's file name; it stays
+// empty when the folder is there and cannot be listed, which counts as yes.
+bool was_set_aside(const std::filesystem::path& path, std::string& name);
+
 }  // namespace ai_desktop::files

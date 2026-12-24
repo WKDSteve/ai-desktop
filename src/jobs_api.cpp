@@ -626,6 +626,30 @@ void spawn_run(const HooksPtr& hooks, const std::string& id, std::uint64_t run) 
     }).detach();
 }
 
+// Does the job count as private now? A draft is made before its area is chosen: the strictest class holds (a local
+// model, or the person's yes).
+bool private_now(const jobs::Request& request) {
+    return request.kind == draft::kKind || jobs::is_private(request.area, request.private_hint);
+}
+
+// A job as the routes show it: one that waits is judged by the settings of now, not of when it came.
+json shown(jobs::Job job, bool with_text) {
+    if (job.status == jobs::Status::Prefilled || job.status == jobs::Status::NeedsConfirmation) {
+        job.is_private = private_now(job.request);
+    }
+    return jobs::to_json(job, with_text);
+}
+
+// Without its settings ai-desktop does not know which areas are private, nor whether jobs are taken at all: none is
+// taken or started, whatever the person confirms. Empty when they can be read.
+std::string refused_by_settings() {
+    if (config::trouble().state != config::Trouble::State::unreadable) {
+        return "";
+    }
+    return "ai-desktop cannot read its settings (config.json) and does not know which areas are private, so it takes "
+           "and starts no job until it can; is another program holding the file?";
+}
+
 // Runs a job with `model` if the rule of private areas lets it; else holds it for the person. Returns the status
 // to answer with (0 = ok).
 config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const std::string& model, bool confirmed,
@@ -634,13 +658,26 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const s
     if (!job) {
         return {404, "no such job"};
     }
+    if (const std::string why = refused_by_settings(); !why.empty()) {
+        return {503, why};
+    }
+    // Judged now: the settings may have changed (or come back) since the job was taken.
+    const bool is_private = private_now(job->request);
+    jobs::store().set_private(id, is_private);
     // run_image sends an image model of OpenAI to OpenAI whatever models::resolve says, so such a model is never
-    // local here: neither a custom model of that id nor AI_DESKTOP_PREFIXES_OPENAI may skip the question.
-    const bool local = models::resolve(model).local && !image::is_openai_model(model);
-    if (!confirmed && !jobs::may_send(job->is_private, local)) {
+    // local here: neither a custom model of that id nor AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same
+    // holds for claude-code, which runs Claude Code whatever AI_DESKTOP_PREFIXES_CLAUDE says.
+    const bool local =
+        models::resolve(model).local && !image::is_openai_model(model) && !agent::is_agent_model(model);
+    if (!confirmed && !jobs::may_send(is_private, local)) {
         // hold() refuses a job that runs (also one started since the get() above); only a held job is announced.
         if (jobs::store().hold(id, model).ok()) {
             hooks->event("job", "jobs", id);
+        }
+        if (config::trouble().state == config::Trouble::State::reset) {
+            return {409, "the settings of ai-desktop were not valid and were reset, so every job counts as private until "
+                         "they are saved again in its dashboard: it goes to a local model only, or after you "
+                         "confirmed it"};
         }
         return {409, "the area '" + job->request.area +
                          "' is private: it goes to a local model only, or after you confirmed it"};
@@ -705,6 +742,10 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, 429, "too many jobs; try again later");
             return;
         }
+        if (const std::string why = refused_by_settings(); !why.empty()) {
+            api::send_error(res, 503, why);
+            return;
+        }
         if (config::effective("jobs") != "on") {
             api::send_error(res, 403, "jobs from other apps are turned off in the settings of ai-desktop");
             return;
@@ -715,9 +756,8 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, st.http, st.message);
             return;
         }
-        // A draft is made before its area is chosen: the strictest class holds (a local model, or the person's yes).
         const bool is_draft = request.kind == draft::kKind;
-        const bool is_private = is_draft || jobs::is_private(request.area, request.private_hint);
+        const bool is_private = private_now(request);
         const bool run = request.mode == jobs::Mode::Run;
         // A picture is answered to the app that asked, as a draft is.
         const bool to_caller = is_draft || request.kind == image::kKind;
@@ -750,7 +790,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         }
         json list = json::array();
         for (const auto& job : jobs::store().list()) {
-            list.push_back(jobs::to_json(job, false));
+            list.push_back(shown(job, false));
         }
         api::send_json(res, 200, {{"jobs", list}, {"enabled", config::effective("jobs") == "on"}});
     });
@@ -764,7 +804,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, 404, "no such job");
             return;
         }
-        api::send_json(res, 200, jobs::to_json(*job, true));
+        api::send_json(res, 200, shown(*job, true));
     });
 
     // {model?, markdown?, confirm_private?}: the dashboard runs a job, with the text as the person left it.
@@ -825,7 +865,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, 404, "no such job");  // put away while it started
             return;
         }
-        api::send_json(res, 200, jobs::to_json(*job, true));
+        api::send_json(res, 200, shown(*job, true));
     });
 
     server.Delete(std::string("/jobs/") + kIdPattern, [hooks](const httplib::Request& req, httplib::Response& res) {
@@ -914,7 +954,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             api::send_error(res, 404, "no such job");
             return;
         }
-        api::send_json(res, 200, jobs::to_json(*job, true));
+        api::send_json(res, 200, shown(*job, true));
     });
 }
 

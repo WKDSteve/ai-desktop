@@ -222,6 +222,23 @@ json fresh_doc() {
     return json{{"version", kVersion}, {"settings", json::object()}};
 }
 
+// The mark of Trouble::State::reset, beside "settings": the file name of the backup. Every save carries it along until
+// the person saves the settings that protect. Without a config.json (the mark could not be written) the backup beside
+// its place says the same.
+constexpr const char* kResetMark = "settings_reset";
+
+Status save_locked();
+
+// Caller holds g_mutex. The defaults are in force though there were settings: remembered on disk at once; when that
+// fails, the next start sees the backup without a config.json and comes here again.
+void mark_reset_locked(const std::string& backup) {
+    g_problem.clear();
+    g_doc[kResetMark] = backup;
+    if (const Status saved = save_locked(); !saved.ok()) {
+        std::cerr << "ai-desktop: " << saved.message << "\n";
+    }
+}
+
 // Caller holds g_mutex. The file is in its place and its content is not in g_doc: said once, and nothing is written.
 void keep_file_locked(const std::string& problem) {
     if (g_problem != problem) {
@@ -246,6 +263,9 @@ void load_locked() {
     }
     if (got == files::Read::missing) {
         g_problem.clear();
+        if (std::string backup; files::was_set_aside(path, backup)) {
+            mark_reset_locked(backup);
+        }
         return;
     }
     json parsed = json::parse(text, nullptr, false);
@@ -259,7 +279,7 @@ void load_locked() {
         }
         std::cerr << "ai-desktop: " << path.u8string() << " is not valid; moved it to " << aside.u8string()
                   << ", using defaults\n";
-        g_problem.clear();
+        mark_reset_locked(aside.filename().u8string());
         return;
     }
 
@@ -615,6 +635,13 @@ Status update_settings(const json& patch) {
     for (const auto& item : patch.items()) {
         const std::string& key = item.key();
         const json& raw = item.value();
+        if (key == "confirm_reset") {
+            if (raw != true) {
+                return {400, "confirm_reset: expected true"};
+            }
+            next.erase(kResetMark);
+            continue;
+        }
         if (key == "prices") {
             Status applied = apply_prices(next["settings"], raw);
             if (!applied.ok()) {
@@ -628,6 +655,9 @@ Status update_settings(const json& patch) {
         }
         if (env_value(def->env)) {
             return {409, key + " is set by the environment variable " + def->env + " and cannot be changed here"};
+        }
+        if (key == "private_areas") {
+            next.erase(kResetMark);
         }
         if (raw.is_null()) {
             next["settings"].erase(key);
@@ -678,6 +708,27 @@ json prices() {
         }
     }
     return table;
+}
+
+Trouble trouble() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ensure_loaded_locked();
+    if (!g_problem.empty()) {
+        return {Trouble::State::unreadable, g_problem};
+    }
+    if (const auto mark = g_doc.find(kResetMark); mark != g_doc.end()) {
+        return {Trouble::State::reset, mark->is_string() ? mark->get<std::string>() : ""};
+    }
+    return {};
+}
+
+const char* trouble_name(Trouble::State state) {
+    switch (state) {
+        case Trouble::State::ok: return "ok";
+        case Trouble::State::unreadable: return "unreadable";
+        case Trouble::State::reset: return "reset";
+    }
+    return "unreadable";
 }
 
 json snapshot() {

@@ -82,7 +82,8 @@ std::vector<std::string> private_areas();
 // Validates the value of the setting "private_areas"; normalises it in place (trimmed names, one comma between).
 config::Status normalize_private_areas(std::string& value);
 
-// Does the request's area count as private (named in the settings, or the caller said so)?
+// Does the request's area count as private (named in the settings, or the caller said so)? Every area does while the
+// settings are not the person's (config::trouble()): which ones are private is not known then.
 bool is_private(const std::string& area, bool private_hint);
 
 // May a job of this area go to this model without asking? A private area only to a local model.
@@ -138,6 +139,8 @@ public:
     // Marks a job that waits for the person (a private area and a model that is not local). 404 unknown, 409 when
     // it runs (a running job is never put back to waiting: a second start would run it twice).
     config::Status hold(const std::string& id, const std::string& model);
+    // Judges a job that does not run anew (is_private); one that runs keeps what it was started with.
+    void set_private(const std::string& id, bool is_private);
     // Appends to the output of a running job (cut at kMaxOutputBytes). False when the job is gone or no longer runs
     // (cancelled): the run may stop.
     // Only for the current run: a cancelled run's thread, still ending, must not write into a run started since.

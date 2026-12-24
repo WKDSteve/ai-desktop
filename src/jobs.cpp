@@ -316,7 +316,7 @@ config::Status normalize_private_areas(std::string& value) {
 }
 
 bool is_private(const std::string& area, bool private_hint) {
-    if (private_hint) {
+    if (private_hint || !config::trouble().ok()) {
         return true;
     }
     // Without regard to case: an area is a folder of the vault, and on Windows and macOS "Kunde" and "kunde" are the
@@ -532,6 +532,13 @@ config::Status Store::hold(const std::string& id, const std::string& model) {
     job->model = model;
     job->updated = usage::now_iso8601();
     return {};
+}
+
+void Store::set_private(const std::string& id, bool is_private) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (Job* job = find_locked(id); job && job->status != Status::Running) {
+        job->is_private = is_private;
+    }
 }
 
 bool Store::append(const std::string& id, std::uint64_t run, const std::string& delta) {

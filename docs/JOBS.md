@@ -72,7 +72,7 @@ that is not local; the job waits in the dashboard, `note` says why). A `run` whi
 | `415` | `Content-Type` is not `application/json` |
 | `429` | more than 10 jobs in a minute (`Retry-After` in seconds; `AI_DESKTOP_JOBS_PER_MINUTE` sets 1-1000) |
 | `400` | a field is missing, of the wrong type, too long or holds a refused character |
-| `503` | ai-desktop could not write its control secret at start, so it takes no job |
+| `503` | ai-desktop could not write its control secret at start, or cannot read its settings now (see "When the settings are lost"), so it takes no job |
 
 ### The routes of the dashboard
 
@@ -441,6 +441,32 @@ yes sends it (`confirm_private`). Nobody else can answer the question: the run r
 token or the control secret, which neither a web page nor a program of another account has. A program of the person
 has the secret (see the threat model), so the question protects against pages, other accounts and mistakes, not
 against a program of the person that means harm.
+
+Whether a job is private is judged when it starts, by the settings of that moment, not of when it came: an area made
+private meanwhile holds the jobs that wait. `claude-code` is never local, whatever `AI_DESKTOP_PREFIXES_CLAUDE` says.
+
+## When the settings are lost
+
+Without the settings of the person ai-desktop does not know which areas are private, whether jobs are taken and which
+models are their own. The defaults would protect less than what was set, so two cases have rules of their own. A new
+installation without a `config.json` is neither of them.
+
+**`config.json` cannot be read** (another program holds it, a missing right). Nothing is written over it, and it counts
+again as soon as it can be read, without a restart. Until then:
+
+- `POST /jobs` and `POST /jobs/<id>/run` answer `503`, also with `confirm_private`; a job that waits stays as it is;
+- `/ask` and `/ask/stream` ask local models only, else `503` with a sentence that says why (on the stream the same
+  sentence as an `error` event, since its clients read nothing else);
+- `PUT /settings` answers `500`.
+
+**`config.json` was not valid.** It is moved to `config.json.corrupt-<time>` beside it and the defaults take its place.
+Every job then counts as private: it goes to a local model, or after a yes. This holds over a restart (the key
+`settings_reset` in the new `config.json`, or the backup alone when that could not be written) and ends when the person
+saves `private_areas`, or sends `"confirm_reset": true` with `PUT /settings`, as the button of the dashboard does.
+Saving any other setting does not end it. `/ask` works as usual in this case.
+
+The dashboard shows a notice in both. `GET /settings` has `trouble`: `{"state": "ok" | "unreadable" | "reset",
+"detail": "<the reason, or the name of the backup>"}`, `/health` the state alone as `settings_state`.
 
 ## Settings
 

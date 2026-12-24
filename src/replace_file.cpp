@@ -169,6 +169,9 @@ Read read_once(const fs::path& path, std::string& text) {
     if (status.type() == fs::file_type::not_found) {
         return Read::missing;
     }
+    if (status.type() == fs::file_type::directory) {
+        return Read::unreadable;  // some systems open a folder and read nothing from it
+    }
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         return Read::unreadable;
@@ -213,6 +216,27 @@ std::string set_aside(const fs::path& path, fs::path& aside) {
     }
     fs::rename(path, aside, ec);
     return ec ? "cannot move " + path.u8string() + " aside: " + ec.message() : "";
+}
+
+bool was_set_aside(const fs::path& path, std::string& name) {
+    name.clear();
+    const std::string start = path.filename().u8string() + ".corrupt-";
+    std::error_code ec;
+    fs::directory_iterator it(path.parent_path(), ec);
+    if (ec) {
+        std::error_code ignored;
+        return fs::status(path.parent_path(), ignored).type() != fs::file_type::not_found;
+    }
+    for (const fs::directory_iterator end; it != end; it.increment(ec)) {
+        if (ec) {
+            return true;
+        }
+        const std::string found = it->path().filename().u8string();
+        if (found.rfind(start, 0) == 0 && found > name) {
+            name = found;
+        }
+    }
+    return ec || !name.empty();
 }
 
 }  // namespace ai_desktop::files

@@ -41,4 +41,14 @@ describe("a private job on an Ollama model", () => {
       assert.notEqual((await post(host)).status, "needs_confirmation", host);
     }
   });
+
+  it("is held on claude-code, whatever the prefixes of the cloud models say", async () => {
+    const server = await startServer({ env: { AI_DESKTOP_PREFIXES_CLAUDE: "other-" } });
+    try {
+      const res = await server.post("/jobs", { ...TASK, model: "claude-code" });
+      assert.equal(res.json.status, "needs_confirmation", res.text);
+    } finally {
+      await server.stop();
+    }
+  });
 });

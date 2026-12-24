@@ -84,6 +84,12 @@ const STRINGS = {
     private_areas: 'Private Bereiche:',
     private_areas_placeholder: 'Bereiche, durch Komma getrennt',
     job_settings_saved: 'Gespeichert.',
+    settings_lost: 'Deine Einstellungen gelten nicht',
+    settings_unreadable: 'config.json ist nicht lesbar (hält ein anderes Programm sie offen?). Bis sie es ist, nimmt ' +
+      'ai-desktop keine Aufträge an, und nur lokale Modelle antworten.',
+    settings_reset: 'config.json war ungültig und liegt jetzt als {file} im Konfigurationsordner. Trage unten bei den ' +
+      'Aufträgen deine privaten Bereiche neu ein und speichere. Bis dahin gilt jeder Auftrag als privat.',
+    settings_confirm: 'Auftragseinstellungen speichern',
     login_title: 'Nicht angemeldet',
     login_hint: 'Öffne das Dashboard über das Tray-Symbol von ai-desktop, die Kachel im Hub, ai-desktop open, ' +
       'den Link in seiner Konsole (Dashboard: …#ticket=…) oder einen Auftrag; nach einem Neustart von ai-desktop gilt ' +
@@ -188,6 +194,12 @@ const STRINGS = {
     private_areas: 'Private areas:',
     private_areas_placeholder: 'areas, separated by commas',
     job_settings_saved: 'Saved.',
+    settings_lost: 'Your settings are not in force',
+    settings_unreadable: 'config.json cannot be read (is another program holding it?). Until it can, ai-desktop takes ' +
+      'no jobs, and only local models answer.',
+    settings_reset: 'config.json was not valid and is now {file} in the configuration folder. Enter your private areas ' +
+      'again below, at the jobs, and save. Until then every job counts as private.',
+    settings_confirm: 'Save job settings',
     login_title: 'Not logged in',
     login_hint: 'Open the dashboard from the tray icon of ai-desktop, its tile in the hub, ai-desktop open, the link ' +
       'in its console (Dashboard: …#ticket=…) or a job; after ai-desktop started again, the old login no longer holds.',

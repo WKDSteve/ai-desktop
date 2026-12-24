@@ -133,6 +133,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_paths.cpp
         tests/unit/test_process.cpp
         tests/unit/test_replace_file.cpp
+        tests/unit/test_settings_trouble.cpp
         tests/unit/test_review.cpp
         tests/unit/test_draft.cpp
         tests/unit/test_image.cpp

@@ -60,6 +60,8 @@ nlohmann::json settings_json();
 // All-or-nothing: either every key validates and the file is written, or nothing
 // changes. 400 for an unknown key or an invalid value, 409 for a key that an
 // environment variable locks, 500 if the file cannot be written.
+// "private_areas", or "confirm_reset": true (for a person without private areas), also ends Trouble::State::reset;
+// saving anything else does not.
 // The key "prices" takes an object instead of a string (see prices() below):
 // {"<model>": {"input_per_mtok": number, "output_per_mtok": number}}, where a
 // model set to null drops the stored entry; null for the whole key drops them all.
@@ -72,6 +74,21 @@ Status update_settings(const nlohmann::json& patch);
 // holds the string settings; the API reports it beside them.
 nlohmann::json prices();
 nlohmann::json default_prices();
+
+// Whether the settings in force are the person's. Not `ok` means that a setting which protects (private_areas, jobs)
+// may have been set and is not known, so the callers act as if it had been (docs/JOBS.md "When the settings are lost").
+struct Trouble {
+    enum class State {
+        ok,          // read, or a new installation without a config.json
+        unreadable,  // config.json is there and cannot be used now: the defaults stand in, nothing is saved
+        reset,       // config.json was not valid and was moved aside: the defaults hold until the person saves them
+    };
+    State state = State::ok;
+    std::string detail;  // unreadable: why (with the path); reset: the file name of the backup, "" when not known
+    bool ok() const { return state == State::ok; }
+};
+Trouble trouble();
+const char* trouble_name(Trouble::State state);  // "ok", "unreadable", "reset"
 
 // Copy of the whole document (settings plus whatever other modules store).
 nlohmann::json snapshot();

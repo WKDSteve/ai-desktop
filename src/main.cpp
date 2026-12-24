@@ -198,6 +198,20 @@ std::vector<std::string> chain_of(const json& body) {
     return {};
 }
 
+// Why /ask answers nothing now, or "": while config.json cannot be read, a model the person made local may resolve to a
+// cloud provider, so only what stays on this machine is asked. The sentence reaches the person through the client.
+std::string refused_by_settings(const std::string& model, const std::vector<std::string>& chain) {
+    if (ai_desktop::config::trouble().state != ai_desktop::config::Trouble::State::unreadable) {
+        return "";
+    }
+    const auto local = [](const std::string& name) { return ai_desktop::models::resolve(name).local; };
+    if (chain.empty() ? local(model) : std::all_of(chain.begin(), chain.end(), local)) {
+        return "";
+    }
+    return "ai-desktop cannot read its settings (config.json) and does not know what may leave this machine, so only "
+           "local models answer until it can; is another program holding the file?";
+}
+
 json attempts_json(const std::vector<ai_desktop::fallback::Attempt>& failed) {
     json out = json::array();
     for (const auto& attempt : failed) {
@@ -992,6 +1006,8 @@ int main(int argc, char** argv) {
         // Who answers: the same app, version and instance as hub.json, so a client of the family can tell
         // that the server on this port is the one the file names.
         body["app"] = ai_desktop::family::kApp;
+        // "ok", "unreadable" or "reset" (config.hpp, Trouble); the reason names a path, so only GET /settings has it.
+        body["settings_state"] = ai_desktop::config::trouble_name(ai_desktop::config::trouble().state);
         body["version"] = AI_DESKTOP_VERSION;
         body["instance"] = g_instance;
         res.set_content(body.dump(), "application/json");
@@ -1016,6 +1032,11 @@ int main(int argc, char** argv) {
         int timeout_ms     = body.value("timeout_ms", default_timeout_for(model));
 
         const auto chain = chain_of(body);
+        if (const auto refusal = refused_by_settings(model, chain); !refusal.empty()) {
+            send_json_error(res, 503, refusal);
+            record_usage(model, false, started, false, error_kind_for(refusal), 0, 0);
+            return;
+        }
         ai_desktop::fallback::Outcome outcome;
         ai_desktop::AskResult result;
         if (chain.empty()) {
@@ -1080,10 +1101,13 @@ int main(int argc, char** argv) {
         const auto chain = chain_of(body);
         const bool has_timeout = body.contains("timeout_ms");
         const int cooldown_s = ai_desktop::config::fallback_cooldown_seconds();
+        // Sent as an event of the stream like every other failure: the clients read nothing else from this route.
+        const std::string refusal = refused_by_settings(model, chain);
 
         res.set_chunked_content_provider(
             "text/event-stream",
-            [prompt, system, model, timeout_ms, started, chain, has_timeout, cooldown_s](size_t, httplib::DataSink& sink) {
+            [prompt, system, model, timeout_ms, started, chain, has_timeout, cooldown_s,
+             refusal](size_t, httplib::DataSink& sink) {
                 auto write_event = [&sink](const json& payload) {
                     std::string data = "data: " + payload.dump() + "\n\n";
                     sink.write(data.c_str(), data.size());
@@ -1100,7 +1124,9 @@ int main(int argc, char** argv) {
                     std::string err;
                     std::string used = model;
                     std::string from;
-                    if (chain.empty()) {
+                    if (!refusal.empty()) {
+                        err = refusal;
+                    } else if (chain.empty()) {
                         err = route_ask_stream(
                             prompt, system, model, timeout_ms,
                             [&](const std::string& delta) {
