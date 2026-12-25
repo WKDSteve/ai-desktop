@@ -19,7 +19,7 @@ test.beforeEach(async () => {
   asked = 0;
   ollama = http.createServer((req, res) => {
     req.resume();
-    if (req.url !== '/api/generate') return res.end('{"models":[]}');
+    if (req.url !== '/api/generate') return res.end('{"models":[{"name":"llama3.1:8b"}]}');
     asked += 1;
     return res.end(JSON.stringify({ response: 'all quiet', done: true }) + '\n');
   });

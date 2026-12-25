@@ -26,7 +26,9 @@ describe("project profile", () => {
       req.on("end", () => {
         const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
         seen.push({ url: req.url, body });
-        if (req.url === "/api/chat") {
+        if (req.url === "/api/tags") {
+          res.end(JSON.stringify({ models: [{ name: "steady" }] }));
+        } else if (req.url === "/api/chat") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ message: { content: "ok" }, done: true }) + "\n");
         } else if (body.stream) {
@@ -110,7 +112,7 @@ describe("project profile", () => {
         assert.match(res.json.error.message, /private area/);
       }
     }
-    assert.equal(seen.length, 0);
+    assert.deepEqual(seen.filter((s) => s.url !== "/api/tags"), []); // Ollama is asked for its list only
     const local = await server.post("/ask", { prompt: "hi", model: "steady", project: secretProject });
     assert.equal(local.status, 200, local.text);
   });

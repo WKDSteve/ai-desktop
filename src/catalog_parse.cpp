@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <vector>
 
 #include "models.hpp"
@@ -169,24 +170,44 @@ bool is_installed_model(const json& tags, const std::string& name) {
     return false;
 }
 
+namespace {
+
+// One spelling for all that Ollama takes for the same model.
+std::string full_name(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    if (const auto scheme = text.find("://"); scheme != std::string::npos) {
+        text.erase(0, scheme + 3);
+    }
+    const auto slash = text.rfind('/');
+    if (text.find(':', slash == std::string::npos ? 0 : slash) == std::string::npos) text += ":latest";
+    const auto parts = std::count(text.begin(), text.end(), '/');
+    if (parts == 0) text = "library/" + text;
+    if (parts <= 1) text = "registry.ollama.ai/" + text;
+    return text;
+}
+
+// The entries of `tags` that are this model.
+std::vector<json> listed(const json& tags, const std::string& name) {
+    std::vector<json> out;
+    if (!name.empty() && tags.is_object() && tags.contains("models") && tags["models"].is_array()) {
+        const std::string wanted = full_name(name);
+        std::copy_if(tags["models"].begin(), tags["models"].end(), std::back_inserter(out),
+                     [&](const json& model) { return full_name(tag_name(model)) == wanted; });
+    }
+    return out;
+}
+
+}  // namespace
+
+bool is_listed_model(const json& tags, const std::string& name) {
+    return !listed(tags, name).empty();
+}
+
 bool is_remote_model(const json& tags, const std::string& name) {
-    if (!tags.is_object() || !tags.contains("models") || !tags["models"].is_array()) {
-        return false;
-    }
-    // Ollama does not tell names apart by their case.
-    const auto full = [](std::string text) {
-        for (char& c : text) {
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        }
-        const auto slash = text.rfind('/');
-        return text.find(':', slash == std::string::npos ? 0 : slash) == std::string::npos ? text + ":latest" : text;
-    };
-    for (const auto& model : tags["models"]) {
-        if (full(tag_name(model)) == full(name) && runs_elsewhere(model, name)) {
-            return true;
-        }
-    }
-    return false;
+    const auto found = listed(tags, name);
+    return std::any_of(found.begin(), found.end(), [&](const json& model) { return runs_elsewhere(model, name); });
 }
 
 std::string pick_installed_model(const json& tags, const std::string& preferred) {

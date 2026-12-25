@@ -33,7 +33,7 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
-        if (req.method === "GET") return res.end('{"models":[]}');
+        if (req.method === "GET") return res.end('{"models":[{"name":"house"},{"name":"llama3.1:8b"},{"name":"claude-opus-merge:7b"}]}');
         asked += 1;
         if (req.url === "/api/generate") {
           const text = JSON.stringify({ response: "here", done: true });
@@ -275,6 +275,8 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
         });
         assert.equal(made.status, 201, made.text);
         const at = `/jobs/${made.json.job_id}`;
+        // A draft is private: the first one is held for the question the yes belongs to.
+        if (kind === "draft-task") assert.equal((await other.post(`${at}/run`, { model: "claude-code" })).status, 409);
         const run = await other.post(`${at}/run`, { model: "claude-code", confirm_private: true, confirm_rule: true });
         assert.equal(run.status < 300, true, run.text);
         let shown;

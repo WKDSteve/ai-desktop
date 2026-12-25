@@ -6,6 +6,7 @@
 #include <string>
 
 #include "model_client.hpp"
+#include "models.hpp"
 
 // Minimal client for Ollama's local REST API (POST /api/generate), used to
 // back ai-desktop's /ask and /ask/stream endpoints (phase 1 of the
@@ -47,10 +48,10 @@ struct DefaultModel {
 };
 DefaultModel default_model_info();
 
-// Whether Ollama passes this model ("" = default_model()) on to another host: "remote_host" of its entry in GET
-// /api/tags, which it has for a model of Ollama's cloud whatever name it was given. While Ollama does not answer, what
-// it said last counts; before its first answer nothing is known and it is false (the name still counts, models.hpp).
-bool runs_elsewhere(const std::string& model);
+// Where this model ("" = default_model()) runs: elsewhere with a "remote_host" in its entry of GET /api/tags, which it
+// has for a model of Ollama's cloud whatever name it was given; here only when the entry is there without one. Kept:
+// while Ollama does not answer, what it said last counts. Now: it is asked, with more patience, and no answer is unknown.
+models::Place place_of(const std::string& model, models::Look look);
 
 // Blocking, non-streaming call to /api/generate. Ollama drops the beginning of a prompt that is larger than the context
 // and answers from the rest, without a word; with `whole_prompt` it refuses such a prompt instead ("truncate": false).

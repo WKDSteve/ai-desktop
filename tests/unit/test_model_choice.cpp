@@ -105,7 +105,12 @@ TEST(model_choice_a_chain_leaves_this_machine_only_after_a_yes) {
     CHECK_EQ(chain("kein lokales Modell bis Montag", models), std::string("refused: unread"));
     const auto refused = mc::for_chain(mr::parse("kein lokales Modell"), models, false, false).refused;
     CHECK_EQ(refused.starts, std::string("claude-opus-5-5"));
-    CHECK(refused.refusal.find("claude-opus-5-5 is next") != std::string::npos);
+    CHECK(refused.refusal.find("not on this machine: claude-opus-5-5") != std::string::npos);
+    // The question names what a yes starts: every model, the preferred one first.
+    const std::vector<std::string> three = {"", "gpt-5", "claude-opus-5-5"};
+    const auto asked = mc::for_chain(mr::parse("kein lokales Modell, bevorzugt Opus"), three, false, false).refused;
+    CHECK_EQ(asked.starts, std::string("claude-opus-5-5, gpt-5"));
+    CHECK_EQ(chain("kein lokales Modell, bevorzugt Opus", three, false, true), std::string("claude-opus-5-5 gpt-5"));
     // One in the cloud was first anyway; what is behind the local one stays out.
     CHECK_EQ(chain("kein lokales Modell", {"gpt-5-mini", "", "claude-opus-5-5"}), std::string("gpt-5-mini"));
     CHECK_EQ(chain("kein GPT, kein lokales Modell", {"gpt-5-mini", "", "claude-opus-5-5"}), std::string("refused: off"));

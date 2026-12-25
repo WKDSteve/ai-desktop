@@ -511,10 +511,13 @@ tasks go to a local model only: a custom model on a loopback address, or a model
 loopback host (`localhost` in any case, `127.0.0.0/8` written as four numbers, `::1`, with or without scheme and
 port). With `ollama_host` on another machine, `0.0.0.0` or a value that cannot be read, Ollama's models are not local
 and a private task is held like one for a cloud model. An SSH tunnel to another machine looks like loopback and counts
-as local: it cannot be told apart from here. A request may also say `"private":
+as local, and so does a proxy or a second Ollama on another port of this machine that passes requests on: neither can be
+told apart from here. A request may also say `"private":
 true`. A private job that is to run on any other model is held (`needs_confirmation`); the dashboard asks
-"The area ... is private. The model ... does not run locally: shall the task go there anyway?", and only the answer
-yes sends it (`confirm_private`). Nobody else can answer the question: the run route wants the dashboard's session
+"The area ... is private. ... is not known to run locally: shall the task go there anyway?", and only the answer
+yes sends it (`confirm_private`). The yes is one to the model the job was held for (`model` of the job): without a `model`
+in the answer that one runs, and with another one that is not local the job is held for it and the question comes again.
+Nobody else can answer the question: the run route wants the dashboard's session
 token or the control secret, which neither a web page nor a program of another account has. A program of the person
 has the secret (see the threat model), so the question protects against pages, other accounts and mistakes, not
 against a program of the person that means harm.
@@ -529,8 +532,9 @@ For "local" only the text of the setting counts, never what the name resolves to
 not local. `claude-code` is never local, whatever `AI_DESKTOP_PREFIXES_CLAUDE` says.
 
 A model that Ollama passes on to its own cloud is not local either: its tag is `cloud` or ends in `-cloud`, or Ollama names
-a `remote_host` for it in `GET /api/tags`, whatever name it was given (kept for 15 s; while Ollama does not answer, what it
-said last counts, and before its first answer only the name).
+a `remote_host` for it in `GET /api/tags`, whatever name it was given. Before a private text goes out Ollama is asked for its list at
+that moment (4 s at most). When it does not answer, or does not list the model, nobody knows where it runs, and that
+counts as not local: the job waits for a yes.
 
 ## When the settings are lost
 

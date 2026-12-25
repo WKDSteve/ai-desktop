@@ -94,15 +94,15 @@ long long context_length_of(const json& record) {
     return tokens >= 1 && tokens <= kMaxContextLength ? tokens : 0;
 }
 
-std::function<bool(const std::string&)>& hosted_check() {
-    static std::function<bool(const std::string&)> check;
-    return check;
+std::function<Place(const std::string&, Look)>& place_of() {
+    static std::function<Place(const std::string&, Look)> ask;
+    return ask;
 }
 
 // A model that Ollama passes on to its cloud leaves this machine, though the Ollama that is asked runs on it. It counts
 // as well behind a custom entry for the OpenAI-compatible API of an Ollama. Not inside config::inspect(): it asks the
 // settings, and Ollama.
-void find_hosted(Route& route) {
+void find_hosted(Route& route, Look look) {
     const bool ollama = route.provider == providers::kLocal;
     if (!ollama && !route.local) {
         return;
@@ -112,10 +112,15 @@ void find_hosted(Route& route) {
     // Another spelling of this machine ("localhost" for 127.0.0.1) with the same port is the same Ollama.
     const auto port = [](const std::string& origin) { return origin.substr(origin.find_last_of(':') + 1); };
     const bool same = ollama || (config::normalize_http_origin(host) && ollama_is_local() && port(host) == port(route.base_url));
-    if (model_rule::is_ollama_cloud(name) || (same && hosted_check() && hosted_check()(route.upstream_model))) {
-        route.hosted = name;
-        route.local = false;
+    Place place = model_rule::is_ollama_cloud(name) ? Place::elsewhere : Place::here;
+    if (place == Place::here && same) {
+        place = place_of() ? place_of()(route.upstream_model, look) : Place::unknown;
     }
+    if (place == Place::elsewhere) {
+        route.hosted = name;
+    }
+    route.unsure = route.local && place == Place::unknown;
+    route.local = route.local && place == Place::here;
 }
 
 Route route_from_custom(const json& record, bool ollama_local) {
@@ -220,7 +225,7 @@ bool split_base_url(const std::string& url, std::string& origin, std::string& pa
     return true;
 }
 
-Route resolve(const std::string& model) {
+Route resolve(const std::string& model, Look look) {
     const bool ollama_local = ollama_is_local();
     if (!model.empty()) {
         Route found;
@@ -238,7 +243,7 @@ Route resolve(const std::string& model) {
             }
         });
         if (hit) {
-            find_hosted(found);
+            find_hosted(found, look);
             return found;
         }
     }
@@ -256,12 +261,17 @@ Route resolve(const std::string& model) {
     }
     route.label = route.provider;
     route.key_name = key_name_for_provider(route.provider);
-    find_hosted(route);
+    find_hosted(route, look);
     return route;
 }
 
-void set_hosted_check(std::function<bool(const std::string&)> check) {
-    hosted_check() = std::move(check);
+std::string not_local(const Route& route) {
+    // `local` by what Ollama said before, and turned down when it was asked now: nobody knows either.
+    return route.unsure || route.local ? " is not known to stay on this machine (Ollama did not say so)" : " is not local";
+}
+
+void set_place_of(std::function<Place(const std::string&, Look)> ask) {
+    place_of() = std::move(ask);
 }
 
 json custom_list() {

@@ -26,6 +26,18 @@ const TASK = {
   model: "llama3.1:8b",
 };
 
+// `ollama_host` with the port of an Ollama that has the model of the task.
+async function withModel(address, host) {
+  const listener = http.createServer((req, res) => res.end(JSON.stringify({ models: [{ name: TASK.model }], response: "ok", done: true })));
+  await new Promise((resolve, reject) => listener.once("error", reject).listen(0, address, resolve));
+  try {
+    return await post(`${host}:${listener.address().port}`);
+  } finally {
+    listener.closeAllConnections();
+    await new Promise((resolve) => listener.close(resolve));
+  }
+}
+
 async function post(host) {
   const server = await startServer({ env: { AI_DESKTOP_OLLAMA_HOST: host, AI_DESKTOP_JOBS_PER_MINUTE: "1000" } });
   try {
@@ -54,15 +66,16 @@ describe("what changes while a job reads its brief", { skip: !existsSync(fakeTas
     copyFileSync(fakeTasks, tasks);
     // An Ollama of this machine that keeps the prompts it is sent.
     const prompts = [];
-    const state = { tags: undefined };
+    const state = { tags: undefined, models: [{ name: TASK.model }, { name: "mine" }] };
     const listener = http.createServer((req, res) => {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", async () => {
-        if (req.url === "/api/tags") await state.tags?.();
-        if (req.url === "/api/tags" && state.models) return res.end(JSON.stringify({ models: state.models }));
+        if (req.url === "/api/tags") await state.tags?.(res);
+        if (res.writableEnded) return undefined;
+        if (req.url === "/api/tags") return res.end(JSON.stringify({ models: state.models }));
         if (req.url === "/api/generate") prompts.push(JSON.parse(Buffer.concat(chunks).toString("utf8")).prompt);
-        res.end(JSON.stringify({ models: [], response: "ok", done: true }));
+        return res.end(JSON.stringify({ response: "ok", done: true }));
       });
     });
     await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
@@ -138,7 +151,7 @@ describe("what changes while a job reads its brief", { skip: !existsSync(fakeTas
   it("a model of the cloud of Ollama under another name: held, and not taken for the open tasks", async () => {
     ollama.state.models = [{ name: "mine:latest", remote_host: "https://ollama.com:443", remote_model: "glm-4.6" }, { name: TASK.model }];
     open();
-    for (const model of ["mine", "mine:latest", "glm-4.6:cloud"]) {
+    for (const model of ["mine", "mine:latest", "library/mine", "registry.ollama.ai/library/mine:latest", "glm-4.6:cloud"]) {
       const held = await server.post("/jobs", { ...TASK, vault: root, model });
       assert.equal(held.json.status, "needs_confirmation", `${model}: ${held.text}`);
       const session = await server.session();
@@ -147,10 +160,62 @@ describe("what changes while a job reads its brief", { skip: !existsSync(fakeTas
     }
     assert.deepEqual(ollama.prompts, []);
     assert.equal((await ended((await server.post("/jobs", { ...TASK, vault: root })).json.job_id)).status, "done");
-    // What Ollama said last counts while it does not answer: a name it does not know makes ai-desktop ask again.
-    ollama.state.tags = () => new Promise(() => {});
-    await server.post("/jobs", { ...TASK, vault: root, model: "unknown" });
-    assert.equal((await server.post("/jobs", { ...TASK, vault: root, model: "mine" })).json.status, "needs_confirmation");
+  });
+
+  it("a model that became one of the cloud a moment ago is held: Ollama is asked at that moment", async () => {
+    open();
+    const run = async () => (await server.post("/jobs", { ...TASK, vault: root, model: "mine" })).json;
+    assert.equal((await ended((await run()).job_id)).status, "done");
+    ollama.state.models = [{ name: "mine:latest", remote_host: "https://ollama.com:443" }];
+    assert.equal((await run()).status, "needs_confirmation");
+    assert.equal(ollama.prompts.length, 1);
+  });
+
+  // Nobody knows where the model runs then, which is no reason to believe that it runs here.
+  it("Ollama does not say where the model runs: a private job is held, nothing scheduled goes out", async () => {
+    open();
+    const session = await server.session();
+    const fail = (res) => {
+      res.statusCode = 500;
+      res.end("{}");
+    };
+    const cases = [
+      ["an error", (res) => fail(res), "mine"],
+      ["no answer in time", () => new Promise(() => {}), "mine"],
+      ["no such model in the list", undefined, "new"],
+    ];
+    for (const [what, tags, model] of cases) {
+      ollama.state.tags = tags;
+      const held = await server.post("/jobs", { ...TASK, vault: root, model });
+      assert.equal(held.json.status, "needs_confirmation", `${what}: ${held.text}`);
+      assert.match(held.json.note, /is not known to stay on this machine/, what);
+      const entry = await server.post("/schedule", { name: "n", prompt: "p", model, source: "open_tasks" }, session);
+      assert.deepEqual([entry.status, /is not known to stay/.test(entry.text)], [400, true], `${what}: ${entry.text}`);
+    }
+    assert.deepEqual(ollama.prompts, []);
+  });
+
+  it("a slow Ollama is waited for: its answer after two seconds still counts", async () => {
+    open();
+    ollama.state.tags = () => new Promise((resolve) => setTimeout(resolve, 2000));
+    const taken = await server.post("/jobs", { ...TASK, vault: root });
+    assert.equal(taken.json.status, "running", taken.text);
+  });
+
+  it("a yes is one to the model the question named, and to no other", async () => {
+    open();
+    ollama.state.models = [{ name: "mine", remote_host: "https://ollama.com" }, { name: "other", remote_host: "https://ollama.com" }];
+    const { job_id: id } = (await server.post("/jobs", { ...TASK, vault: root, model: "mine" })).json;
+    const answer = (body) => server.post(`/jobs/${id}/run`, body);
+    const moved = await answer({ model: "other", confirm_private: true });
+    assert.deepEqual([moved.status, moved.json.status, moved.json.model], [409, "needs_confirmation", "other"], moved.text);
+    assert.deepEqual(ollama.prompts, []);
+    // The answer names no model: the one of the question runs, not the default one.
+    assert.equal((await answer({ confirm_private: true })).status, 200);
+    const job = await ended(id);
+    assert.deepEqual([job.status, job.model, ollama.prompts.length], ["done", "other", 1]);
+    // It was one to that run: the next one asks again.
+    assert.equal((await answer({ model: "other", confirm_private: true })).status, 409);
   });
 
   it("the model became one of the cloud while the job read its brief: nothing is sent", async () => {
@@ -227,8 +292,8 @@ describe("a private job on an Ollama model", () => {
   });
 
   it("runs without a question when ollama_host is this machine", async () => {
-    for (const host of ["http://127.0.0.1:1", "LOCALHOST:1", "http://[::1]:1"]) {
-      assert.notEqual((await post(host)).status, "needs_confirmation", host);
+    for (const [address, host] of [["127.0.0.1", "http://127.0.0.1"], ["localhost", "LOCALHOST"]]) {
+      assert.notEqual((await withModel(address, host)).status, "needs_confirmation", host);
     }
   });
 

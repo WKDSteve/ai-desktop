@@ -67,5 +67,5 @@ All of them want the session of the dashboard or the control secret.
 | `POST /model-rule/preview` | `{ "text" }`: the `rule` it would be; nothing is kept |
 
 A run the rule refuses is answered with `409` (an event of the stream in `/ask/stream`) and
-`"rule": { "why", "family", "text", "model" }`; `why` is `off`, `only`, `unread` or `unreadable`, `model` the one a yes starts. `"confirm_rule": true` in the body
+`"rule": { "why", "family", "text", "model" }`; `why` is `off`, `only`, `unread` or `unreadable`, `model` the one a yes starts (of a chain all that may answer, in their order). `"confirm_rule": true` in the body
 of `/ask`, `/ask/stream` and `POST /jobs/<id>/run` starts it for this once. It is for a person who saw the refusal.

@@ -149,10 +149,10 @@ std::string must_not_send(const Entry& entry, const models::Route& route, const 
         return "";
     }
     if (entry.source != "none") {
-        return "the open tasks go to a local model only, and " + model + " is not local: nothing was sent";
+        return "the open tasks go to a local model only, and " + model + models::not_local(route) + ": nothing was sent";
     }
     if (entry.cloud_ok != route_id(route, model)) {
-        return model + " is not local and was not confirmed for this entry: nothing was sent";
+        return model + models::not_local(route) + " and was not confirmed for this entry: nothing was sent";
     }
     return "";
 }
@@ -553,7 +553,7 @@ void Scheduler::execute(const Waiting& item, const Stop& stop) {
     const Entry entry = *found;
     const Picked picked = pick(entry);
     const std::string& model = picked.model;
-    models::Route route = models::resolve(model);
+    models::Route route = models::resolve(model, models::Look::now);
     Run run;
     run.when = usage::now_iso8601();
     run.state = "running";
@@ -582,7 +582,7 @@ void Scheduler::execute(const Waiting& item, const Stop& stop) {
     if (answer.error.empty()) {
         // Again, right before the request, and the request goes to exactly the route that was checked: reading the tasks
         // took seconds in which the settings may have changed.
-        route = models::resolve(model);
+        route = models::resolve(model, models::Look::now);
         run.local = route.local;
         answer.error = must_not_send(entry, route, model);
     }
@@ -767,9 +767,9 @@ config::Status Scheduler::save(const std::string& id, const json& body, bool con
         return parsed;
     }
     const std::string model = pick(wanted).model;
-    const models::Route route = models::resolve(model);
+    const models::Route route = models::resolve(model, models::Look::now);
     if (wanted.source != "none" && !route.local) {
-        return {400, "the open tasks go to a local model only, and " + model + " is not local"};
+        return {400, "the open tasks go to a local model only, and " + model + models::not_local(route)};
     }
     // An entry that is off may be kept without the yes: it runs only once it is turned on.
     if (settle_cloud(wanted, route, model, confirm_cloud) && wanted.enabled) {
@@ -844,7 +844,7 @@ config::Status Scheduler::run_now(const std::string& id, bool confirm_cloud, std
     const Picked picked = pick(*entry);
     if (!picked.refusal.empty()) return {409, picked.refusal};
     const std::string& model = picked.model;
-    const models::Route route = models::resolve(model);
+    const models::Route route = models::resolve(model, models::Look::now);
     if (settle_cloud(*entry, route, model, confirm_cloud)) {
         if (needs) *needs = model;
         return kNeedsYes;

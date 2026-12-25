@@ -163,12 +163,19 @@ bool private_now(const jobs::Request& request) {
     return request.kind == draft::kKind || jobs::is_private(request.area, request.private_hint);
 }
 
-// Whether a run with `model` stays on this machine, by the settings of now. run_image sends an image model of OpenAI to
-// OpenAI whatever models::resolve says, so such a model is never local here: neither a custom model of that id nor
-// AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same holds for claude-code, which runs Claude Code whatever
-// AI_DESKTOP_PREFIXES_CLAUDE says.
+// Whether a run with `model` is known to stay on this machine, by the settings and the Ollama of now. run_image sends
+// an image model of OpenAI to OpenAI whatever models::resolve says, so such a model is never local here: neither a
+// custom model of that id nor AI_DESKTOP_PREFIXES_OPENAI may skip the question. The same holds for claude-code, which
+// runs Claude Code whatever AI_DESKTOP_PREFIXES_CLAUDE says.
 bool stays_here(const std::string& model) {
-    return models::resolve(model).local && !image::is_openai_model(model) && !agent::is_agent_model(model);
+    return !image::is_openai_model(model) && !agent::is_agent_model(model) &&
+           models::resolve(model, models::Look::now).local;
+}
+
+// Why a model is not one that stays here, after its name.
+std::string not_local(const std::string& model) {
+    const bool sent_away = image::is_openai_model(model) || agent::is_agent_model(model);
+    return sent_away ? " is not local" : models::not_local(models::resolve(model));
 }
 
 // Why the text of this run may not go to `model`, or "": asked right before it goes out, wherever it goes. Reading
@@ -180,7 +187,7 @@ std::string must_not_send(const std::string& id, std::uint64_t run, const std::s
         return "the job was deleted or stopped: nothing was sent";
     }
     if (!job->confirmed && !jobs::may_send(private_now(job->request), stays_here(model))) {
-        return "the job is private and " + model + " is not local: nothing was sent";
+        return "the job is private and " + model + not_local(model) + ": nothing was sent";
     }
     return "";
 }
@@ -384,8 +391,8 @@ void answer_once_instead(const HooksPtr& hooks, const std::string& id, std::uint
     }
     const std::string& fallback = choice.model;
     jobs::store().describe(id, run, "model", why + "; one answer of " + fallback + " instead", nullptr);
-    if (job.is_private && !models::resolve(fallback).local) {
-        jobs::store().finish(id, run, "the area is private and " + fallback + " is not local: nothing was sent");
+    if (job.is_private && !stays_here(fallback)) {
+        jobs::store().finish(id, run, "the area is private and " + fallback + not_local(fallback) + ": nothing was sent");
         return;
     }
     jobs::store().finish(id, run, run_once(hooks, id, run, prompt, system, fallback));
@@ -528,8 +535,8 @@ void run_draft(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
             model = choice.model;
             jobs::store().describe(id, run, "model", why + "; one answer of " + model + " instead", nullptr);
             // The fallback of a private job must run locally (a draft always is one: its area is not known yet).
-            if (private_now(request) && !models::resolve(model).local) {
-                jobs::store().finish(id, run, kind.not_local + " and " + model + " is not local: nothing was sent");
+            if (private_now(request) && !stays_here(model)) {
+                jobs::store().finish(id, run, kind.not_local + " and " + model + not_local(model) + ": nothing was sent");
                 return;
             }
             error = run_once(hooks, id, run, kind.prompt, kind.system, model);
@@ -614,9 +621,9 @@ void run_image(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
         jobs::store().finish(id, run, "");
         return;
     }
-    if (!models::resolve(model).local) {
+    if (!models::resolve(model, models::Look::now).local) {
         jobs::store().finish(id, run, "an image is drawn as SVG by a local model only, and " + model +
-                                          " is not local: nothing was sent");
+                                          not_local(model) + ": nothing was sent");
         return;
     }
     jobs::store().describe(id, run, "model", "image: SVG of " + model, nullptr);
@@ -752,7 +759,7 @@ std::string refused_by_settings() {
 // The model a run is asked for, and what the person said yes to.
 struct Wanted {
     std::string model;             // "" = the one of the settings
-    bool confirm_private = false;  // the text may leave this machine
+    bool confirm_private = false;  // the text may go to the model the job was held for
     bool confirm_rule = false;     // this model, though the general rule about models speaks against it
 };
 
@@ -767,17 +774,21 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const W
     if (const std::string why = refused_by_settings(); !why.empty()) {
         return {503, why};
     }
-    std::string model = model_or_default(wanted.model, job->request.kind);
+    // A yes is one to the model the job was held for, which is the one the question named: it runs when the answer names
+    // none, and for another one the person is asked anew.
+    const bool held = job->status == jobs::Status::NeedsConfirmation;
+    const std::string named = wanted.model.empty() && wanted.confirm_private && held ? job->model : wanted.model;
+    std::string model = model_or_default(named, job->request.kind);
     // What draws a picture is no matter of the rule. The private areas are asked after it, with the model it chose.
     if (job->request.kind != image::kKind) {
-        const auto choice = model_choice::for_run(model_rule::current().rule, model, !wanted.model.empty(), wanted.confirm_rule);
+        const auto choice = model_choice::for_run(model_rule::current().rule, model, !named.empty(), wanted.confirm_rule);
         if (!choice.ok()) {
             if (by_rule) *by_rule = choice;
             return {409, choice.refusal};
         }
         model = choice.model;
     }
-    const bool confirmed = wanted.confirm_private;
+    const bool confirmed = wanted.confirm_private && held && model == job->model;
     // Judged now: the settings may have changed (or come back) since the job was taken.
     const bool is_private = private_now(job->request);
     jobs::store().set_private(id, is_private);
@@ -791,8 +802,8 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const W
                          "they are saved again in its dashboard: it goes to a local model only, or after you "
                          "confirmed it"};
         }
-        return {409, "the area '" + job->request.area +
-                         "' is private: it goes to a local model only, or after you confirmed it"};
+        return {409, "the area '" + job->request.area + "' is private: it goes to a local model only, or after you " +
+                         "confirmed it; " + model + not_local(model)};
     }
     std::uint64_t run = 0;
     config::Status st = jobs::store().start(id, model, markdown, &run, confirmed);

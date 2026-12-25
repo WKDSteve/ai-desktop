@@ -229,6 +229,8 @@ describe("POST /jobs", () => {
     assert.ok(mock.seen.at(-1).messages.some((m) => m.content.includes("edited text")));
 
     // With the yes the job goes to the model it names; gpt-4o has no key here, so the run fails, but it ran.
+    const unasked = await server.post(`/jobs/${id}/run`, { model: "gpt-4o", confirm_private: true }, origin);
+    assert.deepEqual([unasked.status, unasked.json.status], [409, "needs_confirmation"], "a yes before the question is none");
     const confirmed = await server.post(`/jobs/${id}/run`, { model: "gpt-4o", confirm_private: true }, origin);
     assert.equal(confirmed.status, 200, confirmed.text);
     const failed = await waitFor(server, id, (j) => j.status !== "running");

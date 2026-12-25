@@ -25,6 +25,7 @@ struct Sandbox {
         secrets::reload();
     }
     ~Sandbox() {
+        models::set_place_of({});
         minitest::set_env("AI_DESKTOP_SECRET_BACKEND", "");
         ai_desktop::config::reload();
         secrets::reload();
@@ -103,7 +104,6 @@ TEST(resolve_keeps_the_prefix_routing_of_the_old_router) {
         CHECK_EQ(route.upstream_model, std::string(c.model));  // passed through untouched
         CHECK(!route.custom);
     }
-    CHECK(models::resolve("llama3.1:8b").local);
     CHECK(!models::resolve("gpt-4o").local);
     CHECK_EQ(models::resolve("gpt-4o").key_name, std::string("OPENAI_API_KEY"));
     CHECK_EQ(models::resolve("claude-x").label, std::string("anthropic"));
@@ -244,6 +244,7 @@ TEST(loopback_host_is_strict) {
 // address, and a private task must not leave the machine through it (docs/JOBS.md, "Private areas").
 TEST(ollama_model_is_local_only_on_a_loopback_host) {
     Sandbox sandbox("ollama-local");
+    models::set_place_of([](const std::string&, models::Look) { return models::Place::here; });
     struct Case {
         const char* host;
         bool local;
@@ -307,16 +308,26 @@ TEST(a_model_of_the_cloud_of_ollama_is_not_local) {
         CHECK(!models::resolve(name).local);
     }
     CHECK_EQ(models::resolve("house").hosted, std::string("glm-4.6:cloud"));
-    for (const char* name : {"llama3.1:8b", "my-cloud", "renamed", "v1", "other", ""}) CHECK(models::resolve(name).local);
+    // What the name does not tell, nobody knows before Ollama said it; an endpoint that is no Ollama stays local.
+    for (const char* name : {"llama3.1:8b", "my-cloud", "renamed", "v1", ""}) {
+        CHECK(!models::resolve(name).local);
+        CHECK(models::resolve(name).unsure);
+        CHECK(models::resolve(name).hosted.empty());
+    }
+    CHECK(models::resolve("other").local);
 
     // Only Ollama knows one that was given another name; an endpoint that is no Ollama is not asked about it.
-    models::set_hosted_check([](const std::string& name) { return name == "renamed"; });
+    models::set_place_of([](const std::string& name, models::Look) {
+        return name == "renamed" ? models::Place::elsewhere : name == "new" ? models::Place::unknown : models::Place::here;
+    });
     CHECK(!models::resolve("renamed").local);
     CHECK(!models::resolve("v1").local);
     CHECK(!models::resolve("v1-localhost").local);
     CHECK(models::resolve("other").local);
     CHECK(models::resolve("llama3.1:8b").local);
-    models::set_hosted_check({});
+    CHECK(!models::resolve("new").local);
+    CHECK_EQ(models::not_local(models::resolve("renamed")), std::string(" is not local"));
+    CHECK(models::not_local(models::resolve("new")).find("not known") != std::string::npos);
 
     // A request without a model takes the default one, wherever that runs.
     minitest::set_env("AI_DESKTOP_DEFAULT_MODEL", "glm-4.6:cloud");

@@ -47,8 +47,11 @@ std::string pick_installed_model(const nlohmann::json& tags, const std::string& 
 // Whether `name` is one of the models in GET <ollama>/api/tags.
 bool is_installed_model(const nlohmann::json& tags, const std::string& name);
 
-// Whether that answer says that Ollama passes `name` on to another host ("remote_host"). A name without a tag is the
-// one with "latest", as for Ollama.
+// The same for a name in any of the spellings Ollama takes for one model: without a tag it is the one with "latest", the
+// host "registry.ollama.ai" and the namespace "library" may be left out, and the case does not count.
+bool is_listed_model(const nlohmann::json& tags, const std::string& name);
+
+// Whether that answer says that Ollama passes `name`, in any of these spellings, on to another host ("remote_host").
 bool is_remote_model(const nlohmann::json& tags, const std::string& name);
 
 // The context length in tokens of the model `id` in a list of entries, 0 if it is not there or the provider does not say.

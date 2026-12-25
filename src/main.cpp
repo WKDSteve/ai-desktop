@@ -93,7 +93,8 @@ int default_timeout_for(const std::string& model) {
     // Ollama keeps the longer time wherever it runs (a cold model loads slowly on another machine too); `local` is
     // about where a private task may go, not about speed.
     const auto route = ai_desktop::models::resolve(model);
-    return (route.local || route.provider == ai_desktop::providers::kLocal) ? kDefaultTimeoutLocalMs : kDefaultTimeoutCloudMs;
+    const bool slow = route.local || route.unsure || route.provider == ai_desktop::providers::kLocal;
+    return slow ? kDefaultTimeoutLocalMs : kDefaultTimeoutCloudMs;
 }
 
 // Endpoint for a user-defined OpenAI-compatible model. A key is optional (local
@@ -219,6 +220,14 @@ std::vector<std::string> chain_of(const json& body) {
     return {};
 }
 
+// Is it known that whatever answers this request runs on this machine? Asked for what is private, so Ollama is asked now.
+bool stays_here(const std::string& model, const std::vector<std::string>& chain) {
+    const auto local = [](const std::string& name) {
+        return ai_desktop::models::resolve(name, ai_desktop::models::Look::now).local;
+    };
+    return chain.empty() ? local(model) : std::all_of(chain.begin(), chain.end(), local);
+}
+
 // Why /ask answers nothing now, or "": while the settings are not the person's (config.json cannot be read, or was not
 // valid and was reset), a model the person made local may resolve to a cloud provider and everything counts as private,
 // so only what stays on this machine is asked. The sentence reaches the person through the client.
@@ -227,16 +236,23 @@ std::string refused_by_settings(const std::string& model, const std::vector<std:
     if (state == ai_desktop::config::Trouble::State::ok) {
         return "";
     }
-    const auto local = [](const std::string& name) { return ai_desktop::models::resolve(name).local; };
-    if (chain.empty() ? local(model) : std::all_of(chain.begin(), chain.end(), local)) {
+    if (stays_here(model, chain)) {
         return "";
+    }
+    // A model of this machine is refused as well while Ollama does not say that it is one: then that is the reason.
+    std::string why;
+    for (const auto& name : chain.empty() ? std::vector<std::string>{model} : chain) {
+        const auto route = ai_desktop::models::resolve(name);
+        if (route.unsure && why.empty()) {
+            why = "; " + (name.empty() ? "the default model" : name) + ai_desktop::models::not_local(route);
+        }
     }
     if (state == ai_desktop::config::Trouble::State::reset) {
         return "the settings of ai-desktop were not valid and were reset, so everything counts as private and only local "
-               "models answer until the private areas are saved again in its dashboard";
+               "models answer until the private areas are saved again in its dashboard" + why;
     }
     return "ai-desktop cannot read its settings (config.json) and does not know what may leave this machine, so only "
-           "local models answer until it can; is another program holding the file?";
+           "local models answer until it can; is another program holding the file?" + why;
 }
 
 // What a request asks once the general rule about models (src/model_rule.hpp) was looked at.
@@ -559,9 +575,7 @@ ai_desktop::config::Status profile_of(const httplib::Request& req, const json& b
     if (const auto st = ai_desktop::profile::load(project, out); !st.ok()) {
         return st;
     }
-    const auto local = [](const std::string& name) { return ai_desktop::models::resolve(name).local; };
-    const bool stays = chain.empty() ? local(model) : std::all_of(chain.begin(), chain.end(), local);
-    if (!stays && ai_desktop::profile::is_private(project)) {
+    if (ai_desktop::profile::is_private(project) && !stays_here(model, chain)) {
         return {403, "the project is in a private area: its profile goes to local models only"};
     }
     return {};
@@ -879,7 +893,7 @@ int main(int argc, char** argv) {
     std::cout << (kTray ? "Stoppen:   Tray-Symbol > Beenden, oder ai-desktop stop\n\n" : "Stoppen:   Ctrl+C\n\n")
               << std::flush;
 
-    ai_desktop::models::set_hosted_check(ai_desktop::ollama::runs_elsewhere);
+    ai_desktop::models::set_place_of(ai_desktop::ollama::place_of);
     httplib::Server svr;
 
     // Request bodies here are prompts and small JSON documents; a megabyte is

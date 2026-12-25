@@ -32,6 +32,8 @@ ai-desktop looks at the clock itself. It adds no task to the system and does not
 
 Without a model of its own an entry uses the default model of the settings. A model is *local* when its server is on this
 computer; Ollama on another machine is not, and neither is a model Ollama passes on to its own cloud.
+Ollama is asked which of its models that are, before an entry is saved and before each run. While it does not answer, or
+does not list the model, the model counts as not local: a run that was not confirmed sends nothing and says why.
 
 - A model that is not local needs a yes for each entry, and the yes holds for that model at that address only. This is
   checked again right before every request. When the default model, a prefix or the address of Ollama changes later, the

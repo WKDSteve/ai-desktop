@@ -2,6 +2,7 @@
 // the real binary: config.json cannot be read, or it was not valid and was moved aside. Nothing private may leave the
 // machine unasked, the reason reaches the client as a sentence, and the settings count again without a restart.
 import assert from "node:assert/strict";
+import http from "node:http";
 import { mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,9 +25,10 @@ const UNREADABLE = /^ai-desktop cannot read its settings \(config\.json\)[^\n]*$
 
 let configDir;
 let server;
+let ollama;
 const file = () => path.join(configDir, "config.json");
 const start = async () => {
-  server = await startServer({ configDir, env: { AI_DESKTOP_JOBS_PER_MINUTE: "1000" } });
+  server = await startServer({ configDir, env: { AI_DESKTOP_JOBS_PER_MINUTE: "1000", AI_DESKTOP_OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}` } });
 };
 const state = async () => {
   const health = (await server.get("/health")).json.settings_state;
@@ -35,12 +37,21 @@ const state = async () => {
 };
 const message = (res) => res.json?.error?.message ?? "";
 
-beforeEach(() => {
+beforeEach(async () => {
+  // An Ollama that lists its models and answers nothing else.
+  ollama = http.createServer((req, res) => {
+    req.resume();
+    res.statusCode = req.url === "/api/tags" ? 200 : 500;
+    res.end(req.url === "/api/tags" ? JSON.stringify({ models: [{ name: "llama3:latest" }] }) : "{}");
+  });
+  await new Promise((resolve) => ollama.listen(0, "127.0.0.1", resolve));
   configDir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-trouble-"));
 });
 afterEach(async () => {
   await server?.stop();
   server = undefined;
+  ollama.closeAllConnections();
+  await new Promise((resolve) => ollama.close(resolve));
   rmSync(configDir, { recursive: true, force: true });
 });
 
@@ -75,12 +86,14 @@ describe("the settings of the person are not in force", () => {
       assert.equal(events.length, 1, stream.text);
       assert.match(JSON.parse(events[0].slice(6)).error.message, UNREADABLE);
     }
-    // A local model is asked (nothing listens there in the tests).
+    // A local model is asked (the stand-in answers no question).
     for (const body of [{}, { model: "llama3" }]) {
       const ask = await server.post("/ask", { prompt: "x", ...body });
       assert.equal(ask.status, 502);
       assert.match(message(ask), /^ollama: /);
     }
+    const unknown = await server.post("/ask", { prompt: "x", model: "new" });
+    assert.deepEqual([unknown.status, /; new is not known to stay on this machine/.test(message(unknown))], [503, true]);
     assert.equal((await server.put("/settings", { private_areas: "" })).status, 500);
 
     // Readable again, without a restart: judged by what the person had set.
@@ -140,12 +153,14 @@ describe("the settings of the person are not in force", () => {
       assert.equal(events.length, 1, stream.text);
       assert.match(JSON.parse(events[0].slice(6)).error.message, RESET);
     }
-    // A local model is asked (nothing listens there in the tests).
+    // A local model is asked (the stand-in answers no question).
     for (const body of [{}, { model: "llama3" }]) {
       const ask = await server.post("/ask", { prompt: "x", ...body });
       assert.equal(ask.status, 502, ask.text);
       assert.match(message(ask), /^ollama: /);
     }
+    const unknown = await server.post("/ask", { prompt: "x", model: "new" });
+    assert.deepEqual([unknown.status, /; new is not known to stay on this machine/.test(message(unknown))], [503, true]);
 
     // Saved, also without private areas: a cloud model is tried again (no key is there).
     assert.equal((await server.put("/settings", { confirm_reset: true })).json.trouble.state, "ok");

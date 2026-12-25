@@ -23,7 +23,7 @@ describe("scheduled runs", () => {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
-        if (req.url !== "/api/generate") return res.end(JSON.stringify({ models: [] }));
+        if (req.url !== "/api/generate") return res.end(JSON.stringify({ models: [{ name: "llama3.1:8b" }] }));
         asked.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
         if (mode === "silent") {
           hungUp = new Promise((resolve) => res.on("close", () => resolve(true)));

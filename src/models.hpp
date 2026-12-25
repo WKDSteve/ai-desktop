@@ -33,16 +33,27 @@ struct Route {
     bool custom = false;
     long long context_length = 0;     // of a custom model, as the person gave it (tokens), 0 = not given
     bool whole_prompt = false;        // set by the caller; Ollama: fail instead of dropping the start of a prompt too long
-    bool local = false;               // stays on this machine: a loopback Ollama or endpoint, and no cloud model of it
+    bool local = false;               // known to stay on this machine: a loopback Ollama or endpoint, no cloud model of it
+    bool unsure = false;              // it would, but Ollama did not say whether it passes this model on; `local` is false
     std::string hosted;               // the model of Ollama's own cloud this one is, "" for every other
 };
 
-Route resolve(const std::string& model);
+// What Ollama said about its models: `kept` for a while, or asked right `now`. Whatever decides that a private text may
+// go to a model asks now.
+enum class Look { kept, now };
+
+Route resolve(const std::string& model, Look look = Look::kept);
+
+// Why a route that is not `local` is not: " is not local", or that nobody knows. Follows the name of the model.
+std::string not_local(const Route& route);
+
+// Where a model of Ollama runs, as far as Ollama says.
+enum class Place { here, elsewhere, unknown };
 
 // Asks Ollama whether it passes this model ("" = the default one) on to another host. resolve() knows such a model by
 // its name (model_rule::is_ollama_cloud); one that was given another name only Ollama knows. Set once at the start,
-// before the first request; without it only the name counts.
-void set_hosted_check(std::function<bool(const std::string&)> check);
+// before the first request; without it no model of Ollama is known to be local.
+void set_place_of(std::function<Place(const std::string&, Look)> place_of);
 
 // Model-name prefixes of "openai", "anthropic" or "gemini" (environment override
 // read once, like every other environment lookup at startup).

@@ -216,8 +216,16 @@ TEST(ollama_a_model_of_its_cloud_is_none_of_this_machine) {
       {"name":"gpt-oss:120b-cloud","modified_at":"2026-04-01T10:00:00Z"},
       {"name":"qwen3:8b","modified_at":"2026-03-02T09:00:00Z"}
     ]})");
-    for (const char* name : {"mine", "mine:latest", "MINE", "gpt-oss:120b-cloud"}) CHECK(catalog::is_remote_model(tags, name));
-    for (const char* name : {"qwen3:8b", "qwen3", "mine:7b", ""}) CHECK(!catalog::is_remote_model(tags, name));
+    for (const char* name : {"mine", "mine:latest", "MINE", "gpt-oss:120b-cloud", "library/mine", "Library/mine:latest",
+                             "registry.ollama.ai/library/mine", "https://registry.ollama.ai/library/mine:latest"}) {
+        CHECK(catalog::is_remote_model(tags, name));
+        CHECK(catalog::is_listed_model(tags, name));
+    }
+    for (const char* name : {"qwen3:8b", "qwen3", "mine:7b", "", "me/mine", "other.example/library/mine"}) {
+        CHECK(!catalog::is_remote_model(tags, name));
+    }
+    CHECK(catalog::is_listed_model(tags, "library/qwen3:8b"));
+    for (const char* name : {"qwen3", "me/mine", ""}) CHECK(!catalog::is_listed_model(tags, name));
     CHECK(!catalog::is_remote_model(json(nullptr), "mine"));
     // Nobody chose a model: the one changed last of those that run here.
     CHECK_EQ(catalog::pick_installed_model(tags, "not-installed:1b"), std::string("qwen3:8b"));

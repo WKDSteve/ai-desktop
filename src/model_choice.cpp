@@ -66,7 +66,7 @@ std::string family_of(const std::string& model) {
     if (!route.hosted.empty()) {
         return model_rule::family(route.hosted, true);
     }
-    if (route.local || route.provider == providers::kLocal) {
+    if (route.local || route.unsure || route.provider == providers::kLocal) {
         return "local";
     }
     return model_rule::family(route.custom && !route.upstream_model.empty() ? route.upstream_model : model);
@@ -134,36 +134,41 @@ Chain for_chain(const model_rule::Rule& rule, const std::vector<std::string>& ch
         if (out.refused.ok()) out.refused = choice;
         if (asked_for) return out;
     }
-    if (out.models.empty() && !named && !chain.empty()) {
-        // What a yes asks: the cloud in place of the local model, or the first one when nothing is left of the chain.
-        const std::vector<std::string> then = away.empty() ? std::vector<std::string>{chain.front()} : away;
-        if (confirmed) {
-            out.models = then;
-        } else {
-            out.refused.starts = then.front();
-            if (!away.empty()) {
-                out.refused.refusal += "; " + away.front() + " is next in the fallback chain and not on this machine";
-            }
-        }
-    }
-    if (!out.models.empty()) out.refused = {};
-    if (!named) {
-        // The chain of the settings: what the rule prefers comes first among the models in the cloud. A local one keeps
-        // its place, so the preference moves no run off this machine.
+    // The chain of the settings: what the rule prefers comes first among the models in the cloud. A local one keeps its
+    // place, so the preference moves no run off this machine.
+    const auto preferred_first = [&rule](std::vector<std::string>& models) {
         std::vector<std::size_t> places;
         std::vector<std::string> cloud;
-        for (std::size_t i = 0; i < out.models.size(); ++i) {
-            if (family_of(out.models[i]) == "local") continue;
+        for (std::size_t i = 0; i < models.size(); ++i) {
+            if (family_of(models[i]) == "local") continue;
             places.push_back(i);
-            cloud.push_back(out.models[i]);
+            cloud.push_back(models[i]);
         }
         const auto rank = [&](const std::string& model) {
             return std::find(rule.prefer.begin(), rule.prefer.end(), family_of(model)) - rule.prefer.begin();
         };
         std::stable_sort(cloud.begin(), cloud.end(),
                          [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
-        for (std::size_t i = 0; i < places.size(); ++i) out.models[places[i]] = cloud[i];
+        for (std::size_t i = 0; i < places.size(); ++i) models[places[i]] = cloud[i];
+    };
+    if (!named) {
+        preferred_first(out.models);
+        preferred_first(away);  // before the question names them
     }
+    if (out.models.empty() && !named && !chain.empty()) {
+        // What a yes asks: the cloud in place of the local model, or the first one when nothing is left of the chain.
+        const std::vector<std::string> then = away.empty() ? std::vector<std::string>{chain.front()} : away;
+        if (confirmed) {
+            out.models = then;
+        } else {
+            out.refused.starts.clear();
+            for (const auto& model : then) out.refused.starts += (out.refused.starts.empty() ? "" : ", ") + model;
+            if (!away.empty()) {
+                out.refused.refusal += "; next in the fallback chain, and not on this machine: " + out.refused.starts;
+            }
+        }
+    }
+    if (!out.models.empty()) out.refused = {};
     return out;
 }
 

@@ -26,7 +26,8 @@ struct Choice {
     std::string why;      // with a refusal: off | only | unread | unreadable
     std::string family;   // the family that was refused
     std::string rule;     // the text of the rule
-    std::string starts;   // with a refusal: the model a yes starts, "" for the default one of Ollama
+    std::string starts;   // with a refusal: the model a yes starts (of a chain all, in their order), "" for the default
+                          // one of Ollama
     bool ok() const { return refusal.empty(); }
 };
 

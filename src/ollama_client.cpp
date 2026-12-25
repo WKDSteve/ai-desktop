@@ -81,6 +81,8 @@ std::string unresolved(int limit_ms) {
 namespace {
 
 constexpr int kTagsTimeoutMs = 1500;
+// Where a private text goes hangs on the answer, so a slow Ollama gets longer then.
+constexpr int kTagsPatienceMs = 4000;
 constexpr auto kTagsTtl = std::chrono::seconds(15);
 
 // The installed models, from GET /api/tags, kept for kTagsTtl (a failure too, so a dead Ollama costs one short
@@ -93,7 +95,7 @@ struct Tags {
     json body;
 };
 
-Tags installed_tags(std::chrono::milliseconds ttl = kTagsTtl) {
+Tags installed_tags(std::chrono::milliseconds ttl = kTagsTtl, int read_timeout_ms = kTagsTimeoutMs) {
     static std::mutex mutex;
     static Tags cache;
     const std::string current = host();
@@ -108,7 +110,7 @@ Tags installed_tags(std::chrono::milliseconds ttl = kTagsTtl) {
     if (unresolved(kTagsTimeoutMs).empty()) {
         httplib::Client client(current);
         client.set_connection_timeout(std::chrono::milliseconds(kTagsTimeoutMs));
-        client.set_read_timeout(std::chrono::milliseconds(kTagsTimeoutMs));
+        client.set_read_timeout(std::chrono::milliseconds(read_timeout_ms));
         if (auto res = client.Get("/api/tags"); res && res->status == 200) {
             fresh.body = json::parse(res->body, nullptr, false);
             fresh.reachable =
@@ -119,7 +121,7 @@ Tags installed_tags(std::chrono::milliseconds ttl = kTagsTtl) {
     fresh.valid = true;
     std::lock_guard<std::mutex> lock(mutex);
     if (!fresh.reachable && cache.valid && cache.host == current) {
-        fresh.body = cache.body;  // what it said last, for runs_elsewhere()
+        fresh.body = cache.body;  // what it said last, for place_of()
     }
     cache = fresh;
     return fresh;
@@ -153,13 +155,19 @@ std::string default_model() {
     return default_model_info().name;
 }
 
-bool runs_elsewhere(const std::string& model) {
+models::Place place_of(const std::string& model, models::Look look) {
     const std::string name = model.empty() ? default_model() : model;
-    Tags tags = installed_tags();
-    if (tags.reachable && !catalog::is_installed_model(tags.body, name)) {
-        tags = installed_tags(std::chrono::milliseconds(0));  // it may have been added since
+    const bool now = look == models::Look::now;
+    constexpr std::chrono::milliseconds kAfresh{0};
+    Tags tags = now ? installed_tags(kAfresh, kTagsPatienceMs) : installed_tags();
+    if (!now && tags.reachable && !catalog::is_listed_model(tags.body, name)) {
+        tags = installed_tags(kAfresh);  // it may have been added since
     }
-    return catalog::is_remote_model(tags.body, name);
+    if (catalog::is_remote_model(tags.body, name)) {
+        return models::Place::elsewhere;
+    }
+    const bool said = tags.reachable || !now;
+    return said && catalog::is_listed_model(tags.body, name) ? models::Place::here : models::Place::unknown;
 }
 
 AskResult ask(const std::string& prompt,

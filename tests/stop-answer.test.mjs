@@ -31,7 +31,7 @@ describe("a stopped answer", () => {
     listener = http.createServer((req, res) => {
       req.resume();
       if (req.url !== "/api/generate") {
-        res.end(JSON.stringify({ models: [] }));
+        res.end(JSON.stringify({ models: [{ name: "llama3.1:8b" }] }));
         return;
       }
       const entry = { ended: false, written: 0 };

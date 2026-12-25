@@ -9,6 +9,7 @@
 
 #include "config.hpp"
 #include "minitest.hpp"
+#include "models.hpp"
 #include "schedule.hpp"
 #include "stop.hpp"
 
@@ -67,13 +68,16 @@ struct Machine {
     std::function<void(const ai_desktop::Stop&)> meanwhile;
     std::unique_ptr<schedule::Scheduler> scheduler;
 
+    ai_desktop::models::Place place = ai_desktop::models::Place::here;  // what Ollama says of its models
     Machine() {
         minitest::set_env("AI_DESKTOP_CONFIG_DIR", dir.string());
         minitest::set_env("AI_DESKTOP_OLLAMA_HOST", "http://127.0.0.1:11434");
+        ai_desktop::models::set_place_of([this](const std::string&, ai_desktop::models::Look) { return place; });
         ai_desktop::config::reload();
         start();
     }
     ~Machine() {
+        ai_desktop::models::set_place_of({});
         minitest::set_env("AI_DESKTOP_OLLAMA_HOST", "");
         ai_desktop::config::reload();
         std::error_code ignored;
@@ -355,6 +359,22 @@ TEST(schedule_a_broken_off_cloud_answer_has_no_known_price) {
     CHECK(entry["runs"][0]["usd"].is_null());
     CHECK(entry["month_unknown"] == 1);
     CHECK(entry["month_usd"] == 0.0);
+}
+
+TEST(schedule_a_model_nobody_knows_the_place_of_counts_as_not_local) {
+    Machine m;
+    m.tasks = json{{"schema", 1}, {"tasks", json::array()}}.dump();
+    const std::string id = m.add({{"source", "open_tasks"}});
+    m.place = ai_desktop::models::Place::unknown;
+    json out;
+    const auto st = m.scheduler->save(id, {{"prompt", "again"}}, true, out, nullptr);
+    CHECK(st.http == 400);
+    CHECK(st.message.find("not known to stay on this machine") != std::string::npos);
+    CHECK(m.scheduler->run_now(id, false, nullptr).http == 409);
+    CHECK(m.scheduler->run_now(id, true, nullptr).ok());  // no yes sends the open tasks
+    m.scheduler->work();
+    CHECK(m.prompts.empty());
+    CHECK(m.get(id)["runs"][0].value("error", "").find("nothing was sent") != std::string::npos);
 }
 
 TEST(schedule_open_tasks_are_data_and_stay_local) {
