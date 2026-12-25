@@ -845,10 +845,11 @@ int main(int argc, char** argv) {
     // Every answer carries the policy of the dashboard: scripts and styles of this origin only (no inline
     // script, handler or style attribute), and Trusted Types refuse any string turned into HTML, so a line of
     // an event (foreign text: any local program may send one) can only ever become text. The icon is a data:
-    // image. httplib puts these on the response before the handler runs, static files included.
+    // image, the picture of an image job a blob: (its route wants the session token, which an <img> cannot send).
+    // httplib puts these on the response before the handler runs, static files included.
     svr.set_default_headers({
         {"Content-Security-Policy",
-         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
          "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "
          "object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"},
         {"X-Content-Type-Options", "nosniff"},

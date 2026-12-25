@@ -222,6 +222,24 @@ describe("an image job with the default backend (an SVG of a local model)", () =
     assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {})).status, 200);
   });
 
+  it("a file that is no longer a picture is neither served nor handed over", async () => {
+    answer = GOOD_SVG;
+    const job = await until(server, (await server.post("/jobs", body())).json.job_id);
+    assert.equal((await server.get(`/jobs/${job.id}/image`)).status, 200);
+    writeFileSync(job.image.file, GOOD_SVG.replace("</svg>", "<script>alert(1)</script></svg>"));
+    assert.equal((await server.get(`/jobs/${job.id}/image`)).status, 404);
+    const yes = await server.post(`/jobs/${job.id}/image/accept`, {});
+    assert.equal(yes.status, 409, yes.text);
+    assert.equal(yes.json?.data, undefined);
+    assert.equal((await server.post(`/jobs/${job.id}/image/reject`, {})).status, 200);
+  });
+
+  it("the policy of the dashboard lets a picture come from a blob: and nothing else from one", async () => {
+    const policy = (await server.get("/")).headers["content-security-policy"];
+    assert.match(policy, /img-src 'self' data: blob:;/);
+    assert.equal(policy.split("blob:").length, 2);
+  });
+
   it("a new run of the job removes the picture of the run before", async () => {
     answer = GOOD_SVG;
     const job = await until(server, (await server.post("/jobs", body())).json.job_id);

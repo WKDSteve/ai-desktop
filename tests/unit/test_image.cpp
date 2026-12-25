@@ -1,4 +1,6 @@
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -214,6 +216,44 @@ TEST(image_files_are_written_read_and_removed_inside_their_folder) {
     { std::ofstream(outside) << "x"; }
     image::remove_file(outside.u8string());
     CHECK(fs::exists(outside));
+    // Nor read, be it a good picture: only what lies directly in the folder.
+    { std::ofstream(outside, std::ios::binary | std::ios::trunc) << kGood; }
+    CHECK(!image::read_file(outside.u8string(), back));
+    CHECK(!image::read_file((dir / "images" / ".." / "keep.svg").u8string(), back));
+    CHECK(!image::read_file((dir / "images").u8string(), back));
+    // A file changed under ai-desktop is read only while it is still a picture of its format and size.
+    const auto put = [&path](const std::string& bytes) {
+        std::ofstream(fs::u8path(path), std::ios::binary | std::ios::trunc) << bytes;
+    };
+    back = "before";
+    put("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><script>x</script></svg>");
+    CHECK(!image::read_file(path, back));
+    put(std::string(kGood) + std::string(image::kMaxSvgBytes, '\n'));
+    CHECK(!image::read_file(path, back));
+    CHECK_EQ(back, std::string("before"));
+    put(kGood);
+    CHECK(image::read_file(path, back));
+    // No link is followed, be there a good picture behind it: neither the file nor the folder.
+    std::error_code link_error;
+    const fs::path link = dir / "images" / "0123456789abcdef-9.svg";
+    fs::create_symlink(outside, link, link_error);
+    if (!link_error) {  // Windows wants a right of its own for a link to a file
+        CHECK(!image::read_file(link.u8string(), back));
+        fs::remove(link);
+    }
+    fs::rename(dir / "images", dir / "moved");
+#ifdef _WIN32
+    const std::string junction = "mklink /J \"" + (dir / "images").make_preferred().string() + "\" \"" +
+                                 (dir / "moved").make_preferred().string() + "\" >nul";
+    CHECK_EQ(std::system(junction.c_str()), 0);
+#else
+    fs::create_directory_symlink(dir / "moved", dir / "images");
+#endif
+    CHECK(fs::exists(fs::u8path(path)));
+    CHECK(!image::read_file(path, back));
+    fs::remove(dir / "images");
+    fs::rename(dir / "moved", dir / "images");
+    CHECK(image::read_file(path, back));
     image::remove_file(path);
     CHECK(!fs::exists(fs::u8path(path)));
     CHECK(!image::read_file(path, back));

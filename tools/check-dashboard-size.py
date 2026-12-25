@@ -9,7 +9,7 @@ with a budget:
 
     python tools/check-dashboard-size.py [--root dashboard]
 
-The budgets are the size when they were set (2026-12-24: 75877 bytes, 24574 gzipped) plus about 10 %. A change that
+The budgets are the size when they were set (2026-12-25: 82052 bytes, 26218 gzipped) plus about 10 %. A change that
 needs more raises the budget in the same commit, with the reason in its message: the number is the decision, and a page
 grows by a few lines at a time unless something keeps count.
 
@@ -23,8 +23,8 @@ import os
 import sys
 
 # Bytes of all files (LF), and of all files gzipped one by one (level 9).
-BUDGET_RAW = 84000
-BUDGET_GZIP = 27000
+BUDGET_RAW = 88000
+BUDGET_GZIP = 28000
 
 
 def sizes(root):

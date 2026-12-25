@@ -640,7 +640,7 @@ config::Status Store::answer_image(const std::string& id, bool accept, std::stri
     }
     std::string data;
     if (accept && !image::read_file(file, data)) {
-        return {409, "the file of the picture is gone"};
+        return {409, "the file of the picture is gone or was changed"};
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);

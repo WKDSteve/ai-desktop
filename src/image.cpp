@@ -11,6 +11,18 @@
 #include <sstream>
 #include <system_error>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "jobs.hpp"
 #include "usage.hpp"
 
@@ -565,16 +577,108 @@ std::string write_file(const std::string& id, std::uint64_t run, const std::stri
     return "";
 }
 
+// Is `file` a name directly in the folder of the pictures?
+static bool in_folder(const fs::path& file) {
+    return file.parent_path().lexically_normal() == fs::u8path(folder()).lexically_normal();
+}
+
+// Reads `file`, a name directly in `dir`, when it is a regular file of at most `limit` bytes. Neither the file nor `dir`
+// may be a link (on Windows a junction neither). All of it is asked of what was opened, never of a name again, so
+// nothing can change places between the question and the reading.
+#ifdef _WIN32
+static bool read_plain(const fs::path& dir, const fs::path& file, std::size_t limit, std::string& bytes) {
+    struct Handle {
+        HANDLE value;
+        ~Handle() {
+            if (value != INVALID_HANDLE_VALUE) {
+                CloseHandle(value);
+            }
+        }
+    };
+    BY_HANDLE_FILE_INFORMATION info{};
+    // Held open without FILE_SHARE_DELETE, the folder cannot be renamed or replaced while the file is opened below it.
+    const Handle folder{CreateFileW(dir.wstring().c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    if (folder.value == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(folder.value, &info) ||
+        !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        return false;
+    }
+    const Handle in{CreateFileW((dir / file).wstring().c_str(), GENERIC_READ,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    if (in.value == INVALID_HANDLE_VALUE || GetFileType(in.value) != FILE_TYPE_DISK ||
+        !GetFileInformationByHandle(in.value, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || info.nFileSizeHigh != 0 ||
+        info.nFileSizeLow > limit) {
+        return false;
+    }
+    char part[16384];
+    for (DWORD got = 0;;) {
+        if (!ReadFile(in.value, part, sizeof part, &got, nullptr)) {
+            return false;
+        }
+        if (got == 0) {
+            return true;
+        }
+        bytes.append(part, got);
+        if (bytes.size() > limit) {
+            return false;  // it grew meanwhile
+        }
+    }
+}
+#else
+static bool read_plain(const fs::path& dir, const fs::path& file, std::size_t limit, std::string& bytes) {
+    struct Descriptor {
+        int value;
+        ~Descriptor() {
+            if (value >= 0) {
+                ::close(value);
+            }
+        }
+    };
+    const Descriptor folder{::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+    if (folder.value < 0) {
+        return false;
+    }
+    // O_NONBLOCK: a pipe under that name must not hold the server until somebody writes to it.
+    const Descriptor in{::openat(folder.value, file.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
+    struct stat info {};
+    if (in.value < 0 || ::fstat(in.value, &info) != 0 || !S_ISREG(info.st_mode) ||
+        static_cast<std::uintmax_t>(info.st_size) > limit) {
+        return false;
+    }
+    char part[16384];
+    for (;;) {
+        const ssize_t got = ::read(in.value, part, sizeof part);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            return got == 0;
+        }
+        bytes.append(part, static_cast<std::size_t>(got));
+        if (bytes.size() > limit) {
+            return false;  // it grew meanwhile
+        }
+    }
+}
+#endif
+
 bool read_file(const std::string& path, std::string& bytes) {
-    if (path.empty()) {
+    // The file waits in the person's config folder, where any program of the person can replace it: what is read passes
+    // the check of its format again.
+    const fs::path file = fs::u8path(path);
+    if (path.empty() || !in_folder(file)) {
         return false;
     }
-    std::ifstream in(fs::u8path(path), std::ios::binary);
-    if (!in) {
+    const bool svg = file.extension() == ".svg";
+    std::string data;
+    if (!read_plain(fs::u8path(folder()), file.filename(), svg ? kMaxSvgBytes : kMaxPngBytes, data) ||
+        !(svg ? check_svg(data) : check_png(data)).empty()) {
         return false;
     }
-    bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    return !in.bad();
+    bytes = std::move(data);
+    return true;
 }
 
 void remove_file(const std::string& path) {
@@ -584,7 +688,7 @@ void remove_file(const std::string& path) {
     std::error_code ec;
     const fs::path file = fs::u8path(path);
     // Only a picture of this folder: the path comes from write_file(), but a slip must never remove anything else.
-    if (file.parent_path().lexically_normal() != fs::u8path(folder()).lexically_normal()) {
+    if (!in_folder(file)) {
         return;
     }
     fs::remove(file, ec);

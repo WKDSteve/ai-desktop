@@ -96,7 +96,8 @@ std::string folder();
 // first). "" and `path` set, or why not.
 std::string write_file(const std::string& id, std::uint64_t run, const std::string& format, const std::string& bytes,
                        std::string& path);
-// Reads a picture written by write_file(). False when it is gone.
+// Reads a picture written by write_file(). False when it is gone, or no longer a picture ai-desktop keeps: a regular
+// file directly in the folder (no link, the folder neither), within its size, that passes check_svg() or check_png().
 bool read_file(const std::string& path, std::string& bytes);
 // Removes a picture (nothing when `path` is empty or the file is gone already). Only files inside folder().
 void remove_file(const std::string& path);

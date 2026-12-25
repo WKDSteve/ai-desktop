@@ -113,6 +113,18 @@
       </div>
     </div>
     <div id="job-status" role="status"></div>
+    <!-- The picture of an image job (GET /jobs/<id>/image), as <img> only. -->
+    <div id="job-image" hidden>
+      <div id="job-image-ask" hidden>
+        <img id="job-image-view" alt="">
+        <p id="job-image-hint" class="small muted" data-i18n="image_hint"></p>
+        <div class="actions">
+          <button class="btn btn-teal" data-on-click="answerImage" data-arg="accept" aria-describedby="job-image-hint" data-i18n="image_accept"></button>
+          <button class="btn btn-muted" data-on-click="answerImage" data-arg="reject" data-i18n="image_reject"></button>
+        </div>
+      </div>
+      <p id="job-image-status" class="small" role="status" tabindex="-1"></p>
+    </div>
     <div id="job-output"></div>
   </div>
   <details id="job-settings">

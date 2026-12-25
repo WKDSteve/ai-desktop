@@ -838,6 +838,84 @@ function showJobOutput(job) {
   output.scrollTop = output.scrollHeight;
 }
 
+// The picture of an image job: shown while it waits for an answer, else its state or why there is none. `imageKey` names
+// what is on show, so the many reads of a job load it once and a late answer never shows the picture of another job.
+// Only ever an <img>, never a link to the blob: opened as a document, it would have the origin of this page.
+const IMAGE_LIMITS = { 'image/svg+xml': 64 * 1024, 'image/png': 8 * 1024 * 1024 };
+let imageKey = '';
+let imageBlob = null;
+function showJobImage({ id, markdown, image, image_error: error }) {
+  const state = image ? image.state : '';
+  const ready = state === 'ready';
+  const key = `${id} ${ready ? image.file : error || state}`;
+  $('job-image').hidden = !image && !error;
+  if (key === imageKey) return;
+  imageKey = key;
+  imageBlob = null;
+  const view = $('job-image-view');
+  URL.revokeObjectURL(view.src);
+  view.removeAttribute('src');
+  $('job-image-ask').hidden = true;
+  say($('job-image-status'), error ? t('image_none') + error : state && !ready ? t('image_' + state) : '', error ? 'bad' : 'muted');
+  if (ready) loadJobImage(id, markdown, image, key);
+}
+
+async function loadJobImage(id, prompt, image, key) {
+  const view = $('job-image-view');
+  try {
+    const res = await api(`/jobs/${id}/image`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    if (key !== imageKey) return;
+    if (blob.type !== image.media_type || blob.size !== image.bytes || !(blob.size <= IMAGE_LIMITS[blob.type])) {
+      throw new Error(t('image_mismatch'));
+    }
+    view.alt = prompt.trim();
+    view.src = URL.createObjectURL(blob);
+    await view.decode();
+    if (key !== imageKey) return;
+    imageBlob = blob;
+    $('job-image-ask').hidden = false;
+  } catch (err) {
+    if (key !== imageKey) return;
+    imageKey = '';  // the next read of the job tries again
+    say($('job-image-status'), t('image_unreadable') + err.message, 'bad');
+  }
+}
+
+// The answer to a picture. Accepting ends it on the server, so it is saved first, from the bytes this page holds.
+async function answerImage(answer) {
+  const id = selectedJob;
+  const status = $('job-image-status');
+  const buttons = document.querySelectorAll('#job-image button');
+  if (!imageBlob) return;
+  buttons.forEach((button) => { button.disabled = true; });
+  if (answer === 'accept') {
+    const link = el('a');
+    link.href = URL.createObjectURL(imageBlob);
+    link.download = `image-${id}.${imageBlob.type === 'image/png' ? 'png' : 'svg'}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  }
+  try {
+    const res = await api(`/jobs/${id}/image/${answer}`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    await refreshJob(id, false);
+    if (id !== selectedJob) return;
+    const { image } = selectedJobData;
+    if (res.status === 409 && image && image.state !== 'ready') {
+      say(status, t('image_elsewhere') + t('image_' + image.state), 'muted');
+    } else if (!res.ok) {
+      throw new Error((data.error && data.error.message) || 'HTTP ' + res.status);
+    }
+    status.focus();
+  } catch (err) {
+    if (id === selectedJob) say(status, t('error') + err.message, 'bad');
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
 // Reads the job again; while it runs, every 700 ms (the event queue carries no deltas, so the output of a run reaches the
 // page only by this read: a shorter beat would only load the local server, a longer one makes the tail of an answer
 // lag). While the tab is hidden the read waits for it to be shown (laterWhenVisible).
@@ -853,6 +931,7 @@ async function refreshJob(id, fillText) {
     selectedJob = null;
     selectedJobData = null;
     $('job-detail').hidden = true;
+    showJobImage({});
     return;
   }
   const job = await res.json();
@@ -867,6 +946,7 @@ async function refreshJob(id, fillText) {
   }
   showJobStatus(job);
   showJobOutput(job);
+  showJobImage(job);
   clearTimeout(jobPoll);
   parkedWhileHidden.delete('job');
   if (job.status === 'running') {
@@ -985,6 +1065,7 @@ async function dismissJob() {
   selectedJob = null;
   selectedJobData = null;
   $('job-detail').hidden = true;
+  showJobImage({});
   if (location.hash) history.replaceState(null, '', location.pathname);
   loadJobs();
 }
@@ -1140,7 +1221,7 @@ connectEvents();
 // The controls name their action in data-on-click / data-on-change (no inline handlers under the CSP).
 const ACTIONS = {
   sendDecision, sendAsk, stopAsk, providerChanged, clearProvider, loadUsage,
-  runJob, stopJob, confirmJob, dismissJob, saveJobSettings,
+  runJob, stopJob, confirmJob, dismissJob, saveJobSettings, answerImage,
 };
 for (const kind of ['click', 'change']) {
   document.querySelectorAll(`[data-on-${kind}]`).forEach((el) => {

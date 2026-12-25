@@ -448,6 +448,15 @@ that asked).
 | `POST /jobs/<id>/image/accept` | `{job_id, image, data}`: `data` the bytes in base64, `image.state` `accepted`; the file goes. The caller writes the bytes where it keeps them (tasks-desktop: in the vault, after the person's yes) |
 | `POST /jobs/<id>/image/reject` | `{job_id, image}` with `state` `rejected`; the file goes |
 
+   The file is read only when it is a regular file directly in that folder (neither may be a link or a junction),
+   within its size, and passes the check of its format again; else the picture counts as gone (`404`, accepting
+   `409`).
+
+   The dashboard shows a waiting picture as `<img>` with "Save and accept" and "Reject". It has no vault to write to, so
+   it first saves the picture, which it holds in full by then, as a download of the browser and then accepts it; the app
+   that asked can no longer get it. A picture somebody else answered meanwhile is said to be answered. Without a picture
+   it shows `image_error`.
+
    Both answers are once only (`409` after, or when the job has no picture). The file also goes when the job is put
    away (`DELETE /jobs/<id>`), runs again, is pushed out of the store (100 jobs), and with the server's end; a start
    after an end without cleanup removes what is left in the folder. **ai-desktop never writes a picture into a vault:**
