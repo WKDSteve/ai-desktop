@@ -298,6 +298,11 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/session` | POST | Das Dashboard tauscht das Ticket seiner Adresse gegen ein Sitzungs-Token |
 | `/session/ticket` | POST | Ein Einmal-Ticket für ein Programm mit dem Kontroll-Geheimnis, das das Dashboard öffnet |
 | `/shutdown` | POST | Beendet den Server (`ai-desktop stop`); nur mit dem Kontroll-Geheimnis |
+| `/keys`, `/keys/<provider>` | GET/PUT/DELETE | Die API-Keys der Cloud-Backends (die Werte kommen nie zurück) |
+| `/models`, `/models/info` | GET | Die Modelle der Backends und die Details eines Modells |
+| `/models/custom`, `/models/custom/<id>` | GET/POST/DELETE | Eigene Modelle, auch eines OpenAI-kompatiblen Servers |
+| `/machines` | GET | Die Rechner des Pools (nur lesen) |
+| `/jobs/branches`, `/jobs/branches/discard` | GET/POST | Die Zweige, die Aufträge hinterlassen haben, und einen wegräumen |
 
 Die Routen mit Wirkung und die, die Aufträge oder Einstellungen lesen (`/events`, `/decision`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/jobs` außer `POST /jobs`), verlangen `Authorization: Bearer` mit dem
@@ -522,7 +527,7 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
 
 ## Stand / was fehlt
 
-- Kein Auth/API-Key für den Server selbst nötig. Das reine Binden auf
+- Der Server braucht keinen eigenen API-Key; die Routen mit Wirkung wollen aber einen Nachweis (siehe „HTTP-API“). Das reine Binden auf
   `127.0.0.1` verhindert aber nicht, dass eine im selben Browser offene
   Webseite Requests dagegen schickt — deshalb wird zusätzlich jeder
   Request gegen seinen `Origin`-Header geprüft: ein Request mit fremdem
@@ -536,7 +541,7 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   mit seinem Port), sonst `403`: eine Seite unter eigenem Namen, der auf
   127.0.0.1 auflöst (DNS-Rebinding), ist für den Browser same-origin und
   schickt bei GET kein `Origin`, den angefragten Namen verbirgt sie aber nicht.
-- Aufträge der Familien-Apps (`POST /jobs`) sind die eine Route mit Anmeldung: das Kontroll-Geheimnis, bei jedem
+- Aufträge der Familien-Apps: `POST /jobs` nimmt nur das Kontroll-Geheimnis, bei jedem
   Start neu in `control.secret` im Konfigurationsordner, nur für die Person lesbar. Ein Auftrag steht im Dashboard
   (vorbefüllt oder laufend), ein privater Bereich (Einstellung `private_areas`) geht nur nach einem Ja an ein
   Cloud-Modell, und die Einstellung `jobs` schaltet sie ab. Ein Auftrag läuft auf `claude-code`, wenn er kein anderes
@@ -557,10 +562,3 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   bekommt die Bytes) oder ablehnt (die Datei wird gelöscht).
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
-- `ollama_client.cpp` öffnet pro Request eine neue TCP-Verbindung zu Ollama
-  statt sie wiederzuverwenden -- bekannt, bewusst zurückgestellt (bräuchte
-  ein durchdachtes Pooling-Design), siehe `ai.nvim`-Handover.
-- Modellname-Präfix-Liste (`gpt-`/`o1-`/`o3-`/`claude-`/`gemini-`) ist
-  hartkodiert in `main.cpp`s Router, keine Konfigurationsmöglichkeit für
-  eigene/zukünftige Präfixe -- bislang kein Bedarf, da alle drei Anbieter
-  ihre Modellnamen stabil so präfixieren.

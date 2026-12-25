@@ -327,6 +327,11 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/session` | POST | The dashboard trades the ticket of its address for a session token |
 | `/session/ticket` | POST | A one-time ticket for a program with the control secret that opens the dashboard |
 | `/shutdown` | POST | Ends the server (`ai-desktop stop`); the control secret only |
+| `/keys`, `/keys/<provider>` | GET/PUT/DELETE | The API keys kept for the cloud backends (the values are never sent back) |
+| `/models`, `/models/info` | GET | The models of the backends, and the details of one |
+| `/models/custom`, `/models/custom/<id>` | GET/POST/DELETE | Models of your own, also of an OpenAI-compatible server |
+| `/machines` | GET | The computers of the pool (read only) |
+| `/jobs/branches`, `/jobs/branches/discard` | GET/POST | The branches jobs left behind, and putting one away |
 
 The routes with an effect, and those that read jobs or settings (`/events`, `/decision`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/schedule`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
@@ -546,7 +551,7 @@ before the push has to start with `G`; run the tests of the repository between t
 
 ## Status / what's missing
 
-- No auth/API key needed for the server itself. `127.0.0.1`-only binding
+- The server needs no API key of its own; the routes with an effect want a proof (see "HTTP API"). `127.0.0.1`-only binding
   alone doesn't stop a web page open in the same browser from firing
   requests at it though, so every request is additionally checked against
   its `Origin` header: a request whose `Origin` names a foreign page is
@@ -559,7 +564,7 @@ before the push has to start with `G`; run the tests of the repository between t
   `[::1]` with its port), else `403`: a page under a name of its own that
   resolves to 127.0.0.1 (DNS rebinding) is same-origin to the browser and
   sends no `Origin` on a GET, but it cannot hide the name it asked for.
-- Jobs from the family apps (`POST /jobs`) are the one route with a credential: the control secret, a new one at
+- Jobs from the family apps: `POST /jobs` takes the control secret only, a new one at
   every start in `control.secret` of the config folder, readable by the person only. A job stands in the dashboard
   (prefilled or running), a private area (setting `private_areas`) goes to a cloud model only after a yes, and the
   setting `jobs` turns them off. A job runs on `claude-code` unless it names another model: Claude Code headless
@@ -581,13 +586,6 @@ before the push has to start with `G`; run the tests of the repository between t
 - Scheduled runs: a prompt (with the open tasks, if wanted) that a model answers at set times while ai-desktop runs. Off
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
-- `ollama_client.cpp` opens a new TCP connection to Ollama per request
-  instead of reusing one -- known, deliberately deferred (would need a
-  proper pooling design), see the `ai.nvim` handover.
-- The model-name-prefix list (`gpt-`/`o1-`/`o3-`/`claude-`/`gemini-`) is
-  hardcoded in `main.cpp`'s router, no configuration option for
-  custom/future prefixes -- no need for that so far, since all three
-  providers prefix their model names stably this way.
 
 <!-- connections:begin (written by the app-icons tool of the workshop; change integrations.json there, not this block) -->
 ## Connections
