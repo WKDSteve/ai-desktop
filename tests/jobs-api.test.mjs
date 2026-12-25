@@ -203,7 +203,7 @@ describe("POST /jobs", () => {
     assert.equal(hinted.json.status, "needs_confirmation");
 
     const local = await server.post("/jobs", { ...TASK, area: "tricentis-vault", mode: "run", model: "mock-local" }, auth(server));
-    assert.equal(local.json.status, "running");
+    assert.ok(["running", "done"].includes(local.json.status), local.text); // the stand-in answers at once
     assert.equal((await waitFor(server, local.json.job_id, (j) => j.status !== "running")).status, "done");
   });
 
