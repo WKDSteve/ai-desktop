@@ -157,6 +157,23 @@ test('the address of the picture is let go when the job changes or is put away',
   expect(await gone(second)).toBe(true);
 });
 
+test('while the next job is read, the picture of the one before is gone with its buttons', async ({ page }) => {
+  const [one, two] = [await draw(), await draw()];
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(new RegExp(`/jobs/${two.id}$`), async (route) => {
+    await held;
+    await route.continue();
+  });
+  await open(page, one);
+  await expect(picture(page)).toBeVisible();
+  await page.locator(`#jobs-list [data-job="${two.id}"]`).click();
+  await expect(page.locator('#jobs-list [aria-current]')).toHaveAttribute('data-job', two.id);
+  expect(await page.locator('#job-image').isVisible()).toBe(false);
+  release();
+  await expect(picture(page)).toBeVisible();
+});
+
 // The server keeps no such SVG (tests/image-jobs.test.mjs); this is the second line, should one ever come through.
 test('an SVG with a script, onload and outside references runs nothing and loads nothing', async ({ page }) => {
   const asked = [];

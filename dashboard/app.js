@@ -964,6 +964,7 @@ function selectJob(id) {
     return;
   }
   selectedJob = id;
+  showJobImage({});  // at once: a click before the job is read must not answer it with the picture of another
   document.querySelectorAll('#jobs-list .job-item').forEach((el) => {
     if (el.dataset.job === id) el.setAttribute('aria-current', 'true');
     else el.removeAttribute('aria-current');
