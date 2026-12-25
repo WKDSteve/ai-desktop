@@ -66,7 +66,7 @@ test('the card is the first one, says what a text would do, and keeps it with En
 test('a part that is not understood is named, with what it does, as text', async ({ page }) => {
   const { field, state } = await open(page);
   await field.fill('only Sonnet, no Opus <img src=x>');
-  await expect(state).toHaveText('Would be in force: only Sonnet. Not understood: “no Opus <img src=x>”. Opus starts only after a question.');
+  await expect(state).toHaveText('Would be in force: only Sonnet. Not understood: “no Opus <img src=x>”. Only after a question: Opus.');
   await expect(state.locator('img')).toHaveCount(0);
 });
 
