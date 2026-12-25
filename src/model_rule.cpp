@@ -589,17 +589,28 @@ Decision decide(const Rule& rule, const std::string& family) {
     return {};
 }
 
+bool no_cloud(const Rule& rule) {
+    return std::none_of(kCloud.begin(), kCloud.end(), [&rule](const std::string& name) { return decide(rule, name).ok(); });
+}
+
 Chosen choose(const Rule& rule, const ChooseOptions& options) {
     const auto usable = [&](const std::string& name) {
         return !name.empty() && (!options.can || contains(*options.can, name)) && decide(rule, name).ok();
     };
     if (usable(options.recommended)) return {options.recommended, "recommended"};
-    if (!is_active(rule)) return {options.fallback, options.fallback.empty() ? "none" : "default"};
+    const std::string own = family(options.fallback, options.fallback_local);
+    // `can` holds for the program's own model as well; one of a family nobody knows is a model of the cloud.
+    const bool can_own = !options.can || (own.empty() ? std::any_of(options.can->begin(), options.can->end(),
+                                                                    [](const std::string& name) { return contains(kCloud, name); })
+                                                      : contains(*options.can, own));
+    if (!is_active(rule)) {
+        if (options.fallback.empty()) return {"", "none"};
+        return can_own ? Chosen{options.fallback, "default"} : Chosen{"", "nothing_left"};
+    }
     for (const auto& name : rule.prefer) {
         if (usable(name)) return {name, "prefer"};
     }
-    const std::string own = family(options.fallback, options.fallback_local);
-    if (!options.fallback.empty() && (!own.empty() || options.fallback_named) && decide(rule, own).ok()) {
+    if (!options.fallback.empty() && can_own && (!own.empty() || options.fallback_named) && decide(rule, own).ok()) {
         return {options.fallback, "default"};
     }
     const Families none;

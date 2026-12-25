@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "model_rule.hpp"
+#include "models.hpp"
 
 // Asked at the start of every run that sends text to a model: the jobs, /ask, /ask/stream with their fallback chain, and
 // the scheduled runs. A run under way is not ended by a new rule, and a model that draws a picture is no matter of it.
@@ -18,7 +19,7 @@ namespace ai_desktop::model_choice {
 // The family of a model as the rule means it: what Ollama runs is "local" (also on another machine of the person), but
 // not what it passes on to its cloud. A custom model is the model it stands for, "" is none known. Claude Code without a
 // model of its own has none. No name at all is the default of /ask, which goes to Ollama whatever it is called.
-std::string family_of(const std::string& model);
+std::string family_of(const std::string& model, models::Look look = models::Look::kept);
 
 struct Choice {
     std::string model;    // what starts; "" with a refusal

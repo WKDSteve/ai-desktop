@@ -62,6 +62,9 @@ struct Decision {
 // "only" speaks about models in the cloud: a local one is off only when it is named.
 Decision decide(const Rule& rule, const std::string& family);
 
+// Does no model of any cloud start without a question?
+bool no_cloud(const Rule& rule);
+
 struct ChooseOptions {
     std::string recommended;         // a family
     std::string fallback;            // the model a program takes on its own
@@ -75,6 +78,7 @@ struct Chosen {
     std::string source;  // recommended | prefer | default | left | nothing_left | none
 };
 
+// `can` holds for every answer, the program's own model and no rule included: private text wants {"local"} there.
 // The model when nobody chose one for this run: the recommendation, what the rule prefers, the program's own, then the
 // first family that is left.
 Chosen choose(const Rule& rule, const ChooseOptions& options);

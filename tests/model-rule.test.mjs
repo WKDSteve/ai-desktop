@@ -33,7 +33,7 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
-        if (req.method === "GET") return res.end('{"models":[{"name":"house"},{"name":"llama3.1:8b"},{"name":"claude-opus-merge:7b"}]}');
+        if (req.method === "GET") return res.end('{"models":[{"name":"house"},{"name":"llama3.1:8b"},{"name":"mine","remote_host":"https://ollama.com:443"},{"name":"claude-opus-merge:7b"}]}');
         asked += 1;
         if (req.url === "/api/generate") {
           const text = JSON.stringify({ response: "here", done: true });
@@ -204,6 +204,17 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
   });
 
   describe("/ask", () => {
+    it("only local models: one of the cloud of Ollama under another name is off, one Ollama does not list is asked about", async () => {
+      await setRule("nur lokale Modelle");
+      for (const [model, says] of [["mine", /mine is off by the model rule/], ["new", /is not known to stay on this machine/]]) {
+        const res = await server.post("/ask", { prompt: "hi", model });
+        assert.equal(res.status, 409, res.text);
+        assert.match(res.json.error.message, says);
+      }
+      assert.equal(asked, 0);
+      assert.equal((await server.post("/ask", { prompt: "hi", model: "llama3.1:8b" })).status, 200);
+    });
+
     it("refuses a named model that is off, whole and streamed, and asks it after a yes", async () => {
       await setRule("kein lokales Modell");
       const body = { prompt: "hi", model: "house" };

@@ -104,9 +104,10 @@ std::string iso_date(long long epoch_seconds) {
 
 namespace {
 
-// A model that Ollama passes on to its cloud: Ollama says so ("remote_host"), or the name does.
+// A model that Ollama passes on to its cloud: Ollama says so ("remote_host", "remote_model"), or the name does.
 bool runs_elsewhere(const json& model, const std::string& name) {
-    return !string_field(model, "remote_host").empty() || model_rule::is_ollama_cloud(name);
+    return !string_field(model, "remote_host").empty() || !string_field(model, "remote_model").empty() ||
+           model_rule::is_ollama_cloud(name);
 }
 
 }  // namespace

@@ -214,9 +214,10 @@ TEST(ollama_a_model_of_its_cloud_is_none_of_this_machine) {
     const json tags = json::parse(R"({"models":[
       {"name":"mine:latest","modified_at":"2026-05-01T10:00:00Z","remote_host":"https://ollama.com:443","remote_model":"glm-4.6"},
       {"name":"gpt-oss:120b-cloud","modified_at":"2026-04-01T10:00:00Z"},
+      {"name":"half:latest","modified_at":"2026-04-02T10:00:00Z","remote_model":"glm-4.6"},
       {"name":"qwen3:8b","modified_at":"2026-03-02T09:00:00Z"}
     ]})");
-    for (const char* name : {"mine", "mine:latest", "MINE", "gpt-oss:120b-cloud", "library/mine", "Library/mine:latest",
+    for (const char* name : {"half", "mine", "mine:latest", "MINE", "gpt-oss:120b-cloud", "library/mine", "Library/mine:latest",
                              "registry.ollama.ai/library/mine", "https://registry.ollama.ai/library/mine:latest"}) {
         CHECK(catalog::is_remote_model(tags, name));
         CHECK(catalog::is_listed_model(tags, name));

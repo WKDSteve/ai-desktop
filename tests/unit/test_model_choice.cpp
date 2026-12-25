@@ -14,6 +14,17 @@ namespace mr = ai_desktop::model_rule;
 
 namespace {
 
+using ai_desktop::models::Look;
+using ai_desktop::models::Place;
+
+// What Ollama says of its models.
+struct Ollama {
+    explicit Ollama(Place place) {
+        ai_desktop::models::set_place_of([place](const std::string&, Look) { return place; });
+    }
+    ~Ollama() { ai_desktop::models::set_place_of({}); }
+};
+
 std::string run(const std::string& rule, const std::string& model, bool named = false, bool confirmed = false) {
     const auto choice = mc::for_run(mr::parse(rule), model, named, confirmed);
     return choice.ok() ? choice.model : "refused: " + choice.why;
@@ -88,6 +99,7 @@ TEST(model_choice_the_setting_of_a_program_gives_way_within_its_provider) {
 }
 
 TEST(model_choice_moves_no_run_off_this_machine) {
+    const Ollama here(Place::here);
     for (const std::string rule : {"bevorzugt Opus", "nur Opus", "kein Fable", "nur lokal"}) {
         CHECK_EQ(run(rule, "llama3.1:8b"), std::string("llama3.1:8b"));
     }
@@ -155,7 +167,38 @@ TEST(model_choice_a_chain_loses_what_is_off) {
     CHECK_EQ(chain("nur Sonnet", {"gpt-5-mini", "claude-opus-5-5"}, false, true), std::string("gpt-5-mini"));
 }
 
+TEST(model_choice_a_renamed_model_of_the_cloud_of_ollama_is_none_of_this_machine) {
+    const Ollama elsewhere(Place::elsewhere);
+    for (const std::string model : {"mine", "local-mine", "local"}) {
+        CHECK_EQ(mc::family_of(model), std::string(""));
+        CHECK_EQ(run("nur lokal", model, true), std::string("refused: only"));
+        CHECK_EQ(run("keine Cloud", model, true), std::string("refused: off"));
+        CHECK_EQ(run("nur Opus", model, true), std::string("refused: only"));
+        CHECK_EQ(run("kein lokales Modell", model, true), model);
+        CHECK_EQ(chain("nur lokal", {model}), std::string("refused: only"));
+    }
+}
+
+TEST(model_choice_no_cloud_wants_to_know_where_a_model_runs) {
+    const Ollama unknown(Place::unknown);
+    for (const std::string rule : {"nur lokal", "keine Cloud"}) {
+        CHECK_EQ(run(rule, "mine"), std::string(rule == "nur lokal" ? "refused: only" : "refused: off"));
+        CHECK_EQ(run(rule, "mine", true, true), std::string("mine"));
+    }
+    CHECK(mc::for_run(mr::parse("nur lokal"), "mine", true, false).refusal.find("not known to stay") != std::string::npos);
+    // Where some of the cloud is allowed anyway, a dead Ollama is no question.
+    CHECK_EQ(run("nur Opus", "mine", true), std::string("mine"));
+    CHECK_EQ(run("kein Fable", "mine", true), std::string("mine"));
+}
+
+TEST(model_choice_no_cloud_asks_ollama_at_that_moment) {
+    ai_desktop::models::set_place_of([](const std::string&, Look look) { return look == Look::now ? Place::elsewhere : Place::here; });
+    CHECK_EQ(run("nur lokal", "mine", true), std::string("refused: only"));
+    ai_desktop::models::set_place_of({});
+}
+
 TEST(model_choice_a_file_that_cannot_be_read_starts_nothing_in_the_cloud) {
+    const Ollama here(Place::here);
     mr::Rule rule;
     rule.unreadable = true;
     for (const std::string model : {"claude-code", "claude-opus-5-5", "gpt-5-mini", "gpt-unknown"}) {

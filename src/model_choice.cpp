@@ -40,6 +40,18 @@ Choice take(const std::string& model) {
     return out;
 }
 
+std::string family_of(const models::Route& route, const std::string& model) {
+    if (route.hosted.empty() && (route.local || route.unsure || route.provider == providers::kLocal)) {
+        return "local";
+    }
+    const std::string& name = !route.hosted.empty()                             ? route.hosted
+                              : route.custom && !route.upstream_model.empty() ? route.upstream_model
+                                                                                : model;
+    // Its name may begin with "local"; where it runs is known better here.
+    const std::string family = model_rule::family(name);
+    return family == "local" ? "" : family;
+}
+
 // The families the provider of `route` can start, with the model id of each.
 std::map<std::string, std::string> siblings(const models::Route& route) {
     std::map<std::string, std::string> out;
@@ -58,18 +70,11 @@ nlohmann::json refusal_json(const Choice& choice) {
     return {{"why", choice.why}, {"family", choice.family}, {"text", choice.rule}, {"model", choice.starts}};
 }
 
-std::string family_of(const std::string& model) {
+std::string family_of(const std::string& model, models::Look look) {
     if (agent::is_agent_model(model)) {
         return model_rule::family(model);
     }
-    const models::Route route = models::resolve(model);
-    if (!route.hosted.empty()) {
-        return model_rule::family(route.hosted, true);
-    }
-    if (route.local || route.unsure || route.provider == providers::kLocal) {
-        return "local";
-    }
-    return model_rule::family(route.custom && !route.upstream_model.empty() ? route.upstream_model : model);
+    return family_of(models::resolve(model, look), model);
 }
 
 Choice for_run(const model_rule::Rule& rule, const std::string& model, bool named, bool confirmed) {
@@ -78,8 +83,17 @@ Choice for_run(const model_rule::Rule& rule, const std::string& model, bool name
     }
     const bool agent_model = agent::is_agent_model(model);
     const bool bare = model == agent::kModel;
-    const std::string family = family_of(model);
+    // Where the whole cloud is off, what Ollama said a while ago does not do, and neither does that it says nothing.
+    const bool strict = !agent_model && model_rule::no_cloud(rule);
+    const models::Route route = models::resolve(model, strict ? models::Look::now : models::Look::kept);
+    const std::string family = agent_model ? family_of(model) : family_of(route, model);
     const model_rule::Decision own = model_rule::decide(rule, family);
+    if (strict && route.unsure && own.ok()) {
+        if (confirmed) return take(model);
+        Choice asked = refuse(rule, model, "", model_rule::decide(rule, "").why);
+        asked.refusal += "; the model" + models::not_local(route);
+        return asked;
+    }
     if ((named && !bare) || family == "local") {
         return own.ok() || confirmed ? take(model) : refuse(rule, model, family, own.why);
     }
@@ -88,7 +102,7 @@ Choice for_run(const model_rule::Rule& rule, const std::string& model, bool name
     if (agent_model) {
         for (const auto& name : kClaude) ids.emplace(name, std::string(agent::kModel) + ":" + name);
     } else {
-        ids = siblings(models::resolve(model));
+        ids = siblings(route);
     }
     model_rule::ChooseOptions options;
     // Judged as the model it stands for: the id of a custom one says nothing, or something else.
@@ -105,6 +119,8 @@ Choice for_run(const model_rule::Rule& rule, const std::string& model, bool name
         if (free) return take(model);
     }
     const model_rule::Chosen chosen = model_rule::choose(rule, options);
+    // `can` is what may stand in here, not what may start: the model itself stays when the rule prefers no other.
+    if (!bare && own.ok() && (chosen.source == "left" || chosen.source == "nothing_left")) return take(model);
     if (chosen.model.empty()) {
         if (confirmed) return take(model);
         std::string why = own.why;
