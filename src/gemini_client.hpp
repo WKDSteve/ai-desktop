@@ -18,6 +18,10 @@
 // ai-desktop binds to 127.0.0.1 rather than 0.0.0.0 in the first place (keeping
 // secrets out of anything that could leak them). Same choice ai.nvim's own
 // gemini.lua makes for the same reason.
+namespace ai_desktop {
+class Stop;  // stop.hpp: ends a request under way
+}
+
 namespace ai_desktop::gemini {
 
 // True if GEMINI_API_KEY is set. The router only dispatches a "gemini-"
@@ -36,6 +40,7 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta);
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop = nullptr);
 
 }  // namespace ai_desktop::gemini

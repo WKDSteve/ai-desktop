@@ -16,6 +16,10 @@
 // one of the cloud clients (openai/anthropic/gemini) and needs one uniform
 // result shape to build its HTTP response from, not four near-identical
 // ones.
+namespace ai_desktop {
+class Stop;  // stop.hpp: ends a request under way
+}
+
 namespace ai_desktop::ollama {
 
 // Base URL of the local Ollama daemon. Reads AI_DESKTOP_OLLAMA_HOST, falls back
@@ -58,6 +62,7 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& model,
                         int timeout_ms,
                         const std::function<void(const std::string&)>& on_delta,
-                        bool whole_prompt = false);
+                        bool whole_prompt = false,
+                        const Stop* stop = nullptr);
 
 }  // namespace ai_desktop::ollama

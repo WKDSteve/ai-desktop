@@ -6,13 +6,14 @@
 #include <string>
 
 #include "httplib.h"
+#include "stop.hpp"
 
 // The routes of the jobs (docs/JOBS.md):
 //   POST   /jobs           a family app hands over a task: the control secret only, never from a web page
 //   GET    /jobs           the jobs, without their text (the dashboard)
 //   GET    /jobs/<id>      one job with its text and output
 //   POST   /jobs/<id>/run  run it, from the dashboard (or with the control secret)
-//   POST   /jobs/<id>/cancel  stop a running job (an agent's process tree ends), likewise
+//   POST   /jobs/<id>/cancel  stop a running job (an agent's process tree, a model's connection ends), likewise
 //   DELETE /jobs/<id>      put it away (cancelled first when it runs), likewise
 namespace ai_desktop::jobs_api {
 
@@ -23,9 +24,9 @@ struct Hooks {
     // The control secret in force, owned by main.cpp and set before the server takes requests (read-only after);
     // null or empty: POST /jobs answers 503 (the secret could not be written at start).
     const std::string* secret = nullptr;
-    // Runs a prompt against a model, streaming its answer; returns "" or the error.
+    // Runs a prompt against a model, streaming its answer; returns "" or the error. `stop` ends the request.
     std::function<std::string(const std::string& prompt, const std::string& system, const std::string& model,
-                              const OnDelta& on_delta)>
+                              const OnDelta& on_delta, const Stop& stop)>
         run;
     // An event for the dashboard (the event queue of /events).
     std::function<void(const std::string& type, const std::string& agent, const std::string& message)> event;

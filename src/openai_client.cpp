@@ -16,6 +16,7 @@
 #include "net_util.hpp"
 #include "resolve.hpp"
 #include "secrets.hpp"
+#include "stop.hpp"
 
 namespace ai_desktop::openai {
 
@@ -162,8 +163,9 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta) {
-    return ask_stream(prompt, system, model, timeout_ms, default_endpoint(), on_delta);
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop) {
+    return ask_stream(prompt, system, model, timeout_ms, default_endpoint(), on_delta, stop);
 }
 
 std::string ask_stream(const std::string& prompt,
@@ -171,7 +173,8 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& model,
                         int timeout_ms,
                         const Endpoint& endpoint,
-                        const std::function<void(const std::string&)>& on_delta) {
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop) {
     if (endpoint.key_required && endpoint.api_key.empty()) {
         return endpoint.label + ": " + endpoint.missing_key_message;
     }
@@ -247,7 +250,7 @@ std::string ask_stream(const std::string& prompt,
         return true;
     };
 
-    auto res = cli.send(req);
+    auto res = send_stoppable(cli, req, stop);
 
     if (!stream_error.empty()) {
         return stream_error;
@@ -289,7 +292,7 @@ Endpoint images_endpoint() {
 }
 
 ImageResult generate_image(const std::string& prompt, const std::string& model, int size, int timeout_ms,
-                           const Endpoint& endpoint) {
+                           const Endpoint& endpoint, const Stop* stop) {
     ImageResult result;
     if (endpoint.key_required && endpoint.api_key.empty()) {
         result.error = endpoint.label + ": " + endpoint.missing_key_message;
@@ -329,7 +332,7 @@ ImageResult generate_image(const std::string& prompt, const std::string& model, 
         answer.append(data, length);
         return true;
     };
-    auto res = cli.send(request);
+    auto res = send_stoppable(cli, request, stop);
     if (too_large) {
         result.error = endpoint.label + ": the picture is larger than the limit";
         return result;

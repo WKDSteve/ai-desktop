@@ -417,7 +417,7 @@ through `POST /usage/events`. One event:
 ```
 
 `provider` is the backend the ModelRouter picked (`ollama`, `openai`,
-`anthropic`, `gemini`, `openai-compatible`); `error_kind` is `backend_error`,
+`anthropic`, `gemini`, `openai-compatible`); `error_kind` is `cancelled` (a job that was stopped), `backend_error`,
 `invalid_request`, `no_key`, `context_overflow` or `internal_error`. A streamed request is logged
 with zero tokens (the streaming backends report none). The request's `model`
 is stored as given, cut to 200 characters; one with a control character is

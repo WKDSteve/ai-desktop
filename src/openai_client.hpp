@@ -16,6 +16,10 @@
 // The same wire protocol is spoken by many other servers (LM Studio, vLLM, Groq,
 // OpenRouter, llama.cpp, ...), so the calls also take an Endpoint: user-defined
 // "openai-compatible" models point at one of those instead of api.openai.com.
+namespace ai_desktop {
+class Stop;  // stop.hpp: ends a request under way
+}
+
 namespace ai_desktop::openai {
 
 // Where and how to talk. The default is OpenAI itself.
@@ -53,14 +57,16 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta);
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop = nullptr);
 
 std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
                         const Endpoint& endpoint,
-                        const std::function<void(const std::string&)>& on_delta);
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop = nullptr);
 
 // One picture of OpenAI's Images API (POST <path_prefix>/images/generations): a gpt-image model, a square of `size`
 // pixels, quality low, a PNG with a transparent background. `png` holds the decoded bytes (checked to be a PNG).
@@ -72,7 +78,7 @@ struct ImageResult {
     long output_tokens = 0;
 };
 ImageResult generate_image(const std::string& prompt, const std::string& model, int size, int timeout_ms,
-                           const Endpoint& endpoint);
+                           const Endpoint& endpoint, const Stop* stop = nullptr);
 
 // The endpoint of the image jobs: OpenAI proper, or the origin of AI_DESKTOP_OPENAI_BASE_URL (a proxy, the stand-in of
 // the tests); an API key still goes over plain http to this machine only.

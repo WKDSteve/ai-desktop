@@ -146,6 +146,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_questions.cpp
         tests/unit/test_path_xp.cpp
         tests/unit/test_image.cpp
+        tests/unit/test_stop.cpp
         tests/unit/test_summary.cpp
         tests/unit/test_providers.cpp
         tests/unit/test_secrets.cpp

@@ -9,6 +9,7 @@
 #include "httplib.h"
 #include "resolve.hpp"
 #include "secrets.hpp"
+#include "stop.hpp"
 
 namespace ai_desktop::anthropic {
 
@@ -134,7 +135,8 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta) {
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop) {
     std::string key = api_key();
     if (key.empty()) {
         return "anthropic: ANTHROPIC_API_KEY not set";
@@ -212,7 +214,7 @@ std::string ask_stream(const std::string& prompt,
         return true;
     };
 
-    auto res = cli.send(req);
+    auto res = send_stoppable(cli, req, stop);
 
     if (!stream_error.empty()) {
         return stream_error;

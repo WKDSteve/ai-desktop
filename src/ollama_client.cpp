@@ -14,6 +14,7 @@
 #include "net_util.hpp"
 #include "nlohmann/json.hpp"
 #include "resolve.hpp"
+#include "stop.hpp"
 
 namespace ai_desktop::ollama {
 
@@ -199,7 +200,8 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& model,
                         int timeout_ms,
                         const std::function<void(const std::string&)>& on_delta,
-                        bool whole_prompt) {
+                        bool whole_prompt,
+                        const Stop* stop) {
     if (std::string error = unresolved(std::min(timeout_ms, resolve::kNameTimeoutMs)); !error.empty()) {
         return error;
     }
@@ -251,7 +253,7 @@ std::string ask_stream(const std::string& prompt,
         return true;
     };
 
-    auto res = cli.send(req);
+    auto res = send_stoppable(cli, req, stop);
 
     if (!stream_error.empty()) {
         return stream_error;

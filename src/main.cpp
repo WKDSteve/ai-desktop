@@ -53,6 +53,7 @@
 #include "providers.hpp"
 #include "secrets.hpp"
 #include "session.hpp"
+#include "stop.hpp"
 #include "usage.hpp"
 #ifdef AI_DESKTOP_TRAY
 #include "tray.hpp"
@@ -115,38 +116,38 @@ struct Backend {
     ai_desktop::AskResult (*ask)(const ai_desktop::models::Route&, const std::string& prompt, const std::string& system,
                                  int timeout_ms);
     std::string (*ask_stream)(const ai_desktop::models::Route&, const std::string& prompt, const std::string& system,
-                              int timeout_ms, const OnDelta& on_delta);
+                              int timeout_ms, const OnDelta& on_delta, const ai_desktop::Stop* stop);
 };
 
 const Backend kBackends[] = {
     {"anthropic",
      [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::anthropic::ask(p, s, r.upstream_model, t); },
-     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d) {
-         return ai_desktop::anthropic::ask_stream(p, s, r.upstream_model, t, d);
+     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
+         return ai_desktop::anthropic::ask_stream(p, s, r.upstream_model, t, d, stop);
      }},
     {"openai",
      [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::openai::ask(p, s, r.upstream_model, t); },
-     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d) {
-         return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, d);
+     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
+         return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, d, stop);
      }},
     {"gemini",
      [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::gemini::ask(p, s, r.upstream_model, t); },
-     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d) {
-         return ai_desktop::gemini::ask_stream(p, s, r.upstream_model, t, d);
+     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
+         return ai_desktop::gemini::ask_stream(p, s, r.upstream_model, t, d, stop);
      }},
     {ai_desktop::providers::kCompatible,
      [](const auto& r, const auto& p, const auto& s, int t) {
          return ai_desktop::openai::ask(p, s, r.upstream_model, t, endpoint_for(r));
      },
-     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d) {
-         return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, endpoint_for(r), d);
+     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
+         return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, endpoint_for(r), d, stop);
      }},
     {ai_desktop::providers::kLocal,
      [](const auto& r, const auto& p, const auto& s, int t) {
          return ai_desktop::ollama::ask(p, s, r.upstream_model, t, r.whole_prompt);
      },
-     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d) {
-         return ai_desktop::ollama::ask_stream(p, s, r.upstream_model, t, d, r.whole_prompt);
+     [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
+         return ai_desktop::ollama::ask_stream(p, s, r.upstream_model, t, d, r.whole_prompt, stop);
      }},
 };
 
@@ -176,10 +177,11 @@ std::string route_ask_stream(const std::string& prompt,
                               const std::string& model,
                               int timeout_ms,
                               const OnDelta& on_delta,
-                              bool whole_prompt = false) {
+                              bool whole_prompt = false,
+                              const ai_desktop::Stop* stop = nullptr) {
     auto route = ai_desktop::models::resolve(model);
     route.whole_prompt = whole_prompt;
-    return backend_for(route.provider).ask_stream(route, prompt, system, timeout_ms, on_delta);
+    return backend_for(route.provider).ask_stream(route, prompt, system, timeout_ms, on_delta, stop);
 }
 
 // ---------------------------------------------------------------------------
@@ -912,10 +914,14 @@ int main(int argc, char** argv) {
     job_hooks.port = g_port;
     job_hooks.secret = &g_control_secret;
     job_hooks.run = [](const std::string& prompt, const std::string& system, const std::string& model,
-                       const ai_desktop::jobs_api::OnDelta& on_delta) {
+                       const ai_desktop::jobs_api::OnDelta& on_delta, const ai_desktop::Stop& stop) {
         const auto started = Clock::now();
-        std::string error = route_ask_stream(prompt, system, model, default_timeout_for(model), on_delta);
-        record_usage(model, true, started, error.empty(), error_kind_for(error), 0, 0);
+        std::string error = route_ask_stream(prompt, system, model, default_timeout_for(model), on_delta, false, &stop);
+        const bool stopped = !error.empty() && stop.stopped();
+        if (stopped) {
+            error = ai_desktop::kStopped;
+        }
+        record_usage(model, true, started, error.empty(), stopped ? "cancelled" : error_kind_for(error), 0, 0);
         return error;
     };
     job_hooks.event = push_event;

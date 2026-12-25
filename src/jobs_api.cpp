@@ -106,7 +106,7 @@ std::string model_or_default(const std::string& model, const std::string& kind) 
     return jobs_model.empty() ? ollama::default_model() : jobs_model;
 }
 
-// The way to stop a running agent (its process tree), by job id; registered while the child lives.
+// The way to stop a run (the process tree of an agent, the connection to a model), by job id; registered while it lasts.
 std::mutex g_cancel_mutex;
 struct Cancel {
     std::uint64_t run;
@@ -128,6 +128,32 @@ bool still_running(const std::string& id, std::uint64_t run) {
     const auto job = jobs::store().get(id);
     return job && job->status == jobs::Status::Running && job->run == run;
 }
+
+// Names the way to stop a run while it lasts. Takes the entry away on every way out (an exception too): a stop must
+// never reach a child or a client that is gone. Only this run's entry: a run started since (after a cancel) has its own.
+class StopEntry {
+public:
+    StopEntry(const std::string& id, std::uint64_t run, std::function<void()> stop) : id_(id), run_(run) {
+        std::lock_guard<std::mutex> lock(g_cancel_mutex);
+        g_cancels[id_] = Cancel{run_, std::move(stop)};
+    }
+    void remove() {
+        if (removed_) return;
+        removed_ = true;
+        std::lock_guard<std::mutex> lock(g_cancel_mutex);
+        if (const auto it = g_cancels.find(id_); it != g_cancels.end() && it->second.run == run_) {
+            g_cancels.erase(it);
+        }
+    }
+    ~StopEntry() { remove(); }
+    StopEntry(const StopEntry&) = delete;
+    StopEntry& operator=(const StopEntry&) = delete;
+
+private:
+    const std::string id_;
+    const std::uint64_t run_;
+    bool removed_ = false;
+};
 
 // Does the job count as private now? A draft is made before its area is chosen: the strictest class holds (a local
 // model, or the person's yes).
@@ -182,27 +208,8 @@ std::string run_claude(const HooksPtr& hooks, const std::string& id, std::uint64
     if (!child) {
         return "Claude Code did not start: " + error;
     }
-    {
-        std::lock_guard<std::mutex> lock(g_cancel_mutex);
-        process::Child* raw = child.get();
-        g_cancels[id] = Cancel{run, [raw] { raw->kill(); }};
-    }
-    // Takes this run's entry away before the child goes, on every way out (an exception too): a stop must never
-    // reach a child that is gone. Only this run's entry: a run started since (after a cancel) has its own.
-    struct Unregister {
-        const std::string& id;
-        std::uint64_t run;
-        bool done = false;
-        void now() {
-            if (done) return;
-            done = true;
-            std::lock_guard<std::mutex> lock(g_cancel_mutex);
-            if (const auto it = g_cancels.find(id); it != g_cancels.end() && it->second.run == run) {
-                g_cancels.erase(it);
-            }
-        }
-        ~Unregister() { now(); }
-    } unregister{id, run};
+    // Declared after the child, so it goes first.
+    StopEntry entry(id, run, [raw = child.get()] { raw->kill(); });
     // Cancelled while the brief or the diffs were fetched, or the child started: it ends at once.
     if (!still_running(id, run)) {
         child->kill();
@@ -229,7 +236,7 @@ std::string run_claude(const HooksPtr& hooks, const std::string& id, std::uint64
         1024 * 1024);
     const int code = child->wait();
     const std::string stderr_text = child->stderr_tail();
-    unregister.now();
+    entry.remove();
     child.reset();
 
     const bool ok = got_result && result_error.empty() && code == 0;
@@ -348,8 +355,14 @@ std::string run_once(const HooksPtr& hooks, const std::string& id, std::uint64_t
     if (std::string why = must_not_send(id, run, model); !why.empty()) {
         return why;
     }
-    return hooks->run(prompt, system, model,
-                      [&id, run](const std::string& delta) { jobs::store().append(id, run, delta); });
+    Stop stop;
+    const StopEntry entry(id, run, [stop]() mutable { stop.stop(); });
+    // Cancelled since the check above, before the entry was there: nothing is sent.
+    if (!still_running(id, run)) {
+        stop.stop();
+    }
+    return hooks->run(
+        prompt, system, model, [&id, run](const std::string& delta) { jobs::store().append(id, run, delta); }, stop);
 }
 
 // Without Claude Code (or what it needs) a job is answered once by default_model, and says why; a private job whose
@@ -555,9 +568,15 @@ void run_image(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
         }
         jobs::store().describe(id, run, "model", "image: OpenAI Images API, " + model + ", quality low", nullptr);
         const auto started = std::chrono::steady_clock::now();
+        Stop stop;
+        StopEntry entry(id, run, [stop]() mutable { stop.stop(); });
+        if (!still_running(id, run)) {
+            stop.stop();
+        }
         const openai::ImageResult result =
             openai::generate_image(image::openai_prompt(request.markdown, request.image), model, image::kOpenAISize,
-                                   180000, openai::images_endpoint());
+                                   180000, openai::images_endpoint(), &stop);
+        entry.remove();
         const long duration_ms = static_cast<long>(
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
         if (hooks->usage) {
@@ -1044,7 +1063,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
                     });
     }
 
-    // Stops a running job: an agent's process tree ends, one answer is no longer shown.
+    // Stops a running job: an agent's process tree or the connection to a model ends.
     server.Post(std::string("/jobs/") + kIdPattern + "/cancel", [hooks](const httplib::Request& req,
                                                                         httplib::Response& res) {
         if (!own_host(req, res, hooks->port) || !dashboard_or_secret(req, res, *hooks)) {

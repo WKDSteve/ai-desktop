@@ -11,6 +11,10 @@
 // backends (see main.cpp's model-name-prefix dispatch). Mirrors
 // ollama_client.hpp's shape so main.cpp can treat every backend uniformly
 // through ai_desktop::AskResult.
+namespace ai_desktop {
+class Stop;  // stop.hpp: ends a request under way
+}
+
 namespace ai_desktop::anthropic {
 
 // True if ANTHROPIC_API_KEY is set. The router only dispatches a "claude-"
@@ -29,6 +33,7 @@ std::string ask_stream(const std::string& prompt,
                         const std::string& system,
                         const std::string& model,
                         int timeout_ms,
-                        const std::function<void(const std::string&)>& on_delta);
+                        const std::function<void(const std::string&)>& on_delta,
+                        const Stop* stop = nullptr);
 
 }  // namespace ai_desktop::anthropic
