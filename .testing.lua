@@ -65,8 +65,9 @@ return {
         "dashboard-size",
         "release-kit-pin",
         "install-runners",
+        "lint-ps1-changed",
       },
-      full = { "quick", "vendor", "configure", "build", "ctest", "api-test" },
+      full = { "quick", "lint-ps1", "vendor", "configure", "build", "ctest", "api-test" },
       browser = { "vendor", "configure", "build", "e2e-install", "lint-css", "e2e" },
     },
     steps = {
@@ -89,6 +90,20 @@ return {
       ["dashboard-size"] = { run = { "python", "tools/check-dashboard-size.py" }, timeout = "2m" },
       ["release-kit-pin"] = { run = { "python", "tools/check-release-kit-pin.py" }, timeout = "2m" },
       ["install-runners"] = { run = { "python", "tools/check-install-runners.py" }, timeout = "2m" },
+      -- PSScriptAnalyzer as in the CI (one script, one version). It takes seconds, so quick runs it only when a .ps1 was
+      -- changed. Without the module it skips itself; nothing is installed here.
+      ["lint-ps1-changed"] = {
+        run = { "scripts/lint-ps1.ps1", "-Changed" },
+        when = { os = { "windows" } },
+        skip_exit = 3,
+        timeout = "3m",
+      },
+      ["lint-ps1"] = {
+        run = { "scripts/lint-ps1.ps1" },
+        when = { os = { "windows" } },
+        skip_exit = 3,
+        timeout = "3m",
+      },
       vendor = { run = { "python", "-c", vendor }, timeout = "5m" },
       configure = {
         run = {
