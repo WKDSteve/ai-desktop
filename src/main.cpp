@@ -45,6 +45,8 @@
 #include "gemini_client.hpp"
 #include "jobs_api.hpp"
 #include "legacy.hpp"
+#include "model_choice.hpp"
+#include "model_rule.hpp"
 #include "models.hpp"
 #include "paths.hpp"
 #include "profile.hpp"
@@ -237,6 +239,32 @@ std::string refused_by_settings(const std::string& model, const std::vector<std:
            "local models answer until it can; is another program holding the file?";
 }
 
+// What a request asks once the general rule about models (src/model_rule.hpp) was looked at.
+struct Asked {
+    std::string model;
+    std::vector<std::string> chain;
+    ai_desktop::model_choice::Choice refused;  // ok() unless nothing may be asked
+};
+
+// What the rule speaks against is refused, never replaced, unless "confirm_rule" says that the person saw that; a
+// fallback chain loses what is off.
+Asked by_rule(const json& body, const std::string& model, const std::vector<std::string>& chain) {
+    Asked out{model, chain, {}};
+    const auto rule = ai_desktop::model_rule::current().rule;
+    if (!ai_desktop::model_rule::is_active(rule)) {
+        return out;
+    }
+    const bool confirmed = body.value("confirm_rule", false);
+    if (!chain.empty()) {
+        auto allowed = ai_desktop::model_choice::for_chain(rule, chain, !model.empty(), confirmed);
+        out.chain = std::move(allowed.models);
+        out.refused = std::move(allowed.refused);
+        return out;
+    }
+    out.refused = ai_desktop::model_choice::for_run(rule, model, /*named=*/true, confirmed);
+    return out;
+}
+
 json attempts_json(const std::vector<ai_desktop::fallback::Attempt>& failed) {
     json out = json::array();
     for (const auto& attempt : failed) {
@@ -282,6 +310,9 @@ std::string ask_body_error(const json& body) {
         if (body.contains(field) && !body[field].is_string()) {
             return std::string("invalid request: '") + field + "' must be a string";
         }
+    }
+    if (body.contains("confirm_rule") && !body["confirm_rule"].is_boolean()) {
+        return "invalid request: 'confirm_rule' must be true or false";
     }
     if (body.contains("timeout_ms") && !body["timeout_ms"].is_number_integer()) {
         return "invalid request: 'timeout_ms' must be an integer";
@@ -1133,10 +1164,18 @@ int main(int argc, char** argv) {
 
         std::string prompt = body.value("prompt", "");
         std::string system = body.value("system", "");
-        std::string model  = body.value("model", "");
+        const auto asked   = by_rule(body, body.value("model", ""), chain_of(body));
+        std::string model  = asked.model;
+        const auto& chain  = asked.chain;
         int timeout_ms     = body.value("timeout_ms", default_timeout_for(model));
-
-        const auto chain = chain_of(body);
+        if (!asked.refused.ok()) {
+            json refused = {{"error", {{"message", asked.refused.refusal}}},
+                            {"rule", ai_desktop::model_choice::refusal_json(asked.refused)}};
+            res.status = 409;
+            res.set_content(refused.dump(), "application/json");
+            record_usage(model, false, started, false, "invalid_request", 0, 0);
+            return;
+        }
         if (const auto refusal = refused_by_settings(model, chain); !refusal.empty()) {
             send_json_error(res, 503, refusal);
             record_usage(model, false, started, false, error_kind_for(refusal), 0, 0);
@@ -1212,14 +1251,14 @@ int main(int argc, char** argv) {
 
         std::string prompt = body.value("prompt", "");
         std::string system = body.value("system", "");
-        std::string model  = body.value("model", "");
+        const auto asked   = by_rule(body, body.value("model", ""), chain_of(body));
+        std::string model  = asked.model;
+        const auto& chain  = asked.chain;
         int timeout_ms     = body.value("timeout_ms", default_timeout_for(model));
-
-        const auto chain = chain_of(body);
         const bool has_timeout = body.contains("timeout_ms");
         const int cooldown_s = ai_desktop::config::fallback_cooldown_seconds();
         // Sent as an event of the stream like every other failure: the clients read nothing else from this route.
-        const std::string refusal = refused_by_settings(model, chain);
+        const std::string refusal = asked.refused.ok() ? refused_by_settings(model, chain) : asked.refused.refusal;
         ai_desktop::profile::Profile profile;
         if (refusal.empty()) {
             if (const auto st = profile_of(req, body, model, chain, profile); !st.ok()) {
@@ -1233,7 +1272,7 @@ int main(int argc, char** argv) {
         res.set_chunked_content_provider(
             "text/event-stream",
             [prompt, system, model, timeout_ms, started, chain, has_timeout, cooldown_s,
-             refusal, files = profile.files](size_t, httplib::DataSink& sink) {
+             by_rule = asked.refused, refusal, files = profile.files](size_t, httplib::DataSink& sink) {
                 auto write_event = [&sink](const json& payload) {
                     std::string data = "data: " + payload.dump() + "\n\n";
                     sink.write(data.c_str(), data.size());
@@ -1292,7 +1331,9 @@ int main(int argc, char** argv) {
                     }
 
                     if (!err.empty()) {
-                        write_event(json{{"error", {{"message", err}}}});
+                        json failure = {{"error", {{"message", err}}}};
+                        if (!by_rule.ok()) failure["rule"] = ai_desktop::model_choice::refusal_json(by_rule);
+                        write_event(failure);
                     } else {
                         static const std::string done_event = "data: [DONE]\n\n";
                         sink.write(done_event.c_str(), done_event.size());

@@ -1,0 +1,152 @@
+// The general rule about AI models (model_rule.hpp) applied to a run: which model starts, or why none does.
+
+#include "model_choice.hpp"
+
+#include <algorithm>
+#include <map>
+
+#include "agent.hpp"
+#include "models.hpp"
+#include "providers.hpp"
+
+namespace ai_desktop::model_choice {
+
+namespace {
+
+const std::vector<std::string> kClaude = {"fable", "opus", "sonnet", "haiku"};
+
+Choice refuse(const model_rule::Rule& rule, const std::string& name, const std::string& family, const std::string& why) {
+    const std::string model = name.empty() ? "the local default model" : name;
+    Choice out;
+    out.why = why;
+    out.family = family;
+    out.rule = rule.text;
+    if (why == "unreadable") {
+        out.refusal = "the file of the model rule of this machine is there and cannot be read, so " + model +
+                      " is not started without asking";
+    } else if (why == "unread") {
+        out.refusal = "the model rule \"" + rule.text + "\" is not fully understood and may speak against " + model;
+    } else {
+        out.refusal = model + " is off by the model rule \"" + rule.text + "\"";
+    }
+    out.refusal += ": nothing was sent";
+    return out;
+}
+
+Choice take(const std::string& model) {
+    Choice out;
+    out.model = model;
+    return out;
+}
+
+// The families the provider of `route` can start, with the model id of each.
+std::map<std::string, std::string> siblings(const models::Route& route) {
+    std::map<std::string, std::string> out;
+    const providers::Cloud* provider = route.custom ? nullptr : providers::find(route.provider);
+    if (provider != nullptr) {
+        for (const auto& preset : provider->presets) {
+            out.emplace(model_rule::family(preset.first), preset.first);
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+nlohmann::json refusal_json(const Choice& choice) {
+    return {{"why", choice.why}, {"family", choice.family}, {"text", choice.rule}};
+}
+
+std::string family_of(const std::string& model) {
+    if (agent::is_agent_model(model)) {
+        return model_rule::family(model);
+    }
+    const models::Route route = models::resolve(model);
+    if (route.local || route.provider == providers::kLocal) {
+        return "local";
+    }
+    return model_rule::family(route.custom && !route.upstream_model.empty() ? route.upstream_model : model);
+}
+
+Choice for_run(const model_rule::Rule& rule, const std::string& model, bool named, bool confirmed) {
+    if (!model_rule::is_active(rule)) {
+        return take(model);
+    }
+    const bool agent_model = agent::is_agent_model(model);
+    const bool bare = model == agent::kModel;
+    const std::string family = family_of(model);
+    const model_rule::Decision own = model_rule::decide(rule, family);
+    if ((named && !bare) || family == "local") {
+        return own.ok() || confirmed ? take(model) : refuse(rule, model, family, own.why);
+    }
+
+    std::map<std::string, std::string> ids;
+    if (agent_model) {
+        for (const auto& name : kClaude) ids.emplace(name, std::string(agent::kModel) + ":" + name);
+    } else {
+        ids = siblings(models::resolve(model));
+    }
+    model_rule::ChooseOptions options;
+    options.fallback = model;
+    options.fallback_named = !bare;
+    options.can.emplace();
+    for (const auto& entry : ids) options.can->push_back(entry.first);
+    if (bare) {
+        // The rule says nothing about Claude ("no GPT"): Claude Code keeps the model of its own settings.
+        const bool free = std::all_of(kClaude.begin(), kClaude.end(), [&](const std::string& name) {
+            return model_rule::decide(rule, name).ok() &&
+                   std::find(rule.prefer.begin(), rule.prefer.end(), name) == rule.prefer.end();
+        });
+        if (free) return take(model);
+    }
+    const model_rule::Chosen chosen = model_rule::choose(rule, options);
+    if (chosen.model.empty()) {
+        if (confirmed) return take(model);
+        std::string why = own.why;
+        if (why.empty()) why = rule.unreadable ? "unreadable" : model_rule::decide(rule, kClaude[0]).why;
+        return refuse(rule, model, family, why);
+    }
+    if (chosen.source == "default" || chosen.model == family) {
+        return take(model);
+    }
+    return take(ids[chosen.model]);
+}
+
+Chain for_chain(const model_rule::Rule& rule, const std::vector<std::string>& chain, bool named, bool confirmed) {
+    Chain out;
+    for (std::size_t i = 0; i < chain.size(); ++i) {
+        // Each one by its own name, never another in its place: the chain is what the person or the client wrote down.
+        const bool asked_for = i == 0 && named;
+        const Choice choice = for_run(rule, chain[i], /*named=*/true, asked_for && confirmed);
+        if (choice.ok()) {
+            out.models.push_back(chain[i]);
+            continue;
+        }
+        if (out.refused.ok()) out.refused = choice;
+        if (asked_for) return out;
+    }
+    if (out.models.empty() && !named && confirmed && !chain.empty()) {
+        out.models.push_back(chain.front());  // the person saw that nothing is left of the chain
+    }
+    if (!out.models.empty()) out.refused = {};
+    if (!named) {
+        // The chain of the settings: what the rule prefers comes first among the models in the cloud. A local one keeps
+        // its place, so the preference moves no run off this machine.
+        std::vector<std::size_t> places;
+        std::vector<std::string> cloud;
+        for (std::size_t i = 0; i < out.models.size(); ++i) {
+            if (family_of(out.models[i]) == "local") continue;
+            places.push_back(i);
+            cloud.push_back(out.models[i]);
+        }
+        const auto rank = [&](const std::string& model) {
+            return std::find(rule.prefer.begin(), rule.prefer.end(), family_of(model)) - rule.prefer.begin();
+        };
+        std::stable_sort(cloud.begin(), cloud.end(),
+                         [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
+        for (std::size_t i = 0; i < places.size(); ++i) out.models[places[i]] = cloud[i];
+    }
+    return out;
+}
+
+}  // namespace ai_desktop::model_choice

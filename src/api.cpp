@@ -7,8 +7,10 @@
 #include "catalog.hpp"
 #include "config.hpp"
 #include "machines.hpp"
+#include "model_rule.hpp"
 #include "models.hpp"
 #include "secrets.hpp"
+#include "session.hpp"
 #include "usage.hpp"
 
 #include <chrono>
@@ -39,6 +41,24 @@ json settings_response() {
             {"config_dir", config::directory()},
             {"prices", config::prices()},
             {"trouble", {{"state", config::trouble_name(trouble.state)}, {"detail", trouble.detail}}}};
+}
+
+// The rule about models as the dashboard shows it.
+json model_rule_response() {
+    const model_rule::State now = model_rule::current();
+    return {{"state", now.state},   {"text", now.rule.text}, {"etag", now.etag},  {"set_at", now.set_at},
+            {"set_by", now.set_by}, {"error", now.error},    {"rule", model_rule::to_json(now.rule)}};
+}
+
+// The string `key` of a body; false (after answering 400) when it is missing or no string.
+bool string_field(const json& body, httplib::Response& res, const char* key, std::string& out) {
+    const auto it = body.find(key);
+    if (it == body.end() || !it->is_string()) {
+        send_error(res, 400, std::string("'") + key + "' must be a string");
+        return false;
+    }
+    out = it->get<std::string>();
+    return true;
 }
 
 // A usage event from a client is small by construction; anything bigger is not one.
@@ -163,6 +183,48 @@ void register_routes(httplib::Server& server) {
             return;
         }
         send_json(res, 200, settings_response());
+    });
+
+    // ----- the general rule about models ------------------------------------
+
+    server.Get("/model-rule", [](const httplib::Request&, httplib::Response& res) {
+        res.set_header("Cache-Control", "no-store");
+        send_json(res, 200, model_rule_response());
+    });
+
+    // {"text", "etag"}: keeps the text if the file is still the one of `etag` ("" for none), else 409. The control
+    // secret, which every app of the family holds, is not enough: a program does not lift the rule of the person.
+    server.Put("/model-rule", [](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        std::string text;
+        std::string etag;
+        if (!session::token_matches(req.get_header_value("Authorization"))) {
+            send_error(res, 401, "the model rule is changed in the dashboard only: its session is required");
+            return;
+        }
+        if (!parse_object(req, res, body) || !string_field(body, res, "text", text) ||
+            !string_field(body, res, "etag", etag)) {
+            return;
+        }
+        if (const config::Status st = model_rule::write(text, "ai-desktop", etag); !st.ok()) {
+            send_error(res, st.http, st.message);
+            return;
+        }
+        send_json(res, 200, model_rule_response());
+    });
+
+    // {"text"}: how it would be read; nothing is kept.
+    server.Post("/model-rule/preview", [](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        std::string text;
+        if (!parse_object(req, res, body) || !string_field(body, res, "text", text)) {
+            return;
+        }
+        if (text.size() > model_rule::kMaxText) {
+            send_error(res, 400, "the text of the rule is longer than " + std::to_string(model_rule::kMaxText) + " bytes");
+            return;
+        }
+        send_json(res, 200, {{"rule", model_rule::to_json(model_rule::parse(text))}});
     });
 
     // ----- usage (metadata only, never text) ---------------------------------

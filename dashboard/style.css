@@ -128,6 +128,8 @@ textarea { width: 100%; min-height: 70px; padding: .6rem; }
 #branch-dialog { margin: auto; max-width: min(32rem, calc(100vw - 2rem)); padding: 1rem; color: var(--text);
                  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 #branch-dialog h2 { margin-bottom: .5rem; font-size: 1rem; }
+#rule-text { flex-basis: 15rem; }
+#rule-form p { margin-top: .5rem; overflow-wrap: anywhere; }
 #s-card { font-size: .8rem; }
 #s-card summary { padding-block: .4rem; }
 #s-card h2 { display: inline; }

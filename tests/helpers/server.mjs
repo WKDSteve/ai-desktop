@@ -102,6 +102,8 @@ export async function startServer({ env = {}, args = [], port, configDir, bin = 
         AI_DESKTOP_PORT: String(usedPort),
         AI_DESKTOP_CONFIG_DIR: usedConfigDir,
         AI_DESKTOP_DASHBOARD_DIR: path.join(repoRoot, "dashboard"),
+        // The rule about models the person set on this machine must not decide what a test may start.
+        AI_MODEL_RULE_FILE: path.join(usedConfigDir, "model-rule.json"),
         AI_DESKTOP_OLLAMA_HOST: "http://127.0.0.1:9", // nothing listens on the discard port
         // Keys saved by a test go into <config dir>/secrets.json, never into the
         // developer's real Windows Credential Manager.

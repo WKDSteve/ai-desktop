@@ -298,6 +298,27 @@ TEST(schedule_a_local_entry_never_moves_to_a_cloud_model) {
     CHECK(pc.prompts.size() == 1);
 }
 
+TEST(schedule_the_rule_about_models_holds_an_entry_back_and_does_not_pause_it) {
+    Machine pc;
+    const fs::path file = pc.dir / "rule.json";
+    const std::string before = std::getenv("AI_MODEL_RULE_FILE") ? std::getenv("AI_MODEL_RULE_FILE") : "";
+    minitest::set_env("AI_MODEL_RULE_FILE", file.u8string());
+    pc.scheduler->enable(true);
+    const std::string id = pc.add({{"kind", "every"}, {"minutes", 15}});
+    minitest::write_file(file, "{\"schema\":1,\"text\":\"kein lokales Modell\"}");
+    pc.pass(minutes(15 * 4 + 1));
+    CHECK(pc.prompts.empty());
+    json entry = pc.get(id);
+    CHECK_EQ(entry["runs"].size(), static_cast<std::size_t>(4));
+    CHECK_MSG(entry["runs"][0].value("error", "").find("is off by the model rule") != std::string::npos,
+              entry["runs"][0].dump());
+    CHECK(entry["paused"] == false);
+    fs::remove(file);
+    pc.pass(minutes(15));
+    CHECK_EQ(pc.prompts.size(), static_cast<std::size_t>(1));
+    minitest::set_env("AI_MODEL_RULE_FILE", before);
+}
+
 TEST(schedule_a_yes_holds_for_one_model) {
     Machine pc;
     CHECK(pc.scheduler->enable(true).ok());

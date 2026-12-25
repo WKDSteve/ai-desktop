@@ -25,6 +25,9 @@ int main() {
 #ifdef _WIN32
     if (below_normal()) SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
 #endif
+    // The rule about models the person set on this machine must not decide what a test may start.
+    minitest::set_env("AI_MODEL_RULE_FILE",
+                      (std::filesystem::temp_directory_path() / "ai-desktop-unit-no-such-rule.json").u8string());
     int ran = 0;
     for (const auto& test : minitest::cases()) {
         const int before = minitest::failures();

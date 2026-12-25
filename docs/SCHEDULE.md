@@ -36,6 +36,8 @@ computer; Ollama on another machine is not.
 - A model that is not local needs a yes for each entry, and the yes holds for that model at that address only. This is
   checked again right before every request. When the default model, a prefix or the address of Ollama changes later, the
   entry does not move to the cloud: the run fails, says why, and nothing is sent. There is no fallback to another model.
+- The [rule about models](MODEL-RULE.md) is heeded as well. A run it speaks against does not start and says why; that does
+  not count towards the pause.
 - Claude Code (`claude-code`) is not possible: it is an agent with tools.
 
 ## What goes along

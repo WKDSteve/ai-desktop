@@ -294,6 +294,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/jobs`, `/jobs/<id>` | GET | Die Aufträge fürs Dashboard |
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Einen Auftrag ausführen oder wegräumen (das Dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Zeitgesteuerte Läufe, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
+| `/model-rule`, `/model-rule/preview` | GET/PUT/POST | Die Vorgabe zu den KI-Modellen, eine Zeile normaler Text (ändern nur mit einer Sitzung des Dashboards; siehe [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
 | `/session` | POST | Das Dashboard tauscht das Ticket seiner Adresse gegen ein Sitzungs-Token |
 | `/session/ticket` | POST | Ein Einmal-Ticket für ein Programm mit dem Kontroll-Geheimnis, das das Dashboard öffnet |
 | `/shutdown` | POST | Beendet den Server (`ai-desktop stop`); nur mit dem Kontroll-Geheimnis |

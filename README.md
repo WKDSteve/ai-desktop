@@ -322,6 +322,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/jobs`, `/jobs/<id>` | GET | The jobs for the dashboard |
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Run a job or put it away (the dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Scheduled runs, off by default (changed with a session of the dashboard only; see [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
+| `/model-rule`, `/model-rule/preview` | GET/PUT/POST | The rule about AI models, a line of plain text (changed with a session of the dashboard only; see [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
 | `/session` | POST | The dashboard trades the ticket of its address for a session token |
 | `/session/ticket` | POST | A one-time ticket for a program with the control secret that opens the dashboard |
 | `/shutdown` | POST | Ends the server (`ai-desktop stop`); the control secret only |

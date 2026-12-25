@@ -29,6 +29,8 @@ add_library(ai_desktop_core STATIC
     src/fallback.cpp
     src/family.cpp
     src/jobs.cpp
+    src/model_choice.cpp
+    src/model_rule.cpp
     src/models.cpp
     src/paths.cpp
     src/process.cpp
@@ -135,6 +137,8 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_family.cpp
         tests/unit/test_http_pool.cpp
         tests/unit/test_jobs.cpp
+        tests/unit/test_model_choice.cpp
+        tests/unit/test_model_rule.cpp
         tests/unit/test_models.cpp
         tests/unit/test_name_lookup.cpp
         tests/unit/test_paths.cpp
@@ -170,7 +174,8 @@ if(AI_DESKTOP_BUILD_TESTS)
     target_link_libraries(fake_tasks PRIVATE third_party_headers)
     # The unit tests start fake_tasks as a child (tests/unit/test_process.cpp).
     add_dependencies(ai_desktop_tests fake_tasks)
-    target_compile_definitions(ai_desktop_tests PRIVATE AI_DESKTOP_FAKE_TASKS="$<TARGET_FILE:fake_tasks>")
+    target_compile_definitions(ai_desktop_tests PRIVATE AI_DESKTOP_FAKE_TASKS="$<TARGET_FILE:fake_tasks>"
+        AI_DESKTOP_MODEL_RULE_CASES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/model_rule_cases.json")
 endif()
 
 # The server serves the "dashboard" folder next to its own binary (src/paths.cpp;

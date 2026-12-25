@@ -140,7 +140,7 @@ bool needs_proof(const std::string& method, const std::string& path) {
     if (under(path, "/usage")) {
         return !is_ask_route(method, path);
     }
-    for (const char* prefix : {"/settings", "/keys", "/models/custom", "/events", "/decision", "/machines", "/schedule"}) {
+    for (const char* prefix : {"/settings", "/keys", "/models/custom", "/events", "/decision", "/machines", "/schedule", "/model-rule"}) {
         if (under(path, prefix)) {
             return true;
         }

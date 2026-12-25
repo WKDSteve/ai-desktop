@@ -159,7 +159,12 @@ private:
     nlohmann::json view(const Entry& entry, bool on, bool with_text);
     void forget(const std::string& id);  // takes it from the queue and ends its run
     void notify(const std::string& id);
-    std::string model_of(const Entry& entry) const;
+    // The model of a run of `entry` now, by the general rule about models as well; with `refusal`, why it does not start.
+    struct Picked {
+        std::string model;
+        std::string refusal;
+    };
+    Picked pick(const Entry& entry) const;
     LocalTime wall() const { return hooks_.local(hooks_.now()); }
 
     const Hooks hooks_;

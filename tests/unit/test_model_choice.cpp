@@ -1,0 +1,111 @@
+// The rule about models applied to a run: what a program names, what it takes on its own, and what may stand in.
+
+#include <string>
+#include <vector>
+
+#include "minitest.hpp"
+#include "model_choice.hpp"
+
+namespace mc = ai_desktop::model_choice;
+namespace mr = ai_desktop::model_rule;
+
+namespace {
+
+std::string run(const std::string& rule, const std::string& model, bool named = false, bool confirmed = false) {
+    const auto choice = mc::for_run(mr::parse(rule), model, named, confirmed);
+    return choice.ok() ? choice.model : "refused: " + choice.why;
+}
+
+std::string chain(const std::string& rule, const std::vector<std::string>& models, bool named = false,
+                  bool confirmed = false) {
+    const auto out = mc::for_chain(mr::parse(rule), models, named, confirmed);
+    std::string text = out.refused.ok() ? "" : "refused: " + out.refused.why;
+    for (const auto& model : out.models) text += (text.empty() ? "" : " ") + (model.empty() ? "(default)" : model);
+    return text;
+}
+
+const std::string kFable = "claude-code:fable";
+
+}  // namespace
+
+TEST(model_choice_knows_what_a_model_is) {
+    CHECK_EQ(mc::family_of("claude-code"), std::string(""));
+    CHECK_EQ(mc::family_of(""), std::string("local"));
+    CHECK_EQ(mc::family_of(kFable), std::string("fable"));
+    CHECK_EQ(mc::family_of("claude-opus-5-5"), std::string("opus"));
+    CHECK_EQ(mc::family_of("gpt-5-mini"), std::string("gpt"));
+    CHECK_EQ(mc::family_of("llama3.1:8b"), std::string("local"));
+    CHECK_EQ(mc::family_of("magnum-opus:7b"), std::string("local"));
+}
+
+TEST(model_choice_without_a_rule_changes_nothing) {
+    for (const std::string model : {"claude-code", "claude-opus-5-5", "llama3.1:8b", "gpt-5-mini"}) {
+        CHECK_EQ(run("", model), model);
+        CHECK_EQ(run("", model, true), model);
+    }
+}
+
+TEST(model_choice_a_named_model_is_refused_and_never_replaced) {
+    CHECK_EQ(run("kein Fable", kFable, true), std::string("refused: off"));
+    CHECK_EQ(run("nur Sonnet", "claude-opus-5-5", true), std::string("refused: only"));
+    CHECK_EQ(run("kein Fable bis Montag", kFable, true), std::string("refused: unread"));
+    CHECK_EQ(run("bevorzugt Opus", "claude-code:sonnet", true), std::string("claude-code:sonnet"));
+    // The person saw it and wants it for this run.
+    CHECK_EQ(run("kein Fable", kFable, true, true), kFable);
+    const auto refused = mc::for_run(mr::parse("kein Fable"), kFable, true, false);
+    CHECK_EQ(refused.family, std::string("fable"));
+    CHECK_EQ(refused.rule, std::string("kein Fable"));
+    CHECK(refused.refusal.find("kein Fable") != std::string::npos);
+}
+
+TEST(model_choice_claude_code_gets_a_model_by_name_when_the_rule_speaks_about_claude) {
+    CHECK_EQ(run("kein Fable", "claude-code"), std::string("claude-code:opus"));
+    CHECK_EQ(run("kein Fable", "claude-code", true), std::string("claude-code:opus"));
+    CHECK_EQ(run("kein Fable, kein Opus", "claude-code"), std::string("claude-code:sonnet"));
+    CHECK_EQ(run("bevorzugt Haiku", "claude-code"), std::string("claude-code:haiku"));
+    CHECK_EQ(run("kein GPT", "claude-code"), std::string("claude-code"));
+    CHECK_EQ(run("kein Claude", "claude-code"), std::string("refused: off"));
+    CHECK_EQ(run("nur lokal", "claude-code"), std::string("refused: only"));
+    // A yes is for what was refused: it does not send Claude Code back to the model of its own settings.
+    CHECK_EQ(run("kein Fable", "claude-code", true, true), std::string("claude-code:opus"));
+    CHECK_EQ(run("kein Claude", "claude-code", true, true), std::string("claude-code"));
+}
+
+TEST(model_choice_the_setting_of_a_program_gives_way_within_its_provider) {
+    CHECK_EQ(run("kein Fable", "claude-code:fable"), std::string("claude-code:opus"));
+    CHECK_EQ(mc::family_of(run("nur Sonnet", "claude-opus-5-5")), std::string("sonnet"));
+    CHECK_EQ(mc::family_of(run("bevorzugt Haiku", "claude-opus-5-5")), std::string("haiku"));
+    // No other company is asked instead.
+    CHECK_EQ(run("kein GPT", "gpt-5-mini"), std::string("refused: off"));
+    CHECK_EQ(run("bevorzugt Opus", "gpt-5-mini"), std::string("gpt-5-mini"));
+}
+
+TEST(model_choice_moves_no_run_off_this_machine) {
+    for (const std::string rule : {"bevorzugt Opus", "nur Opus", "kein Fable", "nur lokal"}) {
+        CHECK_EQ(run(rule, "llama3.1:8b"), std::string("llama3.1:8b"));
+    }
+    CHECK_EQ(run("nichts lokal, kein lokales Modell", "llama3.1:8b"), std::string("refused: off"));
+    CHECK_EQ(chain("bevorzugt Opus", {"", "claude-opus-5-5"}), std::string("(default) claude-opus-5-5"));
+}
+
+TEST(model_choice_a_chain_loses_what_is_off) {
+    const std::vector<std::string> models = {"gpt-5-mini", "claude-opus-5-5", ""};
+    CHECK_EQ(chain("", models), std::string("gpt-5-mini claude-opus-5-5 (default)"));
+    CHECK_EQ(chain("kein GPT", models), std::string("claude-opus-5-5 (default)"));
+    CHECK_EQ(chain("bevorzugt Opus", models), std::string("claude-opus-5-5 gpt-5-mini (default)"));
+    CHECK_EQ(chain("bevorzugt Opus", models, true), std::string("gpt-5-mini claude-opus-5-5 (default)"));
+    CHECK_EQ(chain("kein GPT", models, true), std::string("refused: off"));
+    CHECK_EQ(chain("kein GPT, kein Opus", models, true, true), std::string("gpt-5-mini (default)"));
+    CHECK_EQ(chain("nur Sonnet", {"gpt-5-mini", "claude-opus-5-5"}), std::string("refused: only"));
+    CHECK_EQ(chain("nur Sonnet", {"gpt-5-mini", "claude-opus-5-5"}, false, true), std::string("gpt-5-mini"));
+}
+
+TEST(model_choice_a_file_that_cannot_be_read_starts_nothing_in_the_cloud) {
+    mr::Rule rule;
+    rule.unreadable = true;
+    for (const std::string model : {"claude-code", "claude-opus-5-5", "gpt-5-mini", "gpt-unknown"}) {
+        CHECK_EQ(mc::for_run(rule, model, false, false).why, std::string("unreadable"));
+        CHECK_EQ(mc::for_run(rule, model, true, false).why, std::string("unreadable"));
+    }
+    CHECK(mc::for_run(rule, "llama3.1:8b", false, false).ok());
+}

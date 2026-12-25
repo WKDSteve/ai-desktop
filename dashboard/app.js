@@ -89,6 +89,19 @@ async function api(path, options = {}) {
   return res;
 }
 
+// api() with JSON both ways; throws the error of the server, not a question.
+async function call(method, path, body) {
+  const res = await api(path, {
+    method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  });
+  if (res.status === 204) return { runs: [] };  // a deleted scheduled run
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && (data.rule || data.status !== 'needs_confirmation')) {
+    throw Object.assign(new Error(data.error?.message || 'HTTP ' + res.status), { http: res.status, rule: data.rule });
+  }
+  return data;
+}
+
 const COLORS = {
   // Who wrote a line, not how it went: the colours of the app, never those of ok/warn/bad.
   Planner:  'var(--secondary)',
@@ -201,16 +214,12 @@ function handleEvent(ev) {
 }
 
 function sendDecision(answer) {
-  api('/decision', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: currentDecisionTs, answer })
-  }).catch(console.error);
+  call('POST', '/decision', { id: currentDecisionTs, answer }).catch(console.error);
   $('decision-banner').classList.remove('visible');
   appendLog('human', t('decision_sent') + answer, 'var(--ok)');
 }
 
-// A badge of the card "System" shows the result of its check: idle (neutral) until then, ok or err after it.
+// A badge of the card "System": idle (neutral) until its check, ok or err after it.
 function setBadge(id, state) {
   $(id).className = `badge badge-${state}`;
 }
@@ -274,10 +283,8 @@ fetch('/health')
     $('backends-status').textContent = t('unreachable');
   });
 
-// The suggestions of the model field: the models the server knows (GET /models), asked for on the first focus of the
-// field, so that opening the dashboard does not make the server list the providers. Without an answer the field stays
-// free text.
-// The model field of a job shares the list.
+// The suggestions of the model fields (GET /models), asked for on the first focus: opening the dashboard does not make
+// the server list the providers. Without an answer the fields stay free text.
 let presetsAsked = false;
 function fillModelPresets() {
   if (presetsAsked) return;
@@ -382,7 +389,7 @@ function saveAskDraft(text) {
   field.addEventListener('input', () => saveAskDraft(field.value));
 })();
 
-async function sendAsk() {
+async function sendAsk(confirmRule) {
   const field = $('ask-prompt');
   const prompt = field.value.trim();
   if (!prompt) {
@@ -401,13 +408,9 @@ async function sendAsk() {
   setAskBusy(true);
 
   askAbort = new AbortController();
+  let again = false;
 
-  // A response streams one token (sometimes one character) per SSE event
-  // -- appending straight to textContent and re-reading scrollHeight on
-  // every single one forces a synchronous reflow per token. Coalesce
-  // deltas arriving within the same frame into one DOM write + scroll via
-  // requestAnimationFrame instead. Declared outside the try/finally below
-  // so the final flush in `finally` can still see them.
+  // Each scrollHeight read forces a layout: one write per frame, not per token.
   let pendingOutput = '';
   let flushScheduled = false;
   function flushOutput() {
@@ -427,7 +430,7 @@ async function sendAsk() {
     const res = await api('/ask/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(model ? { prompt, model } : { prompt }),
+      body: JSON.stringify({ prompt, ...(model && { model }), ...(confirmRule && { confirm_rule: true }) }),
       signal: askAbort.signal,
     });
 
@@ -443,6 +446,7 @@ async function sendAsk() {
       if (obj.error) {
         gotError = true;
         say(status, t('error') + (obj.error.message || obj.error), 'bad');
+        again = !confirmRule && obj.rule && againstRule(obj.rule);
       } else if (typeof obj.delta === 'string') {
         pendingOutput += obj.delta;
         scheduleFlush();
@@ -465,6 +469,7 @@ async function sendAsk() {
     askAbort = null;
     loadUsage();  // the server logged this request; show it
   }
+  if (again) await sendAsk(true);
 }
 
 function stopAsk() {
@@ -553,9 +558,7 @@ async function loadUsage() {
 
   let data;
   try {
-    const res = await api('/usage?' + params.toString());
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    data = await res.json();
+    data = await call('GET', '/usage?' + params);
   } catch (err) {
     say(status, t('usage_failed') + err.message, 'bad');
     return;
@@ -625,9 +628,7 @@ async function loadMachines() {
   const card = $('machines-card');
   let data;
   try {
-    const res = await api('/machines');
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    data = await res.json();
+    data = await call('GET', '/machines');
   } catch (err) {
     card.hidden = true;
     return;
@@ -669,9 +670,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 async function loadBranches() {
   let data;
   try {
-    const res = await api('/jobs/branches');
-    if (!res.ok) return;
-    data = await res.json();
+    data = await call('GET', '/jobs/branches');
   } catch (_) {
     return;
   }
@@ -721,12 +720,7 @@ function askDiscard(branch) {
 async function discardBranch({ repo, branch, tip }) {
   const status = $('branches-status');
   try {
-    const res = await api('/jobs/branches/discard', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repo, branch, tip }),
-    });
-    if (!res.ok) throw new Error((await res.json()).error.message);
+    await call('POST', '/jobs/branches/discard', { repo, branch, tip });
     say(status, t('branch_discarded', { branch }), 'muted');
   } catch (err) {
     say(status, t('error') + err.message, 'bad');
@@ -736,6 +730,69 @@ async function discardBranch({ repo, branch, tip }) {
 }
 loadBranches();
 
+// The rule about models (docs/MODEL-RULE.md); the server reads the text.
+const ruleField = $('rule-text');
+let modelRule = { text: '', etag: '' };
+let ruleTimer;
+const familyNames = (names) => names.map((name) => ({ gpt: 'GPT', local: t('rule_local') })[name]
+  || name[0].toUpperCase() + name.slice(1)).join(', ');
+
+function showRule({ rule, set_at: since, error }, lead) {
+  const parts = ['off', 'only', 'prefer', 'conflicts'].filter((key) => rule[key]?.length)
+    .map((key) => t('rule_' + key, { names: familyNames(rule[key]) }));
+  if (since) parts.push(t('rule_since') + formatTs(since));
+  const lines = rule.unread.map((part) => t('rule_unread', part));
+  if (rule.ask.length) lines.push(t('rule_asks', { models: familyNames(rule.ask) }));
+  if (parts.length) lines.unshift(lead + parts.join(' · ') + '.');
+  if (rule.unreadable) lines.push(t('rule_unreadable') + error);
+  say($('rule-state'), lines.join(' ') || t('rule_none'),
+    rule.unreadable || rule.unread.length || rule.conflicts.length ? 'warn' : 'text');
+}
+
+const ruleFailed = (err) => say($('rule-state'), t('error') + err.message, 'bad');
+
+// What is typed and not saved stays in the field.
+async function loadRule(lead = '') {
+  const before = modelRule.text;
+  modelRule = await call('GET', '/model-rule');
+  const typed = ruleField.value !== before;
+  if (!typed) ruleField.value = modelRule.text;
+  if (!typed || lead) showRule(modelRule, lead + t('rule_now'));
+}
+
+ruleField.addEventListener('input', () => {
+  clearTimeout(ruleTimer);
+  // A screen reader reads the line out: not with every letter.
+  ruleTimer = setTimeout(async () => {
+    const text = ruleField.value;
+    try {
+      const read = await call('POST', '/model-rule/preview', { text });
+      if (text === ruleField.value) showRule(read, t('rule_would'));
+    } catch (err) {
+      ruleFailed(err);
+    }
+  }, 500);
+});
+
+$('rule-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearTimeout(ruleTimer);
+  const text = ruleField.value;
+  try {
+    modelRule = await call('PUT', '/model-rule', { text, etag: modelRule.etag });
+    if (text === ruleField.value) ruleField.value = modelRule.text;
+    showRule(modelRule, t('rule_now'));
+  } catch (err) {
+    // Another program was first: the next click writes over it.
+    if (err.http === 409) loadRule(t('rule_changed')).catch(ruleFailed);
+    else ruleFailed(err);
+  }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadRule().catch(ruleFailed); });
+loadRule().catch(ruleFailed);
+
+const againstRule = (rule) => confirm(t('rule_against', rule));
+
 // Scheduled runs (docs/SCHEDULE.md). Prompts and answers are foreign text: value and textContent only.
 const NEW_ENTRY = { runs: [] };
 let entry = NEW_ENTRY;  // the one in the form
@@ -743,13 +800,9 @@ const entryForm = $('s-form');
 
 // Resolves to nothing when the person says no to a model that is not local.
 async function callSchedule(method, path, body) {
-  const res = await api('/schedule' + path, { method, body: body && JSON.stringify(body) });
-  const data = res.status === 204 ? NEW_ENTRY : await res.json();
-  if (data.status === 'needs_confirmation') {
-    return confirm(t('s_cloud', data)) ? callSchedule(method, path, { ...body, confirm_cloud: true }) : null;
-  }
-  if (!res.ok) throw new Error(data.error.message);
-  return data;
+  const data = await call(method, '/schedule' + path, body);
+  if (data.status !== 'needs_confirmation') return data;
+  return confirm(t('s_cloud', data)) ? callSchedule(method, path, { ...body, confirm_cloud: true }) : null;
 }
 
 // One read after the other: an older answer never comes last.
@@ -879,10 +932,7 @@ function renderJobList(jobs) {
 
 async function loadJobs() {
   try {
-    const res = await api('/jobs');
-    if (!res.ok) return [];
-    const data = await res.json();
-    const jobs = data.jobs || [];
+    const { jobs } = await call('GET', '/jobs');
     jobs.forEach((job) => knownJobs.add(job.id));
     renderJobList(jobs);
     return jobs;
@@ -984,15 +1034,14 @@ async function answerImage(answer) {
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   }
   try {
-    const res = await api(`/jobs/${id}/image/${answer}`, { method: 'POST' });
-    const data = await res.json().catch(() => ({}));
+    const failed = await call('POST', `/jobs/${id}/image/${answer}`).then(() => null, (err) => err);
     await refreshJob(id, false);
     if (id !== selectedJob) return;
     const { image } = selectedJobData;
-    if (res.status === 409 && image && image.state !== 'ready') {
+    if (failed?.http === 409 && image && image.state !== 'ready') {
       say(status, t('image_elsewhere') + t('image_' + image.state), 'muted');
-    } else if (!res.ok) {
-      throw new Error((data.error && data.error.message) || 'HTTP ' + res.status);
+    } else if (failed) {
+      throw failed;
     }
     status.focus();
   } catch (err) {
@@ -1021,6 +1070,8 @@ async function refreshJob(id, fillText) {
     return;
   }
   const job = await res.json();
+  // A late event of an unchanged job keeps the answer to the last click.
+  const same = !fillText && JSON.stringify(job) === JSON.stringify(selectedJobData);
   selectedJobData = job;
   $('job-detail').hidden = false;
   $('job-meta').replaceChildren(
@@ -1030,7 +1081,7 @@ async function refreshJob(id, fillText) {
     $('job-markdown').value = job.markdown;
     $('job-model').value = job.model || '';
   }
-  showJobStatus(job);
+  if (!same) showJobStatus(job);
   showJobOutput(job);
   showJobImage(job);
   clearTimeout(jobPoll);
@@ -1099,28 +1150,26 @@ async function postRun(confirmPrivate) {
   if (asksFirst) $('job-confirm-send').focus();
 }
 
+let ruleYes = '';  // job and model the person wants against the rule
 async function postRunNow(id, confirmPrivate) {
   const body = { markdown: $('job-markdown').value };
   const model = $('job-model').value.trim();
   if (model) body.model = model;
   if (confirmPrivate) body.confirm_private = true;
+  const wanted = `${id} ${model}`;
+  if (ruleYes === wanted) body.confirm_rule = true;
   const status = $('job-status');
   try {
-    const res = await api(`/jobs/${id}/run`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      if (data.status === 'needs_confirmation') {
-        showJobStatus({ ...selectedJobData, status: 'needs_confirmation', model: model || defaultModel });
-        return true;
-      }
-      say(status, t('error') + ((data.error && data.error.message) || 'HTTP ' + res.status), 'bad');
-      return false;
+    const data = await call('POST', `/jobs/${id}/run`, body);
+    if (data.status === 'needs_confirmation') {
+      showJobStatus({ ...selectedJobData, status: 'needs_confirmation', model: model || defaultModel });
+      return true;
     }
   } catch (err) {
+    if (err.rule && !body.confirm_rule && againstRule(err.rule)) {
+      ruleYes = wanted;
+      return postRunNow(id, confirmPrivate);
+    }
     say(status, t('error') + err.message, 'bad');
     return false;
   }
@@ -1131,11 +1180,12 @@ async function postRunNow(id, confirmPrivate) {
 async function stopJob() {
   const id = selectedJob;
   if (!id) return;
-  await api(`/jobs/${id}/cancel`, { method: 'POST' }).catch(() => {});
+  await call('POST', `/jobs/${id}/cancel`).catch(() => {});
   refreshJob(id, false);
 }
 
 function runJob() {
+  ruleYes = '';
   postRun(false);
 }
 
@@ -1146,7 +1196,7 @@ function confirmJob() {
 async function dismissJob() {
   const id = selectedJob;
   if (!id) return;
-  await api(`/jobs/${id}`, { method: 'DELETE' }).catch(() => {});
+  await call('DELETE', `/jobs/${id}`).catch(() => {});
   clearTimeout(jobPoll);
   parkedWhileHidden.delete('job');
   selectedJob = null;
@@ -1183,8 +1233,7 @@ function showTrouble(trouble) {
 // The two settings of the jobs; a setting an environment variable locks cannot be changed here.
 async function loadJobSettings() {
   try {
-    const res = await api('/settings');
-    const data = await res.json();
+    const data = await call('GET', '/settings');
     const s = data.settings || {};
     showTrouble(data.trouble);
     const unreadable = settingsState === 'unreadable';
@@ -1217,16 +1266,7 @@ async function saveJobSettings(which) {
   if ((confirm || which === 'private_areas') && !areas.disabled) patch.private_areas = areas.value;
   if (Object.keys(patch).length === 0) return;
   try {
-    const res = await api('/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      say(status, t('error') + ((data.error && data.error.message) || 'HTTP ' + res.status), 'bad');
-      return;
-    }
+    const data = await call('PUT', '/settings', patch);
     if (patch.private_areas !== undefined) areas.value = data.settings.private_areas.value;
     showTrouble(data.trouble);
     say(status, t('job_settings_saved'), 'muted');

@@ -45,6 +45,17 @@
   </div>
 </div>
 
+<!-- The general rule about AI models (docs/MODEL-RULE.md). -->
+<form class="card" id="rule-form">
+  <h2 data-i18n="rule_title"></h2>
+  <div class="ask-row">
+    <input id="rule-text" maxlength="2000" autocomplete="off" data-i18n-aria-label="rule_title" data-i18n-placeholder="rule_placeholder">
+    <button class="btn btn-teal" data-i18n="s_save"></button>
+  </div>
+  <p id="rule-state" class="small" role="status"></p>
+  <p class="small muted" data-i18n="rule_hint"></p>
+</form>
+
 <div class="grid">
   <!-- Agents -->
   <div class="card">

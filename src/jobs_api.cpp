@@ -22,6 +22,8 @@
 #include "image.hpp"
 #include "jobs.hpp"
 #include "legacy.hpp"
+#include "model_choice.hpp"
+#include "model_rule.hpp"
 #include "models.hpp"
 #include "ollama_client.hpp"
 #include "openai_client.hpp"
@@ -365,11 +367,22 @@ std::string run_once(const HooksPtr& hooks, const std::string& id, std::uint64_t
         prompt, system, model, [&id, run](const std::string& delta) { jobs::store().append(id, run, delta); }, stop);
 }
 
+// The model that answers when Claude Code cannot: default_model, or what the general rule about models makes of it. A yes
+// of the person to a model the rule speaks against was for that one, not for this.
+model_choice::Choice stand_in() {
+    return model_choice::for_run(model_rule::current().rule, ollama::default_model(), false, false);
+}
+
 // Without Claude Code (or what it needs) a job is answered once by default_model, and says why; a private job whose
 // fallback model is not local sends nothing.
 void answer_once_instead(const HooksPtr& hooks, const std::string& id, std::uint64_t run, const jobs::Job& job,
                          const std::string& why, const std::string& prompt, const std::string& system) {
-    const std::string fallback = ollama::default_model();
+    const model_choice::Choice choice = stand_in();
+    if (!choice.ok()) {
+        jobs::store().finish(id, run, why + "; " + choice.refusal);
+        return;
+    }
+    const std::string& fallback = choice.model;
     jobs::store().describe(id, run, "model", why + "; one answer of " + fallback + " instead", nullptr);
     if (job.is_private && !models::resolve(fallback).local) {
         jobs::store().finish(id, run, "the area is private and " + fallback + " is not local: nothing was sent");
@@ -507,7 +520,12 @@ void run_draft(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
             spec.stdin_text = kind.prompt;
             error = run_claude(hooks, id, run, std::move(spec), model);
         } else {
-            model = ollama::default_model();
+            const model_choice::Choice choice = stand_in();
+            if (!choice.ok()) {
+                jobs::store().finish(id, run, why + "; " + choice.refusal);
+                return;
+            }
+            model = choice.model;
             jobs::store().describe(id, run, "model", why + "; one answer of " + model + " instead", nullptr);
             // The fallback of a private job must run locally (a draft always is one: its area is not known yet).
             if (private_now(request) && !models::resolve(model).local) {
@@ -731,10 +749,17 @@ std::string refused_by_settings() {
            "and starts no job until it can; is another program holding the file?";
 }
 
-// Runs a job with `model` if the rule of private areas lets it; else holds it for the person. Returns the status
-// to answer with (0 = ok).
-config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const std::string& model, bool confirmed,
-                           const std::optional<std::string>& markdown) {
+// The model a run is asked for, and what the person said yes to.
+struct Wanted {
+    std::string model;             // "" = the one of the settings
+    bool confirm_private = false;  // the text may leave this machine
+    bool confirm_rule = false;     // this model, though the general rule about models speaks against it
+};
+
+// Runs a job if the general rule about models and the rule of private areas let it; else it waits for the person.
+// Returns the status to answer with (0 = ok); `by_rule` is the refusal of the general rule, if it was that.
+config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const Wanted& wanted,
+                           const std::optional<std::string>& markdown, model_choice::Choice* by_rule = nullptr) {
     const auto job = jobs::store().get(id);
     if (!job) {
         return {404, "no such job"};
@@ -742,6 +767,17 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const s
     if (const std::string why = refused_by_settings(); !why.empty()) {
         return {503, why};
     }
+    std::string model = model_or_default(wanted.model, job->request.kind);
+    // What draws a picture is no matter of the rule. The private areas are asked after it, with the model it chose.
+    if (job->request.kind != image::kKind) {
+        const auto choice = model_choice::for_run(model_rule::current().rule, model, !wanted.model.empty(), wanted.confirm_rule);
+        if (!choice.ok()) {
+            if (by_rule) *by_rule = choice;
+            return {409, choice.refusal};
+        }
+        model = choice.model;
+    }
+    const bool confirmed = wanted.confirm_private;
     // Judged now: the settings may have changed (or come back) since the job was taken.
     const bool is_private = private_now(job->request);
     jobs::store().set_private(id, is_private);
@@ -837,15 +873,20 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         const bool run = request.mode == jobs::Mode::Run;
         // A picture is answered to the app that asked, as a draft is.
         const bool to_caller = is_draft || request.kind == image::kKind;
-        const std::string model = model_or_default(request.model, request.kind);
+        const Wanted wanted{request.model};
         const std::string id = jobs::store().add(std::move(request), is_private);
         json out = {{"job_id", id}, {"private", is_private}};
         if (run) {
-            const config::Status st = run_or_hold(hooks, id, model, false, std::nullopt);
+            model_choice::Choice by_rule;
+            const config::Status st = run_or_hold(hooks, id, wanted, std::nullopt, &by_rule);
             if (!st.ok()) {
                 // Held for the person (private area) or not started (too many runs): the job stands in the
                 // dashboard either way, so the hand-over itself succeeded.
                 out["note"] = st.message;
+                if (!by_rule.ok()) {
+                    out["rule"] = model_choice::refusal_json(by_rule);
+                    hooks->event("job", "jobs", id);  // it waits there: an open dashboard shows it
+                }
             }
         } else {
             hooks->event("job", "jobs", id);
@@ -934,7 +975,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
         api::send_json(res, 200, shown(*job, true));
     });
 
-    // {model?, markdown?, confirm_private?}: the dashboard runs a job, with the text as the person left it.
+    // {model?, markdown?, confirm_private?, confirm_rule?}: the dashboard runs a job, with the text as the person left it.
     const std::string run_path = std::string("/jobs/") + kIdPattern + "/run";
     server.Post(run_path, [hooks](const httplib::Request& req, httplib::Response& res) {
         if (!own_host(req, res, hooks->port) || !dashboard_or_secret(req, res, *hooks)) {
@@ -974,13 +1015,16 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
                 return;
             }
         }
-        const bool confirmed = body.contains("confirm_private") && body["confirm_private"] == true;
+        const auto yes = [&body](const char* field) { return body.contains(field) && body[field] == true; };
         const std::string id = req.matches[1].str();
-        const auto before = jobs::store().get(id);
-        const std::string kind = before ? before->request.kind : std::string();
-        const config::Status st = run_or_hold(hooks, id, model_or_default(model, kind), confirmed, markdown);
+        model_choice::Choice by_rule;
+        const config::Status st =
+            run_or_hold(hooks, id, {model, yes("confirm_private"), yes("confirm_rule")}, markdown, &by_rule);
         if (!st.ok()) {
             json error = {{"error", {{"message", st.message}}}};
+            if (!by_rule.ok()) {
+                error["rule"] = model_choice::refusal_json(by_rule);
+            }
             if (const auto job = jobs::store().get(id)) {
                 error["status"] = jobs::status_name(job->status);
             }
