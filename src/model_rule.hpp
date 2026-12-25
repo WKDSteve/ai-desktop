@@ -16,7 +16,7 @@
 // copy of the file of lib.nvim. No model is asked: a fixed list of German and English words, and a part of the text
 // with any other word is reported and never half applied.
 //
-// A family is one of kFamilies; "" stands for a model of no known family.
+// A family is one of kFamilies; "" stands for a model of no known family, which counts as one of the cloud.
 namespace ai_desktop::model_rule {
 
 // Every family, in the order lists are given in.
@@ -45,8 +45,12 @@ Rule parse(const std::string& text);
 // Does the rule say anything at all, understood or not?
 bool is_active(const Rule& rule);
 
+// Whether Ollama passes a model of this name on to its own cloud: the tag is "cloud" or ends in "-cloud"
+// ("gpt-oss:120b-cloud"), as Ollama itself reads it. One that was given another name does not show it here.
+bool is_ollama_cloud(const std::string& id);
+
 // The family of a model id ("claude-opus-5-6", "claude-code:opus", "gpt-5"), "" when it is none known here. A model
-// that runs on this machine is "local", whatever it is called.
+// that runs on this machine is "local", whatever it is called; one of Ollama's cloud never is.
 std::string family(const std::string& id, bool is_local = false);
 
 struct Decision {

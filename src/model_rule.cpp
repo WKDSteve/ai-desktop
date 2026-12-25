@@ -26,6 +26,8 @@ namespace {
 using Families = std::vector<std::string>;
 
 const Families kClaude = {"fable", "opus", "sonnet", "haiku"};
+// What the word "cloud" names. A model of no known family runs there as well, see decide().
+const Families kCloud = {"fable", "opus", "sonnet", "haiku", "gpt", "gemini"};
 // What choose() takes when nothing else names a family that is allowed.
 const Families kFallback = {"opus", "sonnet", "haiku", "fable"};
 
@@ -44,6 +46,10 @@ const std::map<std::string, Families>& models() {
         };
         for (const auto& name : kClaude) {
             out[name] = {name};
+        }
+        for (const char* word : {"cloud", "cloud-modell", "cloud-modelle", "cloud-modellen", "cloudmodell", "cloudmodelle",
+                                 "cloudmodellen", "cloud-model", "cloud-models"}) {
+            out[word] = kCloud;
         }
         return out;
     }();
@@ -65,6 +71,7 @@ const std::map<std::string, std::string>& directives() {
         std::map<std::string, std::string> out;
         add(out, "off", "kein keine keinen keinem keiner ohne nicht nie niemals aus gesperrt verboten weder");
         add(out, "off", "no without not never off neither banned forbidden");
+        add(out, "off", "nichts nothing");
         add(out, "only", "nur alles alle ausschlie\xC3\x9Flich ausschliesslich only everything all exclusively");
         add(out, "prefer", "bevorzugt bevorzuge bevorzugen lieber m\xC3\xB6glichst moeglichst");
         add(out, "prefer", "prefer preferred preferably");
@@ -76,6 +83,7 @@ const std::map<std::string, std::string>& directives() {
 // Two words that are one instruction, looked up before the single words.
 const std::map<std::string, std::string>& phrases() {
     static const std::map<std::string, std::string> table = {
+        {"nichts au\xC3\x9F" "er", "only"}, {"nichts ausser", "only"}, {"nothing except", "only"},
         {"am liebsten", "prefer"},     {"alles au\xC3\x9F" "er", "off"}, {"alles ausser", "off"},
         {"alles ohne", "off"},         {"alle au\xC3\x9F" "er", "off"},  {"alle ausser", "off"},
         {"everything except", "off"},  {"everything but", "off"},        {"all except", "off"},
@@ -89,7 +97,7 @@ const std::map<std::string, std::string>& phrases() {
 bool is_filler(const std::string& word) {
     static const std::map<std::string, std::string> table = [] {
         std::map<std::string, std::string> out;
-        add(out, "x", "momentan gerade aktuell derzeit zurzeit jetzt vorerst erstmal im moment bitte mal ab");
+        add(out, "x", "momentan gerade aktuell derzeit zurzeit jetzt vorerst erstmal im in moment bitte mal ab");
         add(out, "x", "auf mit das die der den dem ein eine einen modell modelle modellen noch mehr auch gar");
         add(out, "x", "benutzen nutzen verwenden nehmen erlaubt ist sind");
         add(out, "x", "currently now for please on with the a an any model models use using allowed is are at to");
@@ -343,6 +351,8 @@ std::vector<Items> clauses_of(const Items& items) {
 struct Clause {
     std::string directive;
     bool strict = false;  // it wants something off or alone
+    bool alone = false;   // it wants something alone, in words that may name what is not known here
+    bool cloud = false;   // it speaks of the cloud as a whole
     Families families;    // in the order of the text
     std::string reason;   // why it is unread
     std::string word;     // the word that is not known
@@ -354,6 +364,7 @@ struct Clause {
 std::optional<Clause> read_clause(const Items& items) {
     Clause clause;
     int offs = 0;
+    int models = 0;
     bool mixed = false, unlisted = false, joined_and = false, off_first = false;
     bool after_model = false, between = false;  // an instruction with a model on both sides: "Fable aus Opus an"
     std::optional<Kind> previous;               // the last item that is no filler
@@ -374,6 +385,7 @@ std::optional<Clause> read_clause(const Items& items) {
                 off_first = off_first || (item.value == "off" && clause.families.empty());
                 after_model = after_model || !clause.families.empty();
                 clause.strict = clause.strict || item.value != "prefer";
+                clause.alone = clause.alone || item.value == "only";
                 if (clause.directive.empty()) clause.directive = item.value;
                 break;
             case Kind::join:
@@ -382,6 +394,8 @@ std::optional<Clause> read_clause(const Items& items) {
             case Kind::model:
                 unlisted = unlisted || previous == Kind::model;
                 between = between || after_model;
+                ++models;
+                clause.cloud = clause.cloud || item.families == kCloud;
                 for (const auto& name : item.families) {
                     if (!contains(clause.families, name)) clause.families.push_back(name);
                 }
@@ -403,8 +417,16 @@ std::optional<Clause> read_clause(const Items& items) {
                    (clause.directive == "off" && off_first && joined_and)) {
             // "kein Fable und Opus": is Opus off as well, or wanted?
             clause.reason = "unclear";
+        } else if (clause.cloud && clause.directive == "only" && models == 1) {
+            // "only the cloud" says nothing about which model there, but it does say: none of this machine
+            clause.directive = "off";
+            clause.families = {"local"};
+        } else if (clause.cloud && clause.directive != "off") {
+            clause.reason = "unclear";
         }
     }
+    // "avoid the cloud", "Cloud?": no instruction that is known here, and too much to pass over
+    clause.strict = clause.strict || (clause.cloud && clause.directive.empty());
     return clause;
 }
 
@@ -468,8 +490,18 @@ State unreadable(std::string error, std::string etag) {
 
 }  // namespace
 
+bool is_ollama_cloud(const std::string& id) {
+    const std::string name = lower(trimmed(id));
+    const std::size_t colon = name.rfind(':');
+    if (colon == std::string::npos || name.find('/', colon) != std::string::npos) return false;
+    const std::string tag = trimmed(name.substr(colon + 1));
+    constexpr std::string_view kEnd = "-cloud";
+    return tag == "cloud" || (tag.size() >= kEnd.size() && tag.compare(tag.size() - kEnd.size(), kEnd.size(), kEnd) == 0);
+}
+
 std::string family(const std::string& id, bool is_local) {
-    if (is_local) return "local";
+    const bool hosted = is_ollama_cloud(id);
+    if (is_local && !hosted) return "local";
     std::vector<std::string> words(1);
     for (const char c : lower(id)) {
         if (digit(c) || letter(c)) {
@@ -487,7 +519,7 @@ std::string family(const std::string& id, bool is_local) {
     const bool o_model = first.size() > 1 && first[0] == 'o' && std::all_of(first.begin() + 1, first.end(), digit);
     if (first == "gpt" || first == "chatgpt" || first == "openai" || o_model) return "gpt";
     if (contains(words, "gemini")) return "gemini";
-    return first == "local" ? "local" : "";
+    return first == "local" && !hosted ? "local" : "";
 }
 
 Rule parse(const std::string& text) {
@@ -500,7 +532,7 @@ Rule parse(const std::string& text) {
             auto clause = read_clause(items);
             if (!clause) continue;
             // "nur Opus, Sonnet": the list goes on. After an "off" it could be either, so it stays unread there.
-            if (clause->reason == "no_directive" && !last.empty() && last != "off") {
+            if (clause->reason == "no_directive" && !clause->cloud && !last.empty() && last != "off") {
                 clause->directive = last;
                 clause->reason.clear();
             }
@@ -508,6 +540,8 @@ Rule parse(const std::string& text) {
             if (!clause->reason.empty()) {
                 rule.unread.push_back({text.substr(clause->from, clause->to - clause->from), clause->reason, clause->word});
                 if (clause->strict) ask.insert(clause->families.begin(), clause->families.end());
+                // "only ..." with a word that is not known: whatever it names, every model of the cloud may be meant
+                if (clause->alone) ask.insert(kCloud.begin(), kCloud.end());
             } else if (clause->directive == "off") {
                 off.insert(clause->families.begin(), clause->families.end());
             } else if (clause->directive == "only") {
@@ -542,10 +576,16 @@ bool is_active(const Rule& rule) {
 }
 
 Decision decide(const Rule& rule, const std::string& family) {
-    if (!family.empty() && contains(rule.off, family)) return {"off", "off"};
+    // One of no known family is spoken about when the whole cloud is.
+    const auto covers = [&family](const Families& list) {
+        return family.empty() ? std::all_of(kCloud.begin(), kCloud.end(),
+                                            [&list](const std::string& name) { return contains(list, name); })
+                              : contains(list, family);
+    };
+    if (covers(rule.off)) return {"off", "off"};
     if (rule.only && family != "local" && !contains(*rule.only, family)) return {"off", "only"};
     if (rule.unreadable && family != "local") return {"ask", "unreadable"};
-    if (!family.empty() && contains(rule.ask, family)) return {"ask", "unread"};
+    if (covers(rule.ask)) return {"ask", "unread"};
     return {};
 }
 
