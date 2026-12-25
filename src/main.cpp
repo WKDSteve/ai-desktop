@@ -259,9 +259,12 @@ Asked by_rule(const json& body, const std::string& model, const std::vector<std:
         auto allowed = ai_desktop::model_choice::for_chain(rule, chain, !model.empty(), confirmed);
         out.chain = std::move(allowed.models);
         out.refused = std::move(allowed.refused);
-        return out;
+    } else {
+        out.refused = ai_desktop::model_choice::for_run(rule, model, /*named=*/true, confirmed);
     }
-    out.refused = ai_desktop::model_choice::for_run(rule, model, /*named=*/true, confirmed);
+    if (!out.refused.ok() && out.refused.starts.empty()) {
+        out.refused.starts = ai_desktop::ollama::default_model();
+    }
     return out;
 }
 

@@ -21,6 +21,7 @@ Choice refuse(const model_rule::Rule& rule, const std::string& name, const std::
     out.why = why;
     out.family = family;
     out.rule = rule.text;
+    out.starts = name;
     if (why == "unreadable") {
         out.refusal = "the file of the model rule of this machine is there and cannot be read, so " + model +
                       " is not started without asking";
@@ -54,7 +55,7 @@ std::map<std::string, std::string> siblings(const models::Route& route) {
 }  // namespace
 
 nlohmann::json refusal_json(const Choice& choice) {
-    return {{"why", choice.why}, {"family", choice.family}, {"text", choice.rule}};
+    return {{"why", choice.why}, {"family", choice.family}, {"text", choice.rule}, {"model", choice.starts}};
 }
 
 std::string family_of(const std::string& model) {
@@ -90,7 +91,8 @@ Choice for_run(const model_rule::Rule& rule, const std::string& model, bool name
         ids = siblings(models::resolve(model));
     }
     model_rule::ChooseOptions options;
-    options.fallback = model;
+    // Judged as the model it stands for: the id of a custom one says nothing, or something else.
+    options.fallback = family.empty() ? "unknown" : family;
     options.fallback_named = !bare;
     options.can.emplace();
     for (const auto& entry : ids) options.can->push_back(entry.first);
@@ -117,19 +119,32 @@ Choice for_run(const model_rule::Rule& rule, const std::string& model, bool name
 
 Chain for_chain(const model_rule::Rule& rule, const std::vector<std::string>& chain, bool named, bool confirmed) {
     Chain out;
+    std::vector<std::string> away;  // allowed, in the cloud, and only next because the rule took a local model away
+    bool local_gone = false;
     for (std::size_t i = 0; i < chain.size(); ++i) {
         // Each one by its own name, never another in its place: the chain is what the person or the client wrote down.
         const bool asked_for = i == 0 && named;
         const Choice choice = for_run(rule, chain[i], /*named=*/true, asked_for && confirmed);
+        const bool here = family_of(chain[i]) == "local";
         if (choice.ok()) {
-            out.models.push_back(chain[i]);
+            (local_gone && !here ? away : out.models).push_back(chain[i]);
             continue;
         }
+        local_gone = local_gone || here;
         if (out.refused.ok()) out.refused = choice;
         if (asked_for) return out;
     }
-    if (out.models.empty() && !named && confirmed && !chain.empty()) {
-        out.models.push_back(chain.front());  // the person saw that nothing is left of the chain
+    if (out.models.empty() && !named && !chain.empty()) {
+        // What a yes asks: the cloud in place of the local model, or the first one when nothing is left of the chain.
+        const std::vector<std::string> then = away.empty() ? std::vector<std::string>{chain.front()} : away;
+        if (confirmed) {
+            out.models = then;
+        } else {
+            out.refused.starts = then.front();
+            if (!away.empty()) {
+                out.refused.refusal += "; " + away.front() + " is next in the fallback chain and not on this machine";
+            }
+        }
     }
     if (!out.models.empty()) out.refused = {};
     if (!named) {

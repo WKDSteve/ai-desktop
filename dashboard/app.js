@@ -791,7 +791,7 @@ $('rule-form').addEventListener('submit', async (event) => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadRule().catch(ruleFailed); });
 loadRule().catch(ruleFailed);
 
-const againstRule = (rule) => confirm(t('rule_against', rule));
+const againstRule = (rule) => confirm(t(rule.text ? 'rule_against' : 'rule_gone', rule));
 
 // Scheduled runs (docs/SCHEDULE.md). Prompts and answers are foreign text: value and textContent only.
 const NEW_ENTRY = { runs: [] };
@@ -1162,7 +1162,7 @@ async function postRunNow(id, confirmPrivate) {
   try {
     const data = await call('POST', `/jobs/${id}/run`, body);
     if (data.status === 'needs_confirmation') {
-      showJobStatus({ ...selectedJobData, status: 'needs_confirmation', model: model || defaultModel });
+      showJobStatus({ ...selectedJobData, ...data });
       return true;
     }
   } catch (err) {

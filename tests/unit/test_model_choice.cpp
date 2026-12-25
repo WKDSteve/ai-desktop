@@ -1,10 +1,13 @@
 // The rule about models applied to a run: what a program names, what it takes on its own, and what may stand in.
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
+#include "config.hpp"
 #include "minitest.hpp"
 #include "model_choice.hpp"
+#include "models.hpp"
 
 namespace mc = ai_desktop::model_choice;
 namespace mr = ai_desktop::model_rule;
@@ -90,6 +93,49 @@ TEST(model_choice_moves_no_run_off_this_machine) {
     }
     CHECK_EQ(run("nichts lokal, kein lokales Modell", "llama3.1:8b"), std::string("refused: off"));
     CHECK_EQ(chain("bevorzugt Opus", {"", "claude-opus-5-5"}), std::string("(default) claude-opus-5-5"));
+}
+
+TEST(model_choice_a_chain_leaves_this_machine_only_after_a_yes) {
+    const std::vector<std::string> models = {"", "claude-opus-5-5"};
+    for (const std::string rule : {"kein lokales Modell", "nur Cloud"}) {
+        CHECK_EQ(chain(rule, models), std::string("refused: off"));
+        CHECK_EQ(chain(rule, models, false, true), std::string("claude-opus-5-5"));
+        CHECK_EQ(chain(rule, models, true), std::string("refused: off"));
+    }
+    CHECK_EQ(chain("kein lokales Modell bis Montag", models), std::string("refused: unread"));
+    const auto refused = mc::for_chain(mr::parse("kein lokales Modell"), models, false, false).refused;
+    CHECK_EQ(refused.starts, std::string("claude-opus-5-5"));
+    CHECK(refused.refusal.find("claude-opus-5-5 is next") != std::string::npos);
+    // One in the cloud was first anyway; what is behind the local one stays out.
+    CHECK_EQ(chain("kein lokales Modell", {"gpt-5-mini", "", "claude-opus-5-5"}), std::string("gpt-5-mini"));
+    CHECK_EQ(chain("kein GPT, kein lokales Modell", {"gpt-5-mini", "", "claude-opus-5-5"}), std::string("refused: off"));
+    // The cloud of Ollama is one as well.
+    CHECK_EQ(chain("kein lokales Modell", {"llama3.1:8b", "glm-4.6:cloud"}), std::string("refused: off"));
+}
+
+TEST(model_choice_a_custom_model_is_judged_as_the_one_it_stands_for) {
+    const auto dir = minitest::make_temp_dir("model-choice");
+    minitest::set_env("AI_DESKTOP_CONFIG_DIR", dir.string());
+    ai_desktop::config::reload();
+    nlohmann::json made;
+    const auto add = [&made](const char* id, const char* upstream) {
+        return ai_desktop::models::custom_add({{"id", id}, {"provider", "anthropic"}, {"upstream_model", upstream}}, made).ok();
+    };
+    CHECK(add("house", "claude-fable-5-2"));
+    CHECK(add("opus-like", "claude-fable-5-2"));  // the id says something else
+    CHECK(add("home", "claude-opus-5-5"));
+    for (const std::string model : {"house", "opus-like"}) {
+        CHECK_EQ(run("kein Fable", model), std::string("refused: off"));
+        CHECK_EQ(run("nur Opus", model), std::string("refused: only"));
+        CHECK_EQ(run("nur Fable", model), model);
+        CHECK_EQ(run("kein Fable", model, false, true), model);
+    }
+    CHECK_EQ(run("nur Opus", "home"), std::string("home"));
+    CHECK_EQ(run("kein Fable", "home"), std::string("home"));
+    CHECK_EQ(run("bevorzugt Haiku", "home"), std::string("home"));
+    std::error_code ignored;
+    std::filesystem::remove_all(dir, ignored);
+    ai_desktop::config::reload();
 }
 
 TEST(model_choice_a_chain_loses_what_is_off) {

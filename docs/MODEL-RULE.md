@@ -16,13 +16,14 @@ German and English, in any order, separated by commas, line ends, "but"/"aber" o
 | only | `only Sonnet`, `nur Opus und Sonnet`, `nur lokal` |
 | preferred | `prefer Opus`, `bevorzugt Sonnet, Opus` (in this order) |
 
-The names are Fable, Opus, Sonnet and Haiku (all four: Claude), GPT, Gemini, and `local` for what runs through Ollama or on
-this computer. A version is not looked at: `no Opus 4` turns every Opus off. No model reads the text; a fixed
+The names are Fable, Opus, Sonnet and Haiku (all four: Claude), GPT, Gemini, `local` for what runs through Ollama or on
+this computer, and `cloud` for everything else, the models Ollama passes on to its own cloud included. `only cloud` turns
+the local ones off. A version is not looked at: `no Opus 4` turns every Opus off. No model reads the text; a fixed
 list of words does.
 
 While you type, the line below the field says how the text would be read. A part with a word that is not known ("no Fable
-until Monday") is never half applied: it is shown as not understood, and the models it wants off, or alone, start only
-after a question.
+until Monday") is never half applied: it is shown as not understood, and the models it wants off start only after a
+question. After an `only` that is not understood that holds for every model in the cloud.
 
 ## What it does
 
@@ -32,9 +33,10 @@ The rule is looked at when a run starts; a run under way is not stopped.
   whether you want it for this one run. A program gets the reason and starts nothing.
 - **A model nobody named**: Claude Code gets the first model that is allowed, by name (preferred ones first, then Opus,
   Sonnet, Haiku, Fable), as soon as the rule speaks about Claude. A cloud model from the settings gives way to an allowed
-  one of the same provider.
-- **A fallback chain** loses the models that are off. In the chain of the settings the preferred ones come first among the
-  models in the cloud.
+  one of the same provider. A custom model is judged as the model it stands for, and no other takes its place.
+- **A fallback chain** loses the models that are off. Where that takes a local model away, one in the cloud behind it
+  answers only after a question. In the chain of the settings the preferred ones come first among the models in the
+  cloud.
 - **A scheduled run** has nobody to ask: it does not start and says why. That does not count as a failure.
 - When nothing is left, nothing starts.
 
@@ -65,5 +67,5 @@ All of them want the session of the dashboard or the control secret.
 | `POST /model-rule/preview` | `{ "text" }`: the `rule` it would be; nothing is kept |
 
 A run the rule refuses is answered with `409` (an event of the stream in `/ask/stream`) and
-`"rule": { "why", "family", "text" }`; `why` is `off`, `only`, `unread` or `unreadable`. `"confirm_rule": true` in the body
+`"rule": { "why", "family", "text", "model" }`; `why` is `off`, `only`, `unread` or `unreadable`, `model` the one a yes starts. `"confirm_rule": true` in the body
 of `/ask`, `/ask/stream` and `POST /jobs/<id>/run` starts it for this once. It is for a person who saw the refusal.

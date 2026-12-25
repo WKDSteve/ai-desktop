@@ -1027,6 +1027,7 @@ void register_routes(httplib::Server& server, Hooks plain_hooks) {
             }
             if (const auto job = jobs::store().get(id)) {
                 error["status"] = jobs::status_name(job->status);
+                error["model"] = job->model;  // the one a yes starts
             }
             api::send_json(res, st.http, error);
             return;

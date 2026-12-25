@@ -163,6 +163,9 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
       await setRule("kein Fable");
       const held = await job({ model: "claude-code" });
       assert.equal(held.status, "needs_confirmation", JSON.stringify(held));
+      // The question of the private area names the model that would start, not the one that was asked for.
+      const asks = await server.post(`/jobs/${held.id}/run`, { model: "claude-code" }, session);
+      assert.deepEqual([asks.json.status, asks.json.model], ["needs_confirmation", "claude-code:opus"]);
       const res = await server.post(`/jobs/${held.id}/run`, { model: "claude-code", confirm_private: true }, session);
       assert.equal(res.status < 300, true, res.text);
       assert.equal((await ended(held.id)).model, "claude-code:opus");
@@ -179,7 +182,7 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
       const run = (extra) => server.post(`/jobs/${refused.id}/run`, { model: "claude-code:fable", ...extra }, session);
       const again = await run({ confirm_private: true });
       assert.equal(again.status, 409, again.text);
-      assert.deepEqual(again.json.rule, { why: "off", family: "fable", text: "kein Fable" });
+      assert.deepEqual(again.json.rule, { why: "off", family: "fable", text: "kein Fable", model: "claude-code:fable" });
       assert.notEqual(again.json.status, "needs_confirmation", "not the question of a private area");
       assert.equal(runsOfClaude().length, before, "nothing was started");
       // The yes to the model is none to a private area.
@@ -206,7 +209,7 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
       const body = { prompt: "hi", model: "house" };
       const whole = await server.post("/ask", body);
       assert.equal(whole.status, 409, whole.text);
-      assert.deepEqual(whole.json.rule, { why: "off", family: "local", text: "kein lokales Modell" });
+      assert.deepEqual(whole.json.rule, { why: "off", family: "local", text: "kein lokales Modell", model: "house" });
       const [event] = sse((await server.post("/ask/stream", body)).text);
       assert.match(event.error.message, /house is off by the model rule/);
       assert.equal(event.rule.family, "local");
@@ -225,6 +228,17 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
       // "prefer" is about the cloud and takes no request away from the machine.
       await setRule("bevorzugt Opus");
       assert.equal((await server.post("/ask", { prompt: "hi" })).json.text, "here");
+    });
+
+    it("a chain that loses its local model does not go to the cloud by itself", async () => {
+      await setRule("kein lokales Modell");
+      assert.equal((await server.put("/settings", { fallback_chain: "house, claude-opus-5-5" })).status, 200);
+      const whole = await server.post("/ask", { prompt: "hi" });
+      assert.deepEqual([whole.status, whole.json.rule.model], [409, "claude-opus-5-5"], whole.text);
+      const [event] = sse((await server.post("/ask/stream", { prompt: "hi" })).text);
+      assert.equal(event.rule.model, "claude-opus-5-5");
+      assert.equal(asked, 0);
+      await server.put("/settings", { fallback_chain: null });
     });
 
     it("leaves what is off out of a fallback chain", async () => {
@@ -291,13 +305,27 @@ describe("the rule about models", { skip: !existsSync(fakeClaude) && "build the 
     assert.equal((await server.get(entry)).json.blocked, "");
   });
 
+  it("a scheduled run never leaves this machine for a local model that is off, fallback chain or not", async () => {
+    await server.put("/settings", { fallback_chain: "house, claude-opus-5-5" });
+    const made = await server.post("/schedule", { name: "n", prompt: "hi", model: "house" }, session);
+    for (const rule of ["kein lokales Modell", "nur Cloud", "kein lokales Modell bis Montag"]) {
+      await setRule(rule);
+      const run = await server.post(`/schedule/${made.json.id}/run`, {}, session);
+      assert.equal(run.status, 409, run.text);
+      assert.match(run.json.error.message, /model rule/);
+      assert.deepEqual((await server.get(`/schedule/${made.json.id}`)).json.runs, []);
+    }
+    assert.equal(asked, 0);
+    await server.put("/settings", { fallback_chain: null });
+  });
+
   it("a file that cannot be read stops the cloud and leaves the local models alone", async () => {
     mkdirSync(path.dirname(ruleFile()), { recursive: true });
     writeFileSync(ruleFile(), "{ half");
     const shown = (await server.get("/model-rule")).json;
     assert.deepEqual([shown.state, shown.rule.unreadable, shown.error.length > 0], ["unreadable", true, true]);
     const cloud = await server.post("/ask", { prompt: "hi", model: "claude-opus-5-5" });
-    assert.deepEqual([cloud.status, cloud.json.rule.why], [409, "unreadable"]);
+    assert.deepEqual([cloud.status, cloud.json.rule.why, cloud.json.rule.model], [409, "unreadable", "claude-opus-5-5"]);
     assert.equal((await server.post("/ask", { prompt: "hi" })).json.text, "here");
   });
 });

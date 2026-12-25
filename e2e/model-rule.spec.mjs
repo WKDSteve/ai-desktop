@@ -47,7 +47,7 @@ async function open(page) {
 test('the card is the first one, says what a text would do, and keeps it with Enter', async ({ page }) => {
   const { card, field, state } = await open(page);
   await expect(page.locator('.card').first()).toHaveAttribute('id', 'rule-form');
-  await expect(card).toContainText('Sessions of the Claude app only read the rule and are not blocked.');
+  await expect(card).toContainText('Sessions of the Claude app only read it and are not blocked.');
   await field.fill('bevorzugt Opus, kein Fable');
   await expect(state).toHaveText('Would be in force: Fable off · Opus preferred.');
   expect(kept()).toBe(null);
@@ -101,7 +101,7 @@ test('a file that cannot be read is said, and can be written over', async ({ pag
   writeFileSync(file(), '{ half');
   await page.goto(await server.dashboardUrl());
   const state = page.locator('#rule-state');
-  await expect(state).toHaveText('File not readable, no cloud model starts by itself: it is no JSON object');
+  await expect(state).toHaveText('Not readable, no cloud model starts by itself: it is no JSON object');
   await page.locator('#rule-text').fill('no Fable');
   await page.locator('#rule-text').press('Enter');
   await expect(state).toContainText('In force: Fable off');
@@ -123,7 +123,7 @@ test('Ask: the rule asks first, once, and only a yes sends the prompt', async ({
   await page.locator('#ask-send').click();
   await expect(page.locator('#ask-status')).toContainText('is off by the model rule');
   await expect(page.locator('#ask-send')).toBeEnabled();
-  expect(questions).toEqual(['The model rule “no local model” speaks against it. Do it for this run?']);
+  expect(questions).toEqual(['The model rule “no local model” is against it. Start llama3.1:8b anyway?']);
   expect(asked).toBe(0);
   answer = true;
   await page.locator('#ask-send').click();
@@ -156,6 +156,49 @@ test('a job: the rule asks first, once, and only a yes runs it', async ({ page }
   await page.locator('#job-run').click();
   await expect(page.locator('#job-output')).toContainText('all quiet');
   expect(asked).toBe(1);
+});
+
+test('a file that cannot be read: the question says so and names the model', async ({ page }) => {
+  writeFileSync(file(), '{ half');
+  await page.goto(await server.dashboardUrl());
+  const asks = page.waitForEvent('dialog');
+  await page.locator('#ask-prompt').fill('hi');
+  await page.locator('#ask-model').fill('claude-opus-5-5');
+  const click = page.locator('#ask-send').click();
+  const dialog = await asks;
+  expect(dialog.message()).toBe('The model rule is not readable. Start claude-opus-5-5 anyway?');
+  await dialog.dismiss();
+  await click;
+});
+
+test('a chain that loses its local model: the question names the one in the cloud', async ({ page }) => {
+  await server.put('/settings', { fallback_chain: 'llama3.1:8b, claude-opus-5-5' });
+  const { field, state } = await open(page);
+  await field.fill('no local model');
+  await field.press('Enter');
+  await expect(state).toContainText('local off');
+  const asks = page.waitForEvent('dialog');
+  await page.locator('#ask-prompt').fill('hi');
+  const click = page.locator('#ask-send').click();
+  const dialog = await asks;
+  expect(dialog.message()).toContain('Start claude-opus-5-5 anyway?');
+  await dialog.dismiss();
+  await click;
+  expect(asked).toBe(0);
+});
+
+test('a private job: the question names the model that starts, not the one in the field', async ({ page }) => {
+  const { field, state } = await open(page);
+  await field.fill('no Fable');
+  await field.press('Enter');
+  await expect(state).toContainText('Fable off');
+  const { json } = await server.post('/jobs', {
+    source: 'tasks.nvim', task_id: 'demo/one', title: 'One', vault: dir, markdown: '# One\n', area: 'demo', mode: 'prefill', private: true,
+  });
+  await page.goto(`${server.url ?? `http://127.0.0.1:${server.port}`}/#job=${json.job_id}`);
+  await page.locator('#job-model').fill('claude-code');
+  await page.locator('#job-run').click();
+  await expect(page.locator('#job-confirm-text')).toContainText('claude-code:opus');
 });
 
 for (const colorScheme of ['light', 'dark']) {
