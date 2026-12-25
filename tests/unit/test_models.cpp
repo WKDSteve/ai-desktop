@@ -293,6 +293,9 @@ TEST(a_model_of_the_cloud_of_ollama_is_not_local) {
     json same = compat("v1", "http://127.0.0.1:11434/v1");
     same["upstream_model"] = "renamed";
     CHECK(models::custom_add(same, created).ok());
+    json spelled = compat("v1-localhost", "http://localhost:11434/v1");
+    spelled["upstream_model"] = "renamed";
+    CHECK(models::custom_add(spelled, created).ok());
     json other = compat("other", "http://127.0.0.1:8080/v1");
     other["upstream_model"] = "renamed";
     CHECK(models::custom_add(other, created).ok());
@@ -310,6 +313,7 @@ TEST(a_model_of_the_cloud_of_ollama_is_not_local) {
     models::set_hosted_check([](const std::string& name) { return name == "renamed"; });
     CHECK(!models::resolve("renamed").local);
     CHECK(!models::resolve("v1").local);
+    CHECK(!models::resolve("v1-localhost").local);
     CHECK(models::resolve("other").local);
     CHECK(models::resolve("llama3.1:8b").local);
     models::set_hosted_check({});

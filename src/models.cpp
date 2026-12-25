@@ -109,7 +109,9 @@ void find_hosted(Route& route) {
     }
     const std::string name = route.upstream_model.empty() ? config::effective("default_model") : route.upstream_model;
     std::string host = config::ollama_host();
-    const bool same = ollama || (config::normalize_http_origin(host) && host == route.base_url);
+    // Another spelling of this machine ("localhost" for 127.0.0.1) with the same port is the same Ollama.
+    const auto port = [](const std::string& origin) { return origin.substr(origin.find_last_of(':') + 1); };
+    const bool same = ollama || (config::normalize_http_origin(host) && ollama_is_local() && port(host) == port(route.base_url));
     if (model_rule::is_ollama_cloud(name) || (same && hosted_check() && hosted_check()(route.upstream_model))) {
         route.hosted = name;
         route.local = false;
