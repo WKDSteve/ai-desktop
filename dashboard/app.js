@@ -1,11 +1,8 @@
-// The dashboard's script, served as its own file: the page's Content-Security-Policy allows scripts of this origin
-// only, no inline script and no inline handler, and Trusted Types refuse any string turned into HTML.
-// The texts and the language come from i18n.js (loaded first): t(key), LANG, LOCALE.
-// The name the page shows for the program: "KI" in German, "ai" in English (the program itself is ai-desktop;
-// that name stays in the file names, the installer and the repository).
+// Served as its own file: the Content-Security-Policy allows no inline script and no inline handler, and Trusted Types
+// refuse any string turned into HTML. i18n.js is loaded first: t(key), LANG, LOCALE.
 const $ = (id) => document.getElementById(id);
 
-// A new element with its class and its text (always text, never HTML: most of it comes from elsewhere).
+// Always text, never HTML: most of it comes from elsewhere.
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -13,12 +10,13 @@ function el(tag, className, text) {
   return node;
 }
 
-// Writes a state line in the colour of a token of palette.css.
+// `color`: a token of palette.css.
 function say(node, text, color) {
   node.textContent = text;
   node.style.color = `var(--${color})`;
 }
 
+// What the page calls the program; its files, the installer and the repository say ai-desktop.
 const APP_NAME = t('app_name');
 document.title = APP_NAME + ' Dashboard';
 $('app-title').replaceChildren('▸ ', ident(APP_NAME), ' Dashboard');
@@ -26,37 +24,34 @@ $('app-title').replaceChildren('▸ ', ident(APP_NAME), ' Dashboard');
 $('app-icon').src = document.querySelector('link[rel="icon"]').href;
 let currentDecisionTs = null;
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The login (docs/JOBS.md, "Threat model"): the routes with an effect, and those that read jobs or settings, want a
-// session token. The page gets one for the ticket in its address (#ticket=<hex>, or #job=<id>&ticket=<hex>), which
-// ai-desktop puts into the addresses it opens and into the link on its console. The token is kept in localStorage,
-// which belongs to this origin and port alone (a cookie would go to every port of 127.0.0.1); it is good until the
-// server ends.
-// ---------------------------------------------------------------------------------------------------------------------
-const TOKEN_KEY = 'ai-desktop.session';
-let sessionToken = null;
-try {
-  sessionToken = localStorage.getItem(TOKEN_KEY);
-} catch (_) {
-  // no storage (a private window that refuses it): the page works until it is reloaded
+// localStorage, or nothing where a private window refuses it: the page then works until it is reloaded.
+function recall(key) {
+  try { return localStorage.getItem(key); } catch (_) { return null; }
 }
+function keep(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch (_) {}
+}
+
+// The login (docs/JOBS.md, "Threat model"): the page trades the ticket in its address (#ticket=<hex>, or
+// #job=<id>&ticket=<hex>) for a session token, good until the server ends. localStorage belongs to this origin and port
+// alone; a cookie would go to every port of 127.0.0.1.
+const TOKEN_KEY = 'ai-desktop.session';
+let sessionToken = recall(TOKEN_KEY);
 
 function setToken(token) {
   sessionToken = token;
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch (_) {
-    // kept in memory only
-  }
+  keep(TOKEN_KEY, token);
 }
 
 function showLogin(show) {
   $('login-banner').hidden = !show;
 }
 
-// Takes the ticket out of the address at once (it is used up, and the address stays in the history), then trades it
-// for a token. Resolves to true when it got one; without a ticket at once to false.
+// The ticket leaves the address at once: it is used up, and the address stays in the history. Resolves to whether there
+// is a new token.
 function takeTicket() {
   const params = new URLSearchParams(location.hash.slice(1));
   const ticket = params.get('ticket');
@@ -79,7 +74,7 @@ function takeTicket() {
 }
 let loginReady = takeTicket();
 
-// fetch() with the session token, once a ticket of the address is traded; a 401 shows how to log in.
+// fetch() with the session token; a 401 shows how to log in.
 async function api(path, options = {}) {
   await loginReady;
   const headers = new Headers(options.headers || {});
@@ -110,47 +105,27 @@ const COLORS = {
   SYSTEM:   'var(--muted)',
 };
 
-// Names, identifiers and paths are not translated by a browser's page translation: `ident` marks one inside a
-// text, `identNodes` fills the {placeholders} of a text of i18n.js with such marked values (the text itself stays
-// translatable).
-function ident(text) {
-  const span = el('span');
-  span.translate = false;
-  span.textContent = String(text);
-  return span;
+// Names, identifiers and paths, which a browser's page translation leaves alone.
+function ident(text, tag = 'span', className = '') {
+  const node = el(tag, className, String(text));
+  node.translate = false;
+  return node;
 }
 
-function identNodes(key, values) {
-  const nodes = [];
-  t(key).split(/(\{\w+\})/).forEach((part) => {
-    const name = /^\{(\w+)\}$/.exec(part);
-    if (!name) {
-      if (part) nodes.push(part);
-    } else if (name[1] in values) {
-      nodes.push(ident(values[name[1]]));
-    } else {
-      nodes.push(part);
-    }
-  });
-  return nodes;
-}
+// A text of i18n.js with its {placeholders} filled by such names; the text itself stays translatable.
+const identNodes = (key, values) => t(key).split(/\{(\w+)\}/).map((part, i) => (i % 2 ? ident(values[part]) : part));
 
 // A number inside a line of text, in digits of one width.
-function figure(text) {
-  const span = el('span', 'tnum', text);
-  return span;
-}
+const figure = (text) => el('span', 'tnum', text);
 
-// Times, dates and the unit of a duration follow the language of the page (LOCALE of i18n.js: de-AT, en-GB). Both
-// show 24 hours by themselves; the clock is not forced with hour12, which would override the locale. The formatters are
-// made once, not per line.
+// Both locales show 24 hours by themselves; hour12 would override them.
 const TIME_FORMAT = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat(LOCALE, {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 
-// A time of the event log. `Intl.DateTimeFormat#format` throws a RangeError on an invalid date, which would end the
-// whole list at one damaged entry: such a line shows a dash. (`new Date(null)` is the epoch, so null counts as missing.)
+// format() throws on an invalid date, which would end the whole list at one damaged entry: a dash instead.
+// (`new Date(null)` is the epoch, so null counts as missing.)
 function formatTs(value) {
   if (value == null || value === '') return '–';
   const date = new Date(value);
@@ -158,22 +133,12 @@ function formatTs(value) {
 }
 const MS_FORMAT = new Intl.NumberFormat(LOCALE, { style: 'unit', unit: 'millisecond', unitDisplay: 'short' });
 
-function ts() {
-  return TIME_FORMAT.format(new Date());
-}
-
 function appendLog(agent, message, color) {
   const log = $('log');
   const line = el('div', 'log-line');
-  const c = color || COLORS[agent] || 'var(--secondary)';
-  // Agent and message are foreign text (any local program may send an event): nodes and textContent only.
-  const stamp = el('span', 'log-ts', ts());
-  const who = el('span', 'log-agent');
-  who.style.color = c;
-  who.textContent = String(agent);
-  who.translate = false; // the name of a sender is an identifier; the message beside it stays translatable
-  const what = el('span', 'log-msg', String(message));
-  line.append(stamp, who, what);
+  const who = ident(agent, 'span', 'log-agent');
+  who.style.color = color || COLORS[agent] || 'var(--secondary)';
+  line.append(el('span', 'log-ts', TIME_FORMAT.format(new Date())), who, el('span', 'log-msg', String(message)));
   $('log-empty').hidden = true;
   log.appendChild(line);
   log.scrollTop = log.scrollHeight;
@@ -224,17 +189,15 @@ function setBadge(id, state) {
   $(id).className = `badge badge-${state}`;
 }
 
-// The state of the backends (it replaced a fixed "Model: simulation" line, misleading since /ask/stream is real).
-// ✓ has a key (Ollama: always), ✗ has none, ⚠ its model listing failed: a key that is present but rejected (401)
-// looked like a working one before. The errors come from /health (the last listing, cached on the server, no
-// request to a provider) and from GET /models once the model field asked for it.
+// The state of the backends: ✓ has a key (Ollama: always), ✗ has none, ⚠ its model listing failed (a rejected key looks
+// like a working one otherwise). The errors come from /health (the last listing, no request to a provider) and from
+// GET /models once the model field asked for it.
 const BACKEND_NAMES = { ollama: 'Ollama', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
 let knownBackends = null;
 let backendErrors = {};
 let errorsFromList = false; // GET /models answered: its errors are newer than what /health read from the cache
 
-// One line for a listing error: what to do about a rejected key, else the server's own text (keys already
-// replaced by "<key>" there).
+// What to do about a rejected key, else the server's own text (it has replaced keys by "<key>").
 function backendErrorText(id, message) {
   const name = BACKEND_NAMES[id] || id;
   if (/HTTP 40[13]\b/.test(message)) return `${name}: ${t('key_rejected')}`;
@@ -251,23 +214,14 @@ function renderBackends() {
   const status = $('backends-status');
   status.replaceChildren();
   Object.keys(BACKEND_NAMES).forEach((id, i) => {
-    const present = !!knownBackends[id];
-    const failed = failures.includes(id);
-    const part = el('span');
-    part.translate = false;
-    part.style.color = failed ? 'var(--warn)' : present ? 'var(--ok)' : 'var(--muted)';
-    part.textContent = `${BACKEND_NAMES[id]} ${failed ? '⚠' : present ? '✓' : '✗'}`;
-    if (i > 0) status.append('  ');
-    status.append(part);
+    const [sign, color] = failures.includes(id) ? ['⚠', 'warn'] : knownBackends[id] ? ['✓', 'ok'] : ['✗', 'muted'];
+    const part = ident(`${BACKEND_NAMES[id]} ${sign}`);
+    part.style.color = `var(--${color})`;
+    status.append(i ? '  ' : '', part);
   });
   setBadge('backends-badge', failures.length ? 'warn' : 'ok');
   const detail = $('backends-errors');
-  detail.replaceChildren(...failures.map((id) => {
-    const line = el('div');
-    line.translate = false;  // a backend's name and the server's own text
-    line.textContent = backendErrorText(id, backendErrors[id]);
-    return line;
-  }));
+  detail.replaceChildren(...failures.map((id) => ident(backendErrorText(id, backendErrors[id]), 'div')));
   detail.hidden = failures.length === 0;
 }
 
@@ -283,8 +237,8 @@ fetch('/health')
     $('backends-status').textContent = t('unreachable');
   });
 
-// The suggestions of the model fields (GET /models), asked for on the first focus: opening the dashboard does not make
-// the server list the providers. Without an answer the fields stay free text.
+// The suggestions of the model fields, asked for on the first focus: opening the dashboard does not make the server list
+// the providers.
 let presetsAsked = false;
 function fillModelPresets() {
   if (presetsAsked) return;
@@ -293,12 +247,7 @@ function fillModelPresets() {
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((data) => {
       const list = $('ask-model-presets');
-      list.replaceChildren(...(data.models || []).map((m) => {
-        const option = el('option');
-        option.value = m.id;
-        return option;
-      }));
-      // The list is fresh: its errors replace what /health had cached, and a backend that listed fine is fine.
+      list.replaceChildren(...(data.models || []).map((m) => new Option('', m.id)));
       const errors = data.errors || {};
       backendErrors = errors;
       errorsFromList = true;
@@ -313,8 +262,8 @@ function fillModelPresets() {
 $('ask-model').addEventListener('focus', fillModelPresets);
 $('job-model').addEventListener('focus', fillModelPresets);
 
-// The objects of an event stream, its "data: <json>" lines parsed by hand (the same form as ai.nvim's providers/sse.lua).
-// EventSource can neither send a POST body nor the session token. A line that is no JSON ("[DONE]") is passed over.
+// The "data: <json>" lines of an event stream, by hand: EventSource can neither send a POST body nor the session token.
+// A line that is no JSON ("[DONE]") is passed over.
 async function* streamObjects(body) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -339,7 +288,6 @@ async function* streamObjects(body) {
   }
 }
 
-// The Ask panel: POST /ask/stream.
 let askAbort = null;
 
 function setAskBusy(busy) {
@@ -347,8 +295,6 @@ function setAskBusy(busy) {
   $('ask-stop').disabled = !busy;
 }
 
-// An error at its field: the field is aria-invalid and names the message by aria-describedby while it shows;
-// the first field with an error gets the focus.
 function setFieldError(fieldId, errorId, message) {
   const field = $(fieldId);
   const error = $(errorId);
@@ -365,29 +311,11 @@ function setFieldError(fieldId, errorId, message) {
 
 $('ask-prompt').addEventListener('input', () => setFieldError('ask-prompt', 'ask-prompt-error', ''));
 
-// The draft of the prompt: what is typed in the field and not sent survives a reload. Only this text is kept,
-// in localStorage (this origin and port alone, as the token); never an answer, and it is dropped when the request
-// ended well. The text of a job is not copied here, it may come from a private area: a reload with an edited job text
-// asks first instead (beforeunload, below).
+// A prompt that is not sent survives a reload; never an answer, and never the text of a job, which may come from a
+// private area (a reload asks first there: beforeunload, below).
 const ASK_DRAFT_KEY = 'ai-desktop.draft.ask';
-function saveAskDraft(text) {
-  try {
-    if (text) localStorage.setItem(ASK_DRAFT_KEY, text);
-    else localStorage.removeItem(ASK_DRAFT_KEY);
-  } catch (_) {
-    // no storage: the draft lives in the field only
-  }
-}
-(function restoreAskDraft() {
-  const field = $('ask-prompt');
-  try {
-    const draft = localStorage.getItem(ASK_DRAFT_KEY);
-    if (draft && !field.value) field.value = draft;
-  } catch (_) {
-    // no storage
-  }
-  field.addEventListener('input', () => saveAskDraft(field.value));
-})();
+$('ask-prompt').value ||= recall(ASK_DRAFT_KEY) || '';
+$('ask-prompt').addEventListener('input', (event) => keep(ASK_DRAFT_KEY, event.target.value));
 
 async function sendAsk(confirmRule) {
   const field = $('ask-prompt');
@@ -454,7 +382,7 @@ async function sendAsk(confirmRule) {
     }
 
     if (!gotError) {
-      saveAskDraft('');  // sent and answered: no draft any more
+      keep(ASK_DRAFT_KEY, '');
       say(status, t('done'), 'ok');
     }
   } catch (err) {
@@ -476,8 +404,7 @@ function stopAsk() {
   if (askAbort) askAbort.abort();
 }
 
-// Usage: GET /usage by provider and period. Provider and model names come from the store (so from foreign
-// requests) and are only ever set through textContent, never innerHTML.
+// Usage: GET /usage. Provider and model names come from foreign requests: textContent only.
 const knownProviders = new Set();
 const RANGE_MS = { '24h': 24 * 3600e3, '7d': 7 * 24 * 3600e3, '30d': 30 * 24 * 3600e3 };
 
@@ -494,27 +421,12 @@ function fmtCost(group) {
   return Number(group.cost_usd).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 }
 
-function cell(row, text, numeric, isName) {
-  const td = el('td');
-  if (numeric) td.className = 'num';
-  if (isName) td.translate = false;
-  td.textContent = text;
-  row.appendChild(td);
-  return td;
-}
-
 function renderProviderSelect(byProvider) {
   const select = $('usage-provider');
   Object.keys(byProvider || {}).forEach((p) => knownProviders.add(p));
   const current = select.value;
   while (select.options.length > 1) select.remove(1);
-  [...knownProviders].sort().forEach((p) => {
-    const opt = el('option');
-    opt.value = p;
-    opt.translate = false;
-    opt.textContent = p;
-    select.appendChild(opt);
-  });
+  select.append(...[...knownProviders].sort().map((p) => Object.assign(ident(p, 'option'), { value: p })));
   select.value = knownProviders.has(current) ? current : '';
   syncProviderClear();
 }
@@ -578,30 +490,22 @@ async function loadUsage() {
   renderProviderSelect(data.by_provider);
 
   const tbody = $('usage-by-provider');
-  tbody.textContent = '';
-  const providers = Object.keys(data.by_provider || {}).sort();
-  if (providers.length === 0) {
-    const row = el('tr');
-    cell(row, t('no_events'), false).colSpan = 5;
-    tbody.appendChild(row);
+  const rows = Object.entries(data.by_provider || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, g]) => [ident(p, 'td'),
+    ...[fmtInt(g.requests), fmtInt(g.prompt_tokens), fmtInt(g.completion_tokens), fmtCost(g)]
+      .map((text) => el('td', 'num', text))]);
+  if (!rows.length) {
+    rows.push([el('td', '', t('no_events'))]);
+    rows[0][0].colSpan = 5;
   }
-  providers.forEach((p) => {
-    const g = data.by_provider[p];
+  tbody.replaceChildren(...rows.map((cells) => {
     const row = el('tr');
-    cell(row, p, false, true);
-    cell(row, fmtInt(g.requests), true);
-    cell(row, fmtInt(g.prompt_tokens), true);
-    cell(row, fmtInt(g.completion_tokens), true);
-    cell(row, fmtCost(g), true);
-    tbody.appendChild(row);
-  });
+    row.append(...cells);
+    return row;
+  }));
 
   const list = $('usage-events');
   list.textContent = '';
-  if ((data.events || []).length === 0) {
-    const none = el('p', 'muted', t('no_events'));
-    list.appendChild(none);
-  }
+  if (!data.events?.length) list.append(el('p', 'muted', t('no_events')));
   (data.events || []).forEach((ev) => {
     const line = el('div', 'usage-event');
     const ts = el('span', 'log-ts', formatTs(ev.ts));
@@ -612,18 +516,15 @@ async function loadUsage() {
       figure(fmtInt(ev.prompt_tokens)), '/', figure(fmtInt(ev.completion_tokens)), ' ' + t('tokens') + ' · ',
       figure(MS_FORMAT.format(Number(ev.duration_ms || 0))), ' · ', ident(ev.source),
     );
-    line.appendChild(ts);
-    line.appendChild(state);
-    line.appendChild(what);
-    list.appendChild(line);
+    line.append(ts, state, what);
+    list.append(line);
   });
   status.textContent = t('usage_note');
 }
 
 loadUsage();
 
-// The machines of testing.nvim (GET /machines, read-only). Names come from a foreign document: textContent only. Any
-// failure hides the tile (404: no testing.nvim).
+// The machines of testing.nvim; any failure hides the tile (404: no testing.nvim).
 async function loadMachines() {
   const card = $('machines-card');
   let data;
@@ -638,9 +539,7 @@ async function loadMachines() {
   (data.machines || []).forEach((m) => {
     const li = el('li');
     const badge = el('span', 'badge ' + ({ online: 'badge-ok', asleep: 'badge-warn', offline: 'badge-err' }[m.state] || 'badge-idle'), t('m_' + m.state));
-    const name = el('strong');
-    name.translate = false;
-    name.textContent = m.label;
+    const name = ident(m.label, 'strong');
     const what = el('span', 'muted');
     // `free` only if it answers; an open chat may be idle.
     const { what: word, repo, since } = m.current || {};
@@ -665,8 +564,7 @@ setInterval(() => {
 }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMachines(); });
 
-// The branches ended runs left behind (GET /jobs/branches): read when the page opens, when a job changes and after a
-// discard. Subjects and paths are foreign text: textContent only.
+// The branches ended runs left behind (GET /jobs/branches).
 async function loadBranches() {
   let data;
   try {
@@ -690,14 +588,9 @@ async function loadBranches() {
     drop.setAttribute('aria-label', t('branch_discard_name', { branch: b.branch, repo: b.name }));
     drop.addEventListener('click', () => askDiscard(b));
     const how = el('details');
-    const code = (text) => {
-      const node = el('code', '', text);
-      node.translate = false;
-      return node;
-    };
     how.append(el('summary', '', t('branch_take')),
-      t('branch_take_push'), code(`git -C "${b.repo}" push origin ${b.branch}:main`),
-      t('branch_take_pick'), code(`git -C "${b.repo}" cherry-pick origin/main..${b.branch}`));
+      t('branch_take_push'), ident(`git -C "${b.repo}" push origin ${b.branch}:main`, 'code'),
+      t('branch_take_pick'), ident(`git -C "${b.repo}" cherry-pick origin/main..${b.branch}`, 'code'));
     li.append(what, drop, how);
     return li;
   }));
@@ -874,16 +767,11 @@ entryForm.addEventListener('submit', async (event) => {
 });
 loadSchedule();
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Jobs: tasks handed over by the apps of the family (POST /jobs). The list comes from GET /jobs, the shown job from
-// GET /jobs/<id>; its text and output are foreign text (a task file), so value and textContent only.
-// ---------------------------------------------------------------------------------------------------------------------
+// Jobs: tasks handed over by the apps of the family. Their text and output are foreign: value and textContent only.
 const knownJobs = new Set();
 
-// Timers that only keep the page current (the poll of a running job, the reconnect of the event stream) do not run for a
-// hidden tab: nobody sees their result, and the browser throttles a background tab's timers anyway. A timer that comes
-// due while the tab is hidden parks its action under its key (a newer one replaces it); when the tab is shown again,
-// every parked action runs once, so the page catches up with one read instead of a request per tick in the background.
+// Timers that only keep the page current do nothing for a hidden tab: one that comes due parks its action under its key
+// (a newer one replaces it), and when the tab is shown again every parked action runs once.
 const parkedWhileHidden = new Map();
 function laterWhenVisible(key, ms, action) {
   parkedWhileHidden.delete(key);
@@ -974,8 +862,8 @@ function showJobOutput(job) {
   output.scrollTop = output.scrollHeight;
 }
 
-// The picture of an image job: shown while it waits for an answer, else its state or why there is none. `imageKey` names
-// what is on show, so the many reads of a job load it once and a late answer never shows the picture of another job.
+// The picture of an image job. `imageKey` names what is on show, so the many reads of a job load it once and a late
+// answer never shows the picture of another job.
 // Only ever an <img>, never a link to the blob: opened as a document, it would have the origin of this page.
 const IMAGE_LIMITS = { 'image/svg+xml': 64 * 1024, 'image/png': 8 * 1024 * 1024 };
 let imageKey = '';
@@ -1051,9 +939,8 @@ async function answerImage(answer) {
   }
 }
 
-// Reads the job again; while it runs, every 700 ms (the event queue carries no deltas, so the output of a run reaches the
-// page only by this read: a shorter beat would only load the local server, a longer one makes the tail of an answer
-// lag). While the tab is hidden the read waits for it to be shown (laterWhenVisible).
+// While the job runs, every 700 ms: the event queue carries no deltas, so its output comes only by this read. A shorter
+// beat loads the server, a longer one makes the tail of an answer lag.
 async function refreshJob(id, fillText) {
   let res;
   try {
@@ -1111,8 +998,8 @@ function selectJob(id) {
 
 async function jobChanged(id) {
   if (!JOB_ID.test(id)) return;
-  // Not before the first list is read and the job of the address is selected: an event that comes in while that
-  // runs (the stream connects at once) would find every job "new" and select an older one over the one asked for.
+  // The stream connects at once: before the first list is read, every job would be "new" and an older one be selected
+  // over the one of the address.
   await jobsReady;
   const isNew = !knownJobs.has(id);
   loadBranches();
@@ -1126,8 +1013,7 @@ async function jobChanged(id) {
   }
 }
 
-// A run is sent once: Run and "send anyway" are disabled from the click until the answer (and the job read after it)
-// is in, as the Ask panel does with setAskBusy; a second click meanwhile would post the job twice.
+// Run and "send anyway" are disabled until the answer is in: a second click would post the job twice.
 function setJobSubmitting(submitting) {
   $('job-confirm-send').disabled = submitting;
   $('job-run').disabled = submitting || (!!selectedJobData && selectedJobData.status === 'running');
@@ -1207,8 +1093,8 @@ async function dismissJob() {
   loadJobs();
 }
 
-// A reload (or closing the tab) with an edited job text asks first: the edit exists only in the field. The text of a job
-// that runs is read-only, and one sent is the job's text again, so neither counts.
+// A reload with an edited job text asks first: the edit exists only in the field. The text of a running job is read-only,
+// and one sent is the job's text again.
 window.addEventListener('beforeunload', (event) => {
   const field = $('job-markdown');
   if (selectedJobData && !field.readOnly && field.value !== selectedJobData.markdown) {
@@ -1217,7 +1103,7 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 
-// Says that the defaults are in force instead of the person's settings (`trouble` of GET /settings), and what to do.
+// The defaults are in force instead of the person's settings.
 let settingsState = 'ok';
 function showTrouble(trouble) {
   settingsState = trouble ? trouble.state : 'ok';
@@ -1252,9 +1138,8 @@ async function loadJobSettings() {
   }
 }
 
-// Saves the one setting that changed (`which`, the data-arg of the field): the other may not have arrived yet, and its
-// field would still show the page's default. "confirm" saves both after a reset: a person without private areas has
-// nothing to type.
+// Only the setting that changed: the field of the other may still show the page's default. "confirm" saves both after a
+// reset: a person without private areas has nothing to type.
 async function saveJobSettings(which) {
   const status = $('job-settings-status');
   const patch = {};
@@ -1290,8 +1175,7 @@ const jobsReady = loadJobs().then(() => {
   if (id) selectJob(id);
 });
 window.addEventListener('hashchange', () => {
-  // A new address with a ticket (ai-desktop opened this tab again): a page that had no valid token (none, or one of an
-  // earlier start of the server, which showed the login) reads everything anew.
+  // ai-desktop opened this tab again: a page that had no valid token reads everything anew.
   if (new URLSearchParams(location.hash.slice(1)).has('ticket')) {
     const wasLoggedOut = !sessionToken || !$('login-banner').hidden;
     loginReady = takeTicket();
@@ -1306,12 +1190,10 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-// The SSE connection
 const sseDot   = $('sse-dot');
 const sseLabel = $('sse-label');
 const sseStatus = $('sse-status');
 
-// GET /events, connected again after a pause when the stream ends.
 function eventsOpened() {
   sseDot.className = 'dot active';
   say(sseLabel, t('connected'), 'ok');
@@ -1339,13 +1221,11 @@ async function connectEvents() {
     // shown below
   }
   eventsLost();
-  // Every 3 s: a restarted server is back within seconds, and a failed connect is cheap but fills the browser's console;
-  // a hidden tab connects once when it is shown again (laterWhenVisible).
+  // Every 3 s: a restarted server is back within seconds, and each failed connect is a line in the browser's console.
   laterWhenVisible('events', 3000, connectEvents);
 }
 connectEvents();
 
-// The controls name their action in data-on-click / data-on-change (no inline handlers under the CSP).
 const ACTIONS = {
   sendDecision, sendAsk, stopAsk, providerChanged, clearProvider, loadUsage,
   runJob, stopJob, confirmJob, dismissJob, saveJobSettings, answerImage,
@@ -1359,7 +1239,7 @@ for (const kind of ['click', 'change']) {
     el.addEventListener(kind, () => action(el.dataset.arg));
   });
 }
-// The clear button of the provider filter keeps the focus where it was (it used to say so in onmousedown).
+// The clear button of the provider filter keeps the focus where it was.
 document.querySelectorAll('[data-keep-focus]').forEach((el) => {
   el.addEventListener('mousedown', (event) => event.preventDefault());
 });
