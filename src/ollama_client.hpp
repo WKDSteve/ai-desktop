@@ -47,6 +47,11 @@ struct DefaultModel {
 };
 DefaultModel default_model_info();
 
+// Whether Ollama passes this model ("" = default_model()) on to another host: "remote_host" of its entry in GET
+// /api/tags, which it has for a model of Ollama's cloud whatever name it was given. While Ollama does not answer, what
+// it said last counts; before its first answer nothing is known and it is false (the name still counts, models.hpp).
+bool runs_elsewhere(const std::string& model);
+
 // Blocking, non-streaming call to /api/generate. Ollama drops the beginning of a prompt that is larger than the context
 // and answers from the rest, without a word; with `whole_prompt` it refuses such a prompt instead ("truncate": false).
 ai_desktop::AskResult ask(const std::string& prompt,

@@ -312,7 +312,7 @@ InfoResult info(const std::string& id) {
             return result;
         }
         result.body = {{"id", id},
-                       {"category", route.custom ? "custom" : "local"},
+                       {"category", route.custom ? "custom" : route.hosted.empty() ? "local" : "cloud"},
                        {"provider", "ollama"},
                        {"details", parse_ollama_show(parsed)}};
         std::lock_guard<std::mutex> lock(g_mutex);

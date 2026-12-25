@@ -62,6 +62,9 @@ std::string family_of(const std::string& model) {
         return model_rule::family(model);
     }
     const models::Route route = models::resolve(model);
+    if (!route.hosted.empty()) {
+        return model_rule::family(route.hosted, true);
+    }
     if (route.local || route.provider == providers::kLocal) {
         return "local";
     }

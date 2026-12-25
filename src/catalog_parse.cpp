@@ -3,6 +3,8 @@
 
 #include "catalog_parse.hpp"
 
+#include "model_rule.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -99,6 +101,15 @@ std::string iso_date(long long epoch_seconds) {
     return buffer;
 }
 
+namespace {
+
+// A model that Ollama passes on to its cloud: Ollama says so ("remote_host"), or the name does.
+bool runs_elsewhere(const json& model, const std::string& name) {
+    return !string_field(model, "remote_host").empty() || model_rule::is_ollama_cloud(name);
+}
+
+}  // namespace
+
 json parse_ollama_tags(const json& response) {
     json out = json::array();
     if (!response.is_object() || !response.contains("models") || !response["models"].is_array()) {
@@ -129,7 +140,7 @@ json parse_ollama_tags(const json& response) {
         if (modified.size() >= 10) {
             details["modified"] = modified.substr(0, 10);
         }
-        out.push_back(entry(id, id, "local", "ollama", std::move(details)));
+        out.push_back(entry(id, id, runs_elsewhere(model, id) ? "cloud" : "local", "ollama", std::move(details)));
     }
     std::sort(out.begin(), out.end(), [](const json& a, const json& b) {
         return a["id"].get<std::string>() < b["id"].get<std::string>();
@@ -158,6 +169,26 @@ bool is_installed_model(const json& tags, const std::string& name) {
     return false;
 }
 
+bool is_remote_model(const json& tags, const std::string& name) {
+    if (!tags.is_object() || !tags.contains("models") || !tags["models"].is_array()) {
+        return false;
+    }
+    // Ollama does not tell names apart by their case.
+    const auto full = [](std::string text) {
+        for (char& c : text) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        const auto slash = text.rfind('/');
+        return text.find(':', slash == std::string::npos ? 0 : slash) == std::string::npos ? text + ":latest" : text;
+    };
+    for (const auto& model : tags["models"]) {
+        if (full(tag_name(model)) == full(name) && runs_elsewhere(model, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string pick_installed_model(const json& tags, const std::string& preferred) {
     if (is_installed_model(tags, preferred)) {
         return preferred;
@@ -169,7 +200,7 @@ std::string pick_installed_model(const json& tags, const std::string& preferred)
     std::string best_modified;
     for (const auto& model : tags["models"]) {
         const std::string name = tag_name(model);
-        if (name.empty()) {
+        if (name.empty() || runs_elsewhere(model, name)) {  // nobody chose it, so it stays here
             continue;
         }
         const std::string modified = string_field(model, "modified_at");

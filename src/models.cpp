@@ -6,6 +6,7 @@
 
 #include "ids.hpp"
 #include "legacy.hpp"
+#include "model_rule.hpp"
 #include "net_util.hpp"
 #include "providers.hpp"
 #include "secrets.hpp"
@@ -91,6 +92,28 @@ long long context_length_of(const json& record) {
     }
     const auto tokens = found->get<long long>();
     return tokens >= 1 && tokens <= kMaxContextLength ? tokens : 0;
+}
+
+std::function<bool(const std::string&)>& hosted_check() {
+    static std::function<bool(const std::string&)> check;
+    return check;
+}
+
+// A model that Ollama passes on to its cloud leaves this machine, though the Ollama that is asked runs on it. It counts
+// as well behind a custom entry for the OpenAI-compatible API of an Ollama. Not inside config::inspect(): it asks the
+// settings, and Ollama.
+void find_hosted(Route& route) {
+    const bool ollama = route.provider == providers::kLocal;
+    if (!ollama && !route.local) {
+        return;
+    }
+    const std::string name = route.upstream_model.empty() ? config::effective("default_model") : route.upstream_model;
+    std::string host = config::ollama_host();
+    const bool same = ollama || (config::normalize_http_origin(host) && host == route.base_url);
+    if (model_rule::is_ollama_cloud(name) || (same && hosted_check() && hosted_check()(route.upstream_model))) {
+        route.hosted = name;
+        route.local = false;
+    }
 }
 
 Route route_from_custom(const json& record, bool ollama_local) {
@@ -213,6 +236,7 @@ Route resolve(const std::string& model) {
             }
         });
         if (hit) {
+            find_hosted(found);
             return found;
         }
     }
@@ -230,7 +254,12 @@ Route resolve(const std::string& model) {
     }
     route.label = route.provider;
     route.key_name = key_name_for_provider(route.provider);
+    find_hosted(route);
     return route;
+}
+
+void set_hosted_check(std::function<bool(const std::string&)> check) {
+    hosted_check() = std::move(check);
 }
 
 json custom_list() {

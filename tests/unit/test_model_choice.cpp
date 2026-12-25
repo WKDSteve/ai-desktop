@@ -36,6 +36,10 @@ TEST(model_choice_knows_what_a_model_is) {
     CHECK_EQ(mc::family_of("gpt-5-mini"), std::string("gpt"));
     CHECK_EQ(mc::family_of("llama3.1:8b"), std::string("local"));
     CHECK_EQ(mc::family_of("magnum-opus:7b"), std::string("local"));
+    CHECK_EQ(mc::family_of("gpt-oss:120b-cloud"), std::string("gpt"));  // Ollama passes it on to its cloud
+    CHECK_EQ(mc::family_of("glm-4.6:cloud"), std::string(""));
+    CHECK_EQ(run("nur lokal", "glm-4.6:cloud", true), std::string("refused: only"));
+    CHECK_EQ(run("keine Cloud", "glm-4.6:cloud", true), std::string("refused: off"));
 }
 
 TEST(model_choice_without_a_rule_changes_nothing) {

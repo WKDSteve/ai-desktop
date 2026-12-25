@@ -210,6 +210,22 @@ TEST(default_model_is_the_preferred_one_if_installed_else_the_last_changed) {
     CHECK(!catalog::is_installed_model(tags, ""));
 }
 
+TEST(ollama_a_model_of_its_cloud_is_none_of_this_machine) {
+    const json tags = json::parse(R"({"models":[
+      {"name":"mine:latest","modified_at":"2026-05-01T10:00:00Z","remote_host":"https://ollama.com:443","remote_model":"glm-4.6"},
+      {"name":"gpt-oss:120b-cloud","modified_at":"2026-04-01T10:00:00Z"},
+      {"name":"qwen3:8b","modified_at":"2026-03-02T09:00:00Z"}
+    ]})");
+    for (const char* name : {"mine", "mine:latest", "MINE", "gpt-oss:120b-cloud"}) CHECK(catalog::is_remote_model(tags, name));
+    for (const char* name : {"qwen3:8b", "qwen3", "mine:7b", ""}) CHECK(!catalog::is_remote_model(tags, name));
+    CHECK(!catalog::is_remote_model(json(nullptr), "mine"));
+    // Nobody chose a model: the one changed last of those that run here.
+    CHECK_EQ(catalog::pick_installed_model(tags, "not-installed:1b"), std::string("qwen3:8b"));
+    for (const auto& model : catalog::parse_ollama_tags(tags)) {
+        CHECK_EQ(model["category"].get<std::string>(), std::string(model["id"] == "qwen3:8b" ? "local" : "cloud"));
+    }
+}
+
 TEST(default_model_picks_nothing_without_installed_models) {
     CHECK_EQ(catalog::pick_installed_model(json::parse(R"({"models":[]})"), "a:1"), std::string(""));
     CHECK_EQ(catalog::pick_installed_model(json::parse(R"({"models":[{"size":1}]})"), "a:1"), std::string(""));

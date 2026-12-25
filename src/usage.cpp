@@ -1,6 +1,7 @@
 // The usage log: one JSON line per request in usage.jsonl, the bounds of its fields and the queries over it.
 
 #include "usage.hpp"
+#include "model_rule.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -306,7 +307,7 @@ Price price_for(const std::string& model, const std::string& provider, const jso
             best.output_per_mtok = entry["output_per_mtok"].get<double>();
         }
     }
-    if (!best.found && provider == "ollama") {
+    if (!best.found && provider == "ollama" && !model_rule::is_ollama_cloud(model)) {
         best.found = true;  // a local model costs nothing
     }
     return best;

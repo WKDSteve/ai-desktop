@@ -15,8 +15,8 @@
 // go to anyway.
 namespace ai_desktop::model_choice {
 
-// The family of a model as the rule means it: what Ollama runs is "local" (also on another machine of the person), a
-// custom model is the model it stands for, "" is none known. Claude Code without a model of its own has none. No name
+// The family of a model as the rule means it: what Ollama runs is "local" (also on another machine of the person), but
+// not what it passes on to its cloud. A custom model is the model it stands for, "" is none known. Claude Code without a model of its own has none. No name
 // at all is the default of /ask, which goes to Ollama whatever it is called.
 std::string family_of(const std::string& model);
 

@@ -528,6 +528,10 @@ stopped by then sends nothing at all.
 For "local" only the text of the setting counts, never what the name resolves to, so a name whose lookup still hangs is
 not local. `claude-code` is never local, whatever `AI_DESKTOP_PREFIXES_CLAUDE` says.
 
+A model that Ollama passes on to its own cloud is not local either: its tag is `cloud` or ends in `-cloud`, or Ollama names
+a `remote_host` for it in `GET /api/tags`, whatever name it was given (kept for 15 s; while Ollama does not answer, what it
+said last counts, and before its first answer only the name).
+
 ## When the settings are lost
 
 Without the settings of the person ai-desktop does not know which areas are private, whether jobs are taken and which

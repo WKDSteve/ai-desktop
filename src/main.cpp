@@ -876,6 +876,7 @@ int main(int argc, char** argv) {
     std::cout << (kTray ? "Stoppen:   Tray-Symbol > Beenden, oder ai-desktop stop\n\n" : "Stoppen:   Ctrl+C\n\n")
               << std::flush;
 
+    ai_desktop::models::set_hosted_check(ai_desktop::ollama::runs_elsewhere);
     httplib::Server svr;
 
     // Request bodies here are prompts and small JSON documents; a megabyte is

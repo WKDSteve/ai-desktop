@@ -378,3 +378,8 @@ TEST(prices_ignores_a_hand_edited_row_that_would_not_pass_put_settings) {
     CHECK_EQ(table["o3"], defaults["o3"]);
     CHECK_EQ(table["my-model"]["output_per_mtok"].get<double>(), 0.5);
 }
+
+TEST(usage_a_model_of_the_cloud_of_ollama_has_no_known_price) {
+    CHECK(usage::price_for("llama3.1:8b", "ollama", json::object()).found);
+    CHECK(!usage::price_for("glm-4.6:cloud", "ollama", json::object()).found);
+}

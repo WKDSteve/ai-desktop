@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,10 +33,16 @@ struct Route {
     bool custom = false;
     long long context_length = 0;     // of a custom model, as the person gave it (tokens), 0 = not given
     bool whole_prompt = false;        // set by the caller; Ollama: fail instead of dropping the start of a prompt too long
-    bool local = false;               // Ollama or a loopback endpoint: gets the longer default timeout
+    bool local = false;               // stays on this machine: a loopback Ollama or endpoint, and no cloud model of it
+    std::string hosted;               // the model of Ollama's own cloud this one is, "" for every other
 };
 
 Route resolve(const std::string& model);
+
+// Asks Ollama whether it passes this model ("" = the default one) on to another host. resolve() knows such a model by
+// its name (model_rule::is_ollama_cloud); one that was given another name only Ollama knows. Set once at the start,
+// before the first request; without it only the name counts.
+void set_hosted_check(std::function<bool(const std::string&)> check);
 
 // Model-name prefixes of "openai", "anthropic" or "gemini" (environment override
 // read once, like every other environment lookup at startup).

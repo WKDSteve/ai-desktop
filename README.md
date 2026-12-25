@@ -233,11 +233,12 @@ taken by Ollama itself as the Ollama *server's* own bind address, e.g.
 `0.0.0.0:11434`, and thus not a valid client target). Ollama counts as a *local* model (the only kind a
 private area may use) only while that host is this machine (`localhost`, `127.x.x.x`, `::1`); a host on another
 machine, `0.0.0.0` or a value that cannot be read does not, and a private task is then held for your yes. An SSH
-tunnel to another machine looks like loopback and counts as local: it cannot be told apart. Default model via
+tunnel to another machine looks like loopback and counts as local: it cannot be told apart. A model of Ollama's own
+cloud (tag `cloud` or `...-cloud`, or one Ollama names a `remote_host` for) never counts as local. Default model via
 `AI_DESKTOP_DEFAULT_MODEL` (or the setting `default_model`). If neither is set,
 ai-desktop asks Ollama (`GET /api/tags`, kept for 15 s): it takes
 `llama3.1:8b-q5_K_M` if that is installed, otherwise the installed model that
-was changed last. With no model installed (or Ollama down) it stays
+was changed last and runs here. With no model installed (or Ollama down) it stays
 `llama3.1:8b-q5_K_M` and Ollama's own error says what is missing.
 
 Every Ollama request asks for a context window of 32768 tokens

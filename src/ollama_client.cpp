@@ -93,13 +93,13 @@ struct Tags {
     json body;
 };
 
-Tags installed_tags() {
+Tags installed_tags(std::chrono::milliseconds ttl = kTagsTtl) {
     static std::mutex mutex;
     static Tags cache;
     const std::string current = host();
     {
         std::lock_guard<std::mutex> lock(mutex);
-        if (cache.valid && cache.host == current && std::chrono::steady_clock::now() - cache.at < kTagsTtl) {
+        if (cache.valid && cache.host == current && std::chrono::steady_clock::now() - cache.at < ttl) {
             return cache;
         }
     }
@@ -118,6 +118,9 @@ Tags installed_tags() {
     fresh.at = std::chrono::steady_clock::now();
     fresh.valid = true;
     std::lock_guard<std::mutex> lock(mutex);
+    if (!fresh.reachable && cache.valid && cache.host == current) {
+        fresh.body = cache.body;  // what it said last, for runs_elsewhere()
+    }
     cache = fresh;
     return fresh;
 }
@@ -148,6 +151,15 @@ DefaultModel default_model_info() {
 
 std::string default_model() {
     return default_model_info().name;
+}
+
+bool runs_elsewhere(const std::string& model) {
+    const std::string name = model.empty() ? default_model() : model;
+    Tags tags = installed_tags();
+    if (tags.reachable && !catalog::is_installed_model(tags.body, name)) {
+        tags = installed_tags(std::chrono::milliseconds(0));  // it may have been added since
+    }
+    return catalog::is_remote_model(tags.body, name);
 }
 
 AskResult ask(const std::string& prompt,

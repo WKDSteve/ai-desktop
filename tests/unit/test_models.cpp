@@ -285,3 +285,37 @@ TEST(ollama_model_is_local_only_on_a_loopback_host) {
     ai_desktop::config::reload();
     CHECK(!models::resolve("gpt-4o").local);
 }
+
+TEST(a_model_of_the_cloud_of_ollama_is_not_local) {
+    Sandbox sandbox("ollama-cloud");
+    json created;
+    CHECK(models::custom_add({{"id", "house"}, {"provider", "ollama"}, {"upstream_model", "glm-4.6:cloud"}}, created).ok());
+    json same = compat("v1", "http://127.0.0.1:11434/v1");
+    same["upstream_model"] = "renamed";
+    CHECK(models::custom_add(same, created).ok());
+    json other = compat("other", "http://127.0.0.1:8080/v1");
+    other["upstream_model"] = "renamed";
+    CHECK(models::custom_add(other, created).ok());
+    json tagged = compat("tagged", "http://127.0.0.1:8080/v1");
+    tagged["upstream_model"] = "gpt-oss:120b-cloud";
+    CHECK(models::custom_add(tagged, created).ok());
+
+    for (const char* name : {"glm-4.6:cloud", "gpt-oss:120b-cloud", "GLM-4.6:Cloud", "house", "tagged"}) {
+        CHECK(!models::resolve(name).local);
+    }
+    CHECK_EQ(models::resolve("house").hosted, std::string("glm-4.6:cloud"));
+    for (const char* name : {"llama3.1:8b", "my-cloud", "renamed", "v1", "other", ""}) CHECK(models::resolve(name).local);
+
+    // Only Ollama knows one that was given another name; an endpoint that is no Ollama is not asked about it.
+    models::set_hosted_check([](const std::string& name) { return name == "renamed"; });
+    CHECK(!models::resolve("renamed").local);
+    CHECK(!models::resolve("v1").local);
+    CHECK(models::resolve("other").local);
+    CHECK(models::resolve("llama3.1:8b").local);
+    models::set_hosted_check({});
+
+    // A request without a model takes the default one, wherever that runs.
+    minitest::set_env("AI_DESKTOP_DEFAULT_MODEL", "glm-4.6:cloud");
+    CHECK(!models::resolve("").local);
+    minitest::set_env("AI_DESKTOP_DEFAULT_MODEL", "");
+}
