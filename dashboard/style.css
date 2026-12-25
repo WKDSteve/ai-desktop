@@ -88,7 +88,7 @@ h1 { color: var(--accent); font-size: 1.1rem;
 .btn-red:hover:not(:disabled) { background: color-mix(in oklab, var(--bad) 85%, var(--text)); }
 
 /* The fields. A field is 1rem at least: a smaller one makes a phone's browser zoom in on focus. */
-input:not([type]), textarea, select, .job-item {
+input:not([type]), [type="time"], [type="number"], textarea, select, .job-item {
   background: var(--bg); color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: .45rem .6rem; font-family: inherit; font-size: 1rem;
 }
@@ -128,6 +128,11 @@ textarea { width: 100%; min-height: 70px; padding: .6rem; }
 #branch-dialog { margin: auto; max-width: min(32rem, calc(100vw - 2rem)); padding: 1rem; color: var(--text);
                  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 #branch-dialog h2 { margin-bottom: .5rem; font-size: 1rem; }
+#s-card { font-size: .8rem; }
+#s-card summary { padding-block: .4rem; }
+#s-card h2 { display: inline; }
+#s-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; margin-block: .6rem; }
+#s-runs { white-space: pre-wrap; overflow-wrap: anywhere; }
 #machines-list { list-style: none; display: flex; flex-direction: column; gap: .4rem; }
 #machines-list li { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: center; font-size: .78rem; }
 .job-item {

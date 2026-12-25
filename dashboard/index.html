@@ -137,6 +137,29 @@
   </details>
 </div>
 
+<!-- Scheduled runs (docs/SCHEDULE.md): the switch, the choice of an entry and its form. -->
+<details class="card" id="s-card">
+  <summary><h2 data-i18n="s_title"></h2></summary>
+  <label><input type="checkbox" id="s-on" data-on-change="switchSchedule"> <span data-i18n="s_on"></span></label>
+  <form id="s-form">
+    <select id="s-pick" data-i18n-aria-label="s_title" data-on-change="pickEntry"></select>
+    <label>Name <input name="name" required></label>
+    <label>Prompt <textarea name="prompt" required></textarea></label>
+    <label><input type="checkbox" name="source"> <span data-i18n="s_tasks"></span></label>
+    <label><span data-i18n="model"></span> <input name="model" list="ask-model-presets" data-i18n-placeholder="model_placeholder"></label>
+    <label><span data-i18n="s_daily"></span> <input type="time" name="at" value="07:30" required></label>
+    <label><span data-i18n="s_every"></span> <input type="number" name="minutes" min="15" max="1440"></label>
+    <label><input type="checkbox" name="enabled"> <span data-i18n="s_enabled"></span></label>
+    <div class="ask-row">
+      <button class="btn btn-teal" data-i18n="s_save"></button>
+      <button class="btn btn-muted" type="button" id="s-run" data-on-click="runEntry"></button>
+      <button class="btn btn-muted" type="button" id="s-drop" data-on-click="dropEntry" data-i18n="branch_discard"></button>
+    </div>
+  </form>
+  <p id="s-status" role="status"></p>
+  <div id="s-runs"></div>
+</details>
+
 <!-- Branches ended runs left behind with commits that are on no remote (GET /jobs/branches); hidden without any. -->
 <div class="card" id="branches-card" hidden>
   <h2 data-i18n="branches"></h2>

@@ -197,6 +197,7 @@ function handleEvent(ev) {
   if (ev.type === 'job') {
     jobChanged(String(ev.message));
   }
+  if (ev.type === 'schedule') loadSchedule();
 }
 
 function sendDecision(answer) {
@@ -735,6 +736,91 @@ async function discardBranch({ repo, branch, tip }) {
 }
 loadBranches();
 
+// Scheduled runs (docs/SCHEDULE.md). Prompts and answers are foreign text: value and textContent only.
+const NEW_ENTRY = { runs: [] };
+let entry = NEW_ENTRY;  // the one in the form
+const entryForm = $('s-form');
+
+// Resolves to nothing when the person says no to a model that is not local.
+async function callSchedule(method, path, body) {
+  const res = await api('/schedule' + path, { method, body: body && JSON.stringify(body) });
+  const data = res.status === 204 ? NEW_ENTRY : await res.json();
+  if (data.status === 'needs_confirmation') {
+    return confirm(t('s_cloud', data)) ? callSchedule(method, path, { ...body, confirm_cloud: true }) : null;
+  }
+  if (!res.ok) throw new Error(data.error.message);
+  return data;
+}
+
+// One read after the other: an older answer never comes last.
+let scheduleReads = Promise.resolve();
+function loadSchedule() {
+  return (scheduleReads = scheduleReads.then(readSchedule, readSchedule));
+}
+
+async function readSchedule() {
+  const { id } = entry;
+  const [all, shown] = await Promise.all([callSchedule('GET', '').catch(() => null),
+    id ? callSchedule('GET', '/' + id).catch(() => NEW_ENTRY) : entry]);
+  if (!all || id !== entry.id) return;  // another one was picked meanwhile
+  entry = shown;
+  $('s-on').checked = all.enabled;
+  $('s-pick').replaceChildren(new Option(t('s_new'), ''), ...all.entries.map((e) => new Option([
+    e.running || e.waiting ? t('status_running') : e.paused ? t('s_paused') : e.next || t('s_off'),
+    e.missed && t('s_missed') + e.missed, e.name].filter(Boolean).join(' · '), e.id, false, e.id === id)));
+  $('s-run').hidden = $('s-drop').hidden = !id;
+  $('s-run').textContent = t(entry.running || entry.waiting ? 'stop' : 'run');
+  $('s-runs').textContent = entry.runs.map((r) => [formatTs(r.when), t('status_' + r.state), r.model,
+    MS_FORMAT.format(r.duration_ms), fmtInt(r.input_tokens + r.output_tokens) + ' ' + t('tokens'),
+    fmtCost({ cost_usd: r.usd }) + ' USD', r.error].filter(Boolean).join(' · ') + `\n${r.text}\n\n`)
+    .concat(entry.month_runs ? t('s_sum', { ...entry, usd: fmtCost({ cost_usd: entry.month_usd }) }) : '').join('');
+}
+
+async function changeSchedule(...change) {
+  const status = $('s-status');
+  let done = null;
+  status.textContent = '';
+  try {
+    done = await callSchedule(...change);
+    if (done?.runs) entry = done;
+  } catch (err) {
+    say(status, t('error') + err.message, 'bad');
+  }
+  await loadSchedule();
+  return done;
+}
+
+const switchSchedule = () => changeSchedule('PUT', '', { enabled: $('s-on').checked });
+const runEntry = () => changeSchedule('POST', `/${entry.id}/${entry.running || entry.waiting ? 'cancel' : 'run'}`);
+
+async function pickEntry() {
+  entry = { id: $('s-pick').value, runs: [] };
+  await loadSchedule();
+  entryForm.reset();
+  const f = entryForm.elements;
+  if (!entry.id) return;
+  for (const name of ['name', 'prompt', 'model', 'at']) f[name].value = entry[name];
+  f.minutes.value = entry.kind === 'every' ? entry.minutes : '';
+  f.enabled.checked = entry.enabled;
+  f.source.checked = entry.source !== 'none';
+}
+
+async function dropEntry() {
+  if (confirm(`${t('branch_discard')}: ${entry.name}?`) && await changeSchedule('DELETE', '/' + entry.id)) pickEntry();
+}
+
+entryForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const { minutes, source, enabled, ...body } = Object.fromEntries(new FormData(entryForm));
+  event.submitter.disabled = true;  // a double click is one entry
+  await changeSchedule(entry.id ? 'PUT' : 'POST', entry.id ? '/' + entry.id : '', {
+    ...body, ...(minutes ? { kind: 'every', minutes: Number(minutes) } : { kind: 'daily' }),
+    source: source ? 'open_tasks' : 'none', enabled: Boolean(enabled),
+  });
+  event.submitter.disabled = false;
+});
+loadSchedule();
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Jobs: tasks handed over by the apps of the family (POST /jobs). The list comes from GET /jobs, the shown job from
 // GET /jobs/<id>; its text and output are foreign text (a task file), so value and textContent only.
@@ -1223,6 +1309,7 @@ connectEvents();
 const ACTIONS = {
   sendDecision, sendAsk, stopAsk, providerChanged, clearProvider, loadUsage,
   runJob, stopJob, confirmJob, dismissJob, saveJobSettings, answerImage,
+  switchSchedule, pickEntry, runEntry, dropEntry,
 };
 for (const kind of ['click', 'change']) {
   document.querySelectorAll(`[data-on-${kind}]`).forEach((el) => {
