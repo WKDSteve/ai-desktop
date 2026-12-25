@@ -53,7 +53,8 @@ ai_desktop::AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
               int timeout_ms,
-              bool whole_prompt = false);
+              bool whole_prompt = false,
+              const Stop* stop = nullptr);
 
 // Streaming call to /api/generate. Invokes on_delta once per text chunk as
 // it arrives. Returns an empty string on success, or an error message.

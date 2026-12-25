@@ -36,6 +36,7 @@ add_library(ai_desktop_core STATIC
     src/tray_text.cpp
     src/providers.cpp
     src/replace_file.cpp
+    src/schedule.cpp
     src/review.cpp
     src/draft.cpp
     src/questions.cpp
@@ -72,6 +73,7 @@ add_library(ai_desktop_server STATIC
     src/anthropic_client.cpp
     src/gemini_client.cpp
     src/resolve.cpp
+    src/schedule_api.cpp
 )
 target_include_directories(ai_desktop_server PUBLIC src)
 target_link_libraries(ai_desktop_server PUBLIC ai_desktop_core third_party_headers)
@@ -149,6 +151,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_stop.cpp
         tests/unit/test_summary.cpp
         tests/unit/test_providers.cpp
+        tests/unit/test_schedule.cpp
         tests/unit/test_secrets.cpp
         tests/unit/test_session.cpp
         tests/unit/test_tray_text.cpp

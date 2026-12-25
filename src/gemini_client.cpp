@@ -137,7 +137,8 @@ bool configured() {
 AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
-              int timeout_ms) {
+              int timeout_ms,
+              const Stop* stop) {
     AskResult result;
     std::string key = api_key();
     if (key.empty()) {
@@ -159,7 +160,7 @@ AskResult ask(const std::string& prompt,
     auto body = build_body(prompt, system);
     std::string path = "/v1beta/models/" + model + ":generateContent";
 
-    auto res = cli.Post(path, headers, body.dump(), "application/json");
+    auto res = post_stoppable(cli, path, headers, body.dump(), stop);
     if (!res) {
         result.error_message = "gemini: " + httplib::to_string(res.error());
         return result;

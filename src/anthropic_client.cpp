@@ -80,7 +80,8 @@ bool configured() {
 AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
-              int timeout_ms) {
+              int timeout_ms,
+              const Stop* stop) {
     AskResult result;
     std::string key = api_key();
     if (key.empty()) {
@@ -100,7 +101,7 @@ AskResult ask(const std::string& prompt,
     };
     auto body = build_body(prompt, system, model, /*stream=*/false);
 
-    auto res = cli.Post("/v1/messages", headers, body.dump(), "application/json");
+    auto res = post_stoppable(cli, "/v1/messages", headers, body.dump(), stop);
     if (!res) {
         result.error_message = "anthropic: " + httplib::to_string(res.error());
         return result;

@@ -321,12 +321,13 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/jobs` | POST | A family app hands over a task (control secret only, never from a web page; see [docs/JOBS.md](docs/JOBS.md)) |
 | `/jobs`, `/jobs/<id>` | GET | The jobs for the dashboard |
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Run a job or put it away (the dashboard) |
+| `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Scheduled runs, off by default (changed with a session of the dashboard only; see [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/session` | POST | The dashboard trades the ticket of its address for a session token |
 | `/session/ticket` | POST | A one-time ticket for a program with the control secret that opens the dashboard |
 | `/shutdown` | POST | Ends the server (`ai-desktop stop`); the control secret only |
 
 The routes with an effect, and those that read jobs or settings (`/events`, `/decision`, `/usage`, `/settings`,
-`/keys`, `/models/custom`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
+`/keys`, `/models/custom`, `/schedule`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
 control secret or a session token of the dashboard. `/ask`, `/ask/stream` and `/usage/events` want it with the setting
 `ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); the default `warn` answers a request without it and names the route once
 in the log. ai.nvim sends the control secret. The dashboard logs in with the link ai-desktop opens from its
@@ -575,6 +576,9 @@ before the push has to start with `G`; run the tests of the repository between t
   gpt-image only with the setting `image_backend = openai`, kept as a file until the caller accepts it (it gets the
   bytes) or rejects it (the file goes). Contract and threat model:
   [docs/JOBS.md](docs/JOBS.md); the programs ai-desktop starts: [docs/PROCESSES.md](docs/PROCESSES.md).
+- Scheduled runs: a prompt (with the open tasks, if wanted) that a model answers at set times while ai-desktop runs. Off
+  until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
+  stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
 - `ollama_client.cpp` opens a new TCP connection to Ollama per request
   instead of reusing one -- known, deliberately deferred (would need a
   proper pooling design), see the `ai.nvim` handover.

@@ -154,7 +154,8 @@ AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
               int timeout_ms,
-              bool whole_prompt) {
+              bool whole_prompt,
+              const Stop* stop) {
     AskResult result;
     result.error_message = unresolved(std::min(timeout_ms, resolve::kNameTimeoutMs));
     if (!result.error_message.empty()) {
@@ -165,7 +166,7 @@ AskResult ask(const std::string& prompt,
     auto& cli = *lease;
     auto body = build_request(prompt, system, model, /*stream=*/false, whole_prompt);
 
-    auto res = cli.Post("/api/generate", body.dump(), "application/json");
+    auto res = post_stoppable(cli, "/api/generate", {}, body.dump(), stop);
     if (!res) {
         result.error_message =
             "ollama: " + httplib::to_string(res.error()) + " (" + host() + ")";

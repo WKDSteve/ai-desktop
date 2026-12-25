@@ -1,6 +1,7 @@
 # Programs ai-desktop starts
 
-Only for a job of the family apps (`docs/JOBS.md`), and never a shell or a window. Everything else (the HTTP
+Only for a job of the family apps (`docs/JOBS.md`), a scheduled run with the open tasks (`docs/SCHEDULE.md`) or a tile of
+the dashboard, and never a shell or a window. Everything else (the HTTP
 server, the dashboard it serves, the calls to the model providers over HTTP) runs in ai-desktop's own process.
 
 | What | When | How |
@@ -13,6 +14,7 @@ server, the dashboard it serves, the calls to the model providers over HTTP) run
 | `git -C <repo> show ... <sha>` (git on `PATH`) | a review (`review-done`), once per commit of the task | the same, ended after 20 s, output cut at 48 KiB; read-only |
 | `nvim --headless ... scripts/testing.lua ci commit <sha>... --recall --root=<repo> --json=<file>` and `... ci remote --json <repo>` (or the `testing` program named in `testing_cli`), `git -C <repo> merge-base --is-ancestor <sha> <head>` | a review (`review-done`), once per repository of its commits, for the kept local results and the state of the hosted CI (`src/ci_status.cpp`) | the same, ended after 60 s each (`--recall` runs no check; `ci remote` asks GitHub with the person's token) and 20 s; read-only |
 | `testing machines --json` (or the `testing` program named in `testing_cli`) | the dashboard's "Machines" tile asks `GET /machines`, at most once in 15 s | the same, ended after 8 s; read-only (it wakes no machine); only the tile's own fields of the answer reach the page, never an address, user or MAC (`src/machines.cpp`) |
+| `nvim --headless ... scripts/tasks.lua list --ready --sort=prio-effort --format=json --limit=40 --vault=<vault>` (or the `tasks` program named in `tasks_cli`) | a scheduled run whose entry takes the open tasks along | the same, ended after 30 s; read-only |
 | the default browser with the dashboard | a new job and no dashboard window shown | `ShellExecuteW` of the `http://127.0.0.1:<port>/#job=<id>` address (`src/foreground.cpp`): the browser is the person's, not a child that ai-desktop ends |
 
 There is no `system`, `popen` or `cmd.exe`/`sh` anywhere in `src/`: a `.cmd` for Claude Code or the tasks command is

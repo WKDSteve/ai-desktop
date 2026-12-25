@@ -91,4 +91,16 @@ inline httplib::Result send_stoppable(httplib::Client& client, httplib::Request 
     return client.send(req);
 }
 
+// client.Post() with a JSON body, ended by `stop` (may be null).
+inline httplib::Result post_stoppable(httplib::Client& client, const std::string& path, httplib::Headers headers,
+                                      std::string body, const Stop* stop) {
+    httplib::Request req;
+    req.method = "POST";
+    req.path = path;
+    req.headers = std::move(headers);
+    req.set_header("Content-Type", "application/json");
+    req.body = std::move(body);
+    return send_stoppable(client, std::move(req), stop);
+}
+
 }  // namespace ai_desktop

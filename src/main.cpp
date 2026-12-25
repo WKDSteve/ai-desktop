@@ -51,6 +51,7 @@
 #include "ollama_client.hpp"
 #include "openai_client.hpp"
 #include "providers.hpp"
+#include "schedule_api.hpp"
 #include "secrets.hpp"
 #include "session.hpp"
 #include "stop.hpp"
@@ -114,37 +115,43 @@ using OnDelta = std::function<void(const std::string&)>;
 struct Backend {
     std::string_view provider;
     ai_desktop::AskResult (*ask)(const ai_desktop::models::Route&, const std::string& prompt, const std::string& system,
-                                 int timeout_ms);
+                                 int timeout_ms, const ai_desktop::Stop* stop);
     std::string (*ask_stream)(const ai_desktop::models::Route&, const std::string& prompt, const std::string& system,
                               int timeout_ms, const OnDelta& on_delta, const ai_desktop::Stop* stop);
 };
 
 const Backend kBackends[] = {
     {"anthropic",
-     [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::anthropic::ask(p, s, r.upstream_model, t); },
+     [](const auto& r, const auto& p, const auto& s, int t, const ai_desktop::Stop* stop) {
+         return ai_desktop::anthropic::ask(p, s, r.upstream_model, t, stop);
+     },
      [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
          return ai_desktop::anthropic::ask_stream(p, s, r.upstream_model, t, d, stop);
      }},
     {"openai",
-     [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::openai::ask(p, s, r.upstream_model, t); },
+     [](const auto& r, const auto& p, const auto& s, int t, const ai_desktop::Stop* stop) {
+         return ai_desktop::openai::ask(p, s, r.upstream_model, t, stop);
+     },
      [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
          return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, d, stop);
      }},
     {"gemini",
-     [](const auto& r, const auto& p, const auto& s, int t) { return ai_desktop::gemini::ask(p, s, r.upstream_model, t); },
+     [](const auto& r, const auto& p, const auto& s, int t, const ai_desktop::Stop* stop) {
+         return ai_desktop::gemini::ask(p, s, r.upstream_model, t, stop);
+     },
      [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
          return ai_desktop::gemini::ask_stream(p, s, r.upstream_model, t, d, stop);
      }},
     {ai_desktop::providers::kCompatible,
-     [](const auto& r, const auto& p, const auto& s, int t) {
-         return ai_desktop::openai::ask(p, s, r.upstream_model, t, endpoint_for(r));
+     [](const auto& r, const auto& p, const auto& s, int t, const ai_desktop::Stop* stop) {
+         return ai_desktop::openai::ask(p, s, r.upstream_model, t, endpoint_for(r), stop);
      },
      [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
          return ai_desktop::openai::ask_stream(p, s, r.upstream_model, t, endpoint_for(r), d, stop);
      }},
     {ai_desktop::providers::kLocal,
-     [](const auto& r, const auto& p, const auto& s, int t) {
-         return ai_desktop::ollama::ask(p, s, r.upstream_model, t, r.whole_prompt);
+     [](const auto& r, const auto& p, const auto& s, int t, const ai_desktop::Stop* stop) {
+         return ai_desktop::ollama::ask(p, s, r.upstream_model, t, r.whole_prompt, stop);
      },
      [](const auto& r, const auto& p, const auto& s, int t, const OnDelta& d, const ai_desktop::Stop* stop) {
          return ai_desktop::ollama::ask_stream(p, s, r.upstream_model, t, d, r.whole_prompt, stop);
@@ -169,7 +176,7 @@ ai_desktop::AskResult route_ask(const std::string& prompt,
     // A chain has to see a prompt that does not fit, so it can go to a larger model; a request with the profile of a
     // project must not lose just that.
     route.whole_prompt = whole_prompt;
-    return backend_for(route.provider).ask(route, prompt, system, timeout_ms);
+    return backend_for(route.provider).ask(route, prompt, system, timeout_ms, nullptr);
 }
 
 std::string route_ask_stream(const std::string& prompt,
@@ -402,6 +409,7 @@ std::filesystem::path g_secret_dir;
 void leave_family() {
     // The agents' process trees end, the git worktrees of their runs go (a commit on no remote stays on its branch).
     ai_desktop::jobs_api::shutdown();
+    ai_desktop::schedule_api::shutdown();
     if (!g_family_dir.empty()) {
         ai_desktop::family::remove_record(g_family_dir, g_instance);
     }
@@ -946,6 +954,25 @@ int main(int argc, char** argv) {
     job_hooks.show = [](const std::string& job_id) { ai_desktop::foreground::show_job(g_port, job_id); };
     ai_desktop::jobs_api::register_routes(svr, std::move(job_hooks));
 
+    // Scheduled runs (docs/SCHEDULE.md): off until the person turns them on; the clock is read after the bind.
+    ai_desktop::schedule_api::Hooks schedule_hooks;
+    schedule_hooks.port = g_port;
+    schedule_hooks.event = push_event;
+    schedule_hooks.ask = [](const ai_desktop::models::Route& route, const std::string& model, const std::string& prompt,
+                            const std::string& system, const ai_desktop::Stop& stop) {
+        const auto started = Clock::now();
+        // The answer comes in one piece, so nothing arrives while the model writes: the time limit of a run holds.
+        const int timeout_ms = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(ai_desktop::schedule::kMaxRun).count());
+        const auto result = backend_for(route.provider).ask(route, prompt, system, timeout_ms, &stop);
+        record_usage(model, false, started, result.ok,
+                     stop.stopped() ? "cancelled" : error_kind_for(result.error_message), result.prompt_tokens,
+                     result.completion_tokens);
+        return ai_desktop::schedule::Answer{result.ok, result.text, result.error_message, result.prompt_tokens,
+                                            result.completion_tokens};
+    };
+    ai_desktop::schedule_api::register_routes(svr, std::move(schedule_hooks));
+
     // The login of the dashboard (src/session.hpp). {ticket} -> {token}: the page trades the ticket of its address
     // for a session token. Without a ticket, the control secret gets a token too (a program of the person, the tests).
     svr.Post("/session", [](const httplib::Request& req, httplib::Response& res) {
@@ -1307,6 +1334,7 @@ int main(int argc, char** argv) {
     // What an earlier ai-desktop left behind (a crash, a killed process): only now that the port is this server's.
     ai_desktop::jobs_api::sweep_worktrees();
     ai_desktop::jobs_api::sweep_images();
+    ai_desktop::schedule_api::start();
 
 #ifdef AI_DESKTOP_TRAY
     {

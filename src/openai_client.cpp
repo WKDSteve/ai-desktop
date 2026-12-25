@@ -98,15 +98,17 @@ bool configured() {
 AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
-              int timeout_ms) {
-    return ask(prompt, system, model, timeout_ms, default_endpoint());
+              int timeout_ms,
+              const Stop* stop) {
+    return ask(prompt, system, model, timeout_ms, default_endpoint(), stop);
 }
 
 AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
               int timeout_ms,
-              const Endpoint& endpoint) {
+              const Endpoint& endpoint,
+              const Stop* stop) {
     AskResult result;
     if (endpoint.key_required && endpoint.api_key.empty()) {
         result.error_message = endpoint.label + ": " + endpoint.missing_key_message;
@@ -125,7 +127,7 @@ AskResult ask(const std::string& prompt,
     auto& cli = *lease;
     auto body = build_body(prompt, system, model, /*stream=*/false);
 
-    auto res = cli.Post(chat_path(endpoint), auth_headers(endpoint), body.dump(), "application/json");
+    auto res = post_stoppable(cli, chat_path(endpoint), auth_headers(endpoint), body.dump(), stop);
     if (!res) {
         result.error_message = endpoint.label + ": " + httplib::to_string(res.error());
         return result;

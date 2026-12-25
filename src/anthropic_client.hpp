@@ -25,7 +25,8 @@ bool configured();
 AskResult ask(const std::string& prompt,
               const std::string& system,
               const std::string& model,
-              int timeout_ms);
+              int timeout_ms,
+              const Stop* stop = nullptr);
 
 // Streaming call. Invokes on_delta once per text chunk as it arrives.
 // Returns an empty string on success, or an error message.
