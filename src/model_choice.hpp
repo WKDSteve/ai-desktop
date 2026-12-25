@@ -29,6 +29,7 @@ struct Choice {
     std::string rule;     // the text of the rule
     std::string starts;   // with a refusal: the model a yes starts (of a chain all, in their order), "" for the default
                           // one of Ollama
+    bool unsure = false;  // with a refusal: only because nobody knows whether the model runs on this machine
     bool ok() const { return refusal.empty(); }
 };
 

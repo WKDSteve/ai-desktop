@@ -186,9 +186,15 @@ TEST(model_choice_no_cloud_wants_to_know_where_a_model_runs) {
         CHECK_EQ(run(rule, "mine", true, true), std::string("mine"));
     }
     CHECK(mc::for_run(mr::parse("nur lokal"), "mine", true, false).refusal.find("not known to stay") != std::string::npos);
-    // Where some of the cloud is allowed anyway, a dead Ollama is no question.
-    CHECK_EQ(run("nur Opus", "mine", true), std::string("mine"));
+    CHECK_EQ(run("nur Opus", "mine", true), std::string("refused: only"));
+    // One of the cloud that nobody knows may start under these: no question.
     CHECK_EQ(run("kein Fable", "mine", true), std::string("mine"));
+    CHECK_EQ(run("bevorzugt Opus", "mine", true), std::string("mine"));
+    CHECK_EQ(run("kein lokales Modell", "mine", true), std::string("refused: off"));
+    // A chain goes on without a question, as without a rule; with one nothing in the cloud is allowed, it ends.
+    CHECK_EQ(chain("nur Opus", {"mine", "claude-opus-5-5"}), std::string("claude-opus-5-5"));
+    CHECK_EQ(chain("nur lokal", {"mine", "claude-opus-5-5"}), std::string("refused: only"));
+    CHECK_EQ(chain("kein lokales Modell", {"mine", "claude-opus-5-5"}), std::string("refused: off"));
 }
 
 TEST(model_choice_no_cloud_asks_ollama_at_that_moment) {

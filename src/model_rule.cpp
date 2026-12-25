@@ -589,10 +589,6 @@ Decision decide(const Rule& rule, const std::string& family) {
     return {};
 }
 
-bool no_cloud(const Rule& rule) {
-    return std::none_of(kCloud.begin(), kCloud.end(), [&rule](const std::string& name) { return decide(rule, name).ok(); });
-}
-
 Chosen choose(const Rule& rule, const ChooseOptions& options) {
     const auto usable = [&](const std::string& name) {
         return !name.empty() && (!options.can || contains(*options.can, name)) && decide(rule, name).ok();

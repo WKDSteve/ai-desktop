@@ -18,8 +18,9 @@ German and English, in any order, separated by commas, line ends, "but"/"aber" o
 
 The names are Fable, Opus, Sonnet and Haiku (all four: Claude), GPT, Gemini, `local` for what runs through Ollama or on
 this computer, and `cloud` for everything else, the models Ollama passes on to its own cloud included. `only cloud` turns
-the local ones off. Where the rule turns every cloud off, Ollama is asked at the start of a run whether it passes the
-model on; while it does not say so, the model starts only after a question. A version is not looked at: `no Opus 4` turns every Opus off. No model reads the text; a fixed
+the local ones off. Under a rule that keeps an unknown model of the cloud from starting (`only ...`, `no cloud`), Ollama
+is asked at the start of a run whether it passes the model on; while it does not say so, the model starts only after a
+question, and in a fallback chain the next one is asked. A version is not looked at: `no Opus 4` turns every Opus off. No model reads the text; a fixed
 list of words does.
 
 While you type, the line below the field says how the text would be read. A part with a word that is not known ("no Fable

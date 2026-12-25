@@ -83,14 +83,16 @@ Choice for_run(const model_rule::Rule& rule, const std::string& model, bool name
     }
     const bool agent_model = agent::is_agent_model(model);
     const bool bare = model == agent::kModel;
-    // Where the whole cloud is off, what Ollama said a while ago does not do, and neither does that it says nothing.
-    const bool strict = !agent_model && model_rule::no_cloud(rule);
+    // Where a model of the cloud that nobody knows may not start, one that is not known to run here may not either: what
+    // Ollama said a while ago does not do, and neither does that it says nothing.
+    const bool strict = !agent_model && !model_rule::decide(rule, "").ok();
     const models::Route route = models::resolve(model, strict ? models::Look::now : models::Look::kept);
     const std::string family = agent_model ? family_of(model) : family_of(route, model);
     const model_rule::Decision own = model_rule::decide(rule, family);
     if (strict && route.unsure && own.ok()) {
         if (confirmed) return take(model);
         Choice asked = refuse(rule, model, "", model_rule::decide(rule, "").why);
+        asked.unsure = true;
         asked.refusal += "; the model" + models::not_local(route);
         return asked;
     }
@@ -146,7 +148,8 @@ Chain for_chain(const model_rule::Rule& rule, const std::vector<std::string>& ch
             (local_gone && !here ? away : out.models).push_back(chain[i]);
             continue;
         }
-        local_gone = local_gone || here;
+        // Ollama that does not answer is what a chain is for: the next one follows as it does without a rule.
+        local_gone = local_gone || (here && !choice.unsure);
         if (out.refused.ok()) out.refused = choice;
         if (asked_for) return out;
     }
