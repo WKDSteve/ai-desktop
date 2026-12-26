@@ -9,5 +9,5 @@
 # lines and the `uses:` lines of rolling.yml and release.yml, then
 #
 #     python tools/check-release-kit-pin.py
-tag = v0.118.0
-commit = cd1d78df1ef6361fd4670f2090742286b767f55c
+tag = v0.123.0
+commit = 7c0dc5c44e4841179970e62a90e498bfa3ed7664
