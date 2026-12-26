@@ -195,10 +195,11 @@ folder and its `PATH` entry with the last one). A terminal that was open during 
 
 ```text
 ai-desktop                    run the server in this terminal (Ctrl+C ends it); --port <n> as before
-ai-desktop start [--open]     start it in the background (Windows: ai-desktop-tray, a tray icon, no console); --open opens the dashboard
+ai-desktop start [--open] [--port <n>]
+                              start it in the background (Windows: ai-desktop-tray, a tray icon, no console); --open opens the dashboard
 ai-desktop stop               end the running server (also: quit)
 ai-desktop status [--json]    is it running? port, pid, version; exit 0 running, 1 not running
-ai-desktop open               open the dashboard in the browser, starting the server when needed
+ai-desktop open [--port <n>]  open the dashboard in the browser, starting the server when needed
 ai-desktop --version | --help
 ```
 

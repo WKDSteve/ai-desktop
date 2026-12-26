@@ -176,10 +176,11 @@ offen war, sieht den neuen `PATH` nicht: ein neues öffnen.
 
 ```text
 ai-desktop                    den Server in diesem Terminal laufen lassen (Strg+C beendet ihn); --port <n> wie bisher
-ai-desktop start [--open]     im Hintergrund starten (Windows: ai-desktop-tray, Tray-Symbol, keine Konsole); --open öffnet das Dashboard
+ai-desktop start [--open] [--port <n>]
+                              im Hintergrund starten (Windows: ai-desktop-tray, Tray-Symbol, keine Konsole); --open öffnet das Dashboard
 ai-desktop stop               den laufenden Server beenden (auch: quit)
 ai-desktop status [--json]    läuft er? Port, PID, Version; Exit 0 läuft, 1 läuft nicht
-ai-desktop open               das Dashboard im Browser öffnen, den Server bei Bedarf starten
+ai-desktop open [--port <n>]  das Dashboard im Browser öffnen, den Server bei Bedarf starten
 ai-desktop --version | --help
 ```
 
