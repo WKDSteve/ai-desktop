@@ -68,6 +68,15 @@ TEST(wrong_use_is_invalid_with_a_reason) {
     }
 }
 
+TEST(the_usage_names_the_port_of_start_and_open) {
+    const std::string usage = cli::usage_text();
+    for (const std::string command : {"start", "open"}) {
+        CHECK_EQ(cli::parse({command, "--port", "9001"}).port, std::string("9001"));
+    }
+    CHECK(usage.find("ai-desktop start [--open] [--port <n>]") != std::string::npos);
+    CHECK(usage.find("ai-desktop open [--port <n>]") != std::string::npos);
+}
+
 TEST(status_json_is_one_line_with_the_running_facts) {
     cli::Status status;
     status.running = true;
