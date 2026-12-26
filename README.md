@@ -26,10 +26,9 @@ The old GitHub address redirects to this repository.
 ## Get ai-desktop
 
 Releases carry the Windows installer only; Linux and macOS are built from source. CI runs on
-GitHub-hosted runners, its jobs side by side (only the Defender check of the install line needs the author's
-self-hosted Windows runner); pull requests are checked on GitHub-hosted runners too
+GitHub-hosted runners, its jobs side by side; pull requests are checked there too
 ([`pr.yml`](.github/workflows/pr.yml)), and so is everything that installs the app (the installer check
-and the install line of the rolling build), on throw-away VMs.
+and the install of the rolling build), on throw-away VMs.
 
 [**Download the latest release**](https://github.com/WKDSteve/ai-desktop/releases/latest)
 -- `ai-desktop-setup-<version>-x64.exe`, a Windows installer, no compiler or MSYS2

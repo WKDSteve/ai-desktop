@@ -161,12 +161,11 @@ jobs:
           windows-rolling-asset: ai-desktop-setup-x64.exe
           notes-file: .github/rolling-notes.md
 
-  # What a person does, on what was just published: the install line of the page, run as it is
-  # typed into Windows PowerShell 5.1 (`irm ... | iex`, no GitHub token, so the plain download), then the
-  # installed server must answer /health and the uninstaller must take it away. URL, channel, asset name,
-  # SHA256SUMS, the stamp and the silent setup are all the published ones. The build job's check used the
-  # unstamped script of the same kit; this proves the stamp, the published files and the line itself.
-  #
+  # What was just published, downloaded and installed: the install script of the release (no GitHub token, so the plain
+  # download) is saved and run from the job's own shell, as the release-kit README gives it for a job, then the installed
+  # server must answer /health and the uninstaller must take it away. URL, channel, asset name, SHA256SUMS, the stamp
+  # and the silent setup are all the published ones. The build job's check used the unstamped script of the same kit;
+  # this proves the stamp and the published files. A person installs from the browser (.github/rolling-notes.md).
   # On a throw-away VM: on the self-hosted runner the setup would install over the ai-desktop of the author's
   # machine and then uninstall it. The VM is elevated, and the line takes no -AllowElevated:
   # INSTALL_ALLOW_ELEVATED=1 says the same to install.ps1 (appkit release-kit, v0.61.0 and later).
@@ -177,10 +176,8 @@ jobs:
     defaults:
       run:
         shell: powershell
-    env:
-      LINE: irm https://github.com/${{ github.repository }}/releases/download/latest/install.ps1 | iex
     steps:
-      - name: The page of latest names the line that is run here
+      - name: The page of latest gives the check of the setup
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -188,22 +185,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $body = gh release view latest --repo $env:REPO --json body --jq .body
           if ($LASTEXITCODE -ne 0) { throw "gh release view failed ($LASTEXITCODE)" }
-          $lines = @(($body -join "`n") -split "`r?`n" | ForEach-Object { $_.Trim() })
-          if ($lines -cnotcontains $env:LINE) { throw "the page of latest does not name the line: $env:LINE" }
-          Write-Host "the page names: $env:LINE"
+          $check = '$f = ''ai-desktop-setup-x64.exe'';'
+          if (-not (($body -join "`n").Contains($check))) { throw "the page of latest does not check the setup: $check" }
+          Write-Host 'the page names the check of the setup'
 
-      # Invoke-Expression of the line is the line typed into the session. No GH_TOKEN here: a person has none, and
-      # with one install.ps1 would take the API route. gh, without a token, cannot check the attestation;
-      # install.ps1 only notes that, and gh's exit code stays in $LASTEXITCODE, which the shell of the step would
-      # return as the step's own: the step therefore ends with its own `exit 0`.
-      - name: Install with the line as it is typed, start, ask /health, uninstall
+      # No GH_TOKEN here: a person has none, and with one install.ps1 would take the API route. gh, without a token, cannot
+      # check the attestation; install.ps1 only notes that, and gh's exit code stays in $LASTEXITCODE, which the shell of
+      # the step would return as the step's own: the step therefore ends with its own `exit 0`.
+      - name: Install the published build, start, ask /health, uninstall
         id: install
         env:
           INSTALL_ALLOW_ELEVATED: '1'
+          REPO: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
           "STARTED_TICKS=$([DateTime]::UtcNow.Ticks)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Invoke-Expression $env:LINE
+          $script = Join-Path $env:RUNNER_TEMP 'install.ps1'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$env:REPO/releases/download/latest/install.ps1" -OutFile $script
+          & $script
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\ai-desktop'
           if (-not (Test-Path (Join-Path $dir 'app\ai-desktop.exe'))) { throw "no app\ai-desktop.exe in $dir" }
           $server = Start-Process -FilePath (Join-Path $dir 'app\ai-desktop.exe') -WorkingDirectory (Join-Path $dir 'app') -PassThru -WindowStyle Hidden
@@ -226,7 +225,7 @@ jobs:
           if (Test-Path (Join-Path $dir 'app')) { throw 'the uninstaller left the app directory behind' }
           exit 0
 
-      # Microsoft Defender reported the line in its wrapped form as a trojan (2026-11-14), a verdict of its cloud
+      # Microsoft Defender reported a wrapped install line as a trojan (2026-11-14), a verdict of its cloud
       # model that can change. Where Defender runs on the VM, any detection since the install began turns the job
       # red, also when the install itself failed (a detection may be why). Where it does not run, that is said.
       - name: Microsoft Defender reported nothing

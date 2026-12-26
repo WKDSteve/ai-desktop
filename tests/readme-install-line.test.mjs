@@ -41,3 +41,9 @@ for (const readme of ["README.md", "README.de.md"]) {
     assert.ok(text.includes("releases/tag/latest"), `${readme}: no link to the rolling build`);
   });
 }
+
+test("the notes of the rolling build pipe no download into iex and check the setup", () => {
+  const text = read(".github/rolling-notes.md");
+  assert.deepEqual(text.split(/\r?\n/).filter((l) => PIPED.test(l)), []);
+  assert.ok(text.includes(`$f = '${rollingAsset()}'; if ((Get-Content .\\SHA256SUMS) -match`), "no check line");
+});

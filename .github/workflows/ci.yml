@@ -16,13 +16,9 @@
 #              on to dashboard, and so it also runs when only dashboard needs to.
 #   dashboard  (Windows) the dashboard in Chrome against that binary (Playwright, axe), then the browser sheets of
 #              TESTS/sheets with testing.nvim at a fixed commit.
-#   defender   (the author's self-hosted Windows runner) Microsoft Defender of that machine does not report the install
-#              line of the README (see the job).
 #
-# Every job but defender runs on a GitHub-hosted runner: the repository is public, and nothing it fetches needs a
-# secret. defender needs the real-time protection of the author's machine. There is no pull_request trigger: a job of
-# this workflow runs on that machine (appkit ci-kit/check refuses the pair). Pull requests run in pr.yml on
-# GitHub-hosted runners.
+# Every job runs on a GitHub-hosted runner: the repository is public, and nothing it fetches needs a secret. There is no
+# pull_request trigger: pull requests run in pr.yml.
 #
 # The rolling build (rolling.yml) starts after a green run of this workflow on main, so what it publishes has passed
 # all of it. Actions are pinned by commit, the tag is in the comment; a job gets only the rights it needs and no
@@ -297,50 +293,3 @@ jobs:
           $env:PATH = '${{ steps.msys2.outputs.msys2-location }}\mingw64\bin;' + $env:PATH
           nvim -n -i NONE --headless -u NONE -l .deps/testing.nvim/scripts/testing.lua sheets run --all --root . --engine browser --strict
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-  # Microsoft Defender reported the install line, wrapped in a new powershell.exe with the execution policy switched
-  # off, as Trojan:Win32/Commando.B!ml on 2026-11-14: a verdict of its cloud model, which changes with its signatures.
-  # The GitHub-hosted VMs run without real-time protection, so only this machine can tell whether the line as the README
-  # gives it is reported (again). The line is handed to Windows PowerShell 5.1 on its standard input, as a person types
-  # it into a session, and install.ps1 stops before it downloads anything: PROCESSOR_ARCHITECTURE=ARM64 makes it say
-  # "no build for Windows on ARM64". Nothing is installed here (tools/check-install-runners.py holds every job on this
-  # runner to that). Red when Defender reports the line; the protection history of this machine then has the entry.
-  defender:
-    needs: plan
-    if: ${{ fromJSON(needs.plan.outputs.results).defender != 'reuse' }}
-    runs-on: [self-hosted, windows]
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
-        with:
-          persist-credentials: false
-      # The README names the way through the browser since 2026-12-07; the notes of the rolling build still name this line
-      # until they follow, so it is checked as long as a page names it.
-      - name: Microsoft Defender does not report the install line of the rolling notes
-        shell: pwsh
-        env:
-          PROCESSOR_ARCHITECTURE: ARM64
-          LINE: irm https://github.com/${{ github.repository }}/releases/download/latest/install.ps1 | iex
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Select-String -LiteralPath .github/rolling-notes.md -SimpleMatch -Pattern $env:LINE -Quiet)) { throw ".github/rolling-notes.md does not name the line: $env:LINE" }
-          $status = Get-MpComputerStatus
-          if (-not $status.AMServiceEnabled -or -not $status.RealTimeProtectionEnabled) {
-            Write-Host "::warning title=Defender not checked::Microsoft Defender does not run on this machine (AMServiceEnabled=$($status.AMServiceEnabled) RealTimeProtectionEnabled=$($status.RealTimeProtectionEnabled))"
-            exit 0
-          }
-          $since = [DateTime]::UtcNow.Ticks
-          # Typed into a session: the line arrives on the standard input of Windows PowerShell 5.1, so no command line holds it.
-          $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
-          $out = ($env:LINE | & $ps -NoProfile -NonInteractive -Command - 2>&1 | Out-String)
-          Write-Host $out.TrimEnd()
-          if ($out -notmatch 'no build for Windows on ARM64') { throw 'install.ps1 did not run as far as its architecture check (see above)' }
-          Start-Sleep -Seconds 20   # Defender writes its entry after the verdict of its cloud model
-          $found = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object {
-              $_.InitialDetectionTime.ToUniversalTime().Ticks -ge $since -and ($_.Resources -join ' ') -match 'install\.ps1|releases/download|powershell'
-            })
-          foreach ($d in $found) { Write-Host "::error title=Defender detection::$($d.InitialDetectionTime) threat $($d.ThreatID): $($d.Resources -join ' ')" }
-          if ($found.Count -gt 0) { throw "Microsoft Defender reported the install line ($($found.Count) detection(s)); see the protection history" }
-          Write-Host "Microsoft Defender (signatures $($status.AntivirusSignatureVersion)) reported nothing about the install line"
-          # The script's own failure ("no build for Windows on ARM64") left a non-zero exit code of powershell.exe.
-          exit 0
