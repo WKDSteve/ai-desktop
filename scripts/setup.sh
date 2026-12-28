@@ -125,7 +125,11 @@ if [ "$UNINSTALL" -eq 1 ]; then
         rm -f -- "$LAUNCHER"
         ok "removed $LAUNCHER"
     fi
-    rmdir "$PREFIX" 2>/dev/null && ok "removed empty $PREFIX" || info "$PREFIX still holds other files, left in place"
+    if rmdir "$PREFIX" 2>/dev/null; then
+        ok "removed empty $PREFIX"
+    else
+        info "$PREFIX still holds other files, left in place"
+    fi
     exit 0
 fi
 
