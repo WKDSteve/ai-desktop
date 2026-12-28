@@ -112,6 +112,13 @@ scripts/setup.sh
 Options: `--prefix`, `--bin-dir`, `--build-type`, `--clean`, `--check`,
 `--skip-install`, `--skip-smoke-test`, `--uninstall` (see `--help`).
 
+The entry points of the other desktop apps are there too; they call `setup.sh`:
+
+```bash
+scripts/build-install.sh [--build-only]
+scripts/uninstall.sh
+```
+
 The server serves the `dashboard` folder next to its own binary, from any working
 directory (`AI_DESKTOP_DASHBOARD_DIR` points it elsewhere). The installed layout is
 `<prefix>/app` (binary, dashboard, on Windows the runtime DLLs) plus a launcher --
