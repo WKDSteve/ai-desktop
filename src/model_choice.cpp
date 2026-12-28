@@ -6,6 +6,7 @@
 #include <map>
 
 #include "agent.hpp"
+#include "image.hpp"
 #include "models.hpp"
 #include "providers.hpp"
 
@@ -80,6 +81,12 @@ std::string family_of(const std::string& model, models::Look look) {
 Choice for_run(const model_rule::Rule& rule, const std::string& model, bool named, bool confirmed) {
     if (!model_rule::is_active(rule)) {
         return take(model);
+    }
+    // A picture of OpenAI: run_image sends it there by its name, whatever models::resolve makes of the name (a prefix
+    // override, a custom model of that id). It is judged as what it is.
+    if (image::is_openai_model(model)) {
+        const model_rule::Decision decision = model_rule::decide(rule, "gpt");
+        return decision.ok() || confirmed ? take(model) : refuse(rule, model, "gpt", decision.why);
     }
     const bool agent_model = agent::is_agent_model(model);
     const bool bare = model == agent::kModel;

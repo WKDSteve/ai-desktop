@@ -44,7 +44,8 @@ The rule is looked at when a run starts; a run under way is not stopped.
 
 `only` and `prefer` are about models in the cloud. A local one keeps running under `only Opus`, and `prefer Opus` moves no
 request from this computer to a provider; `no local` turns local models off. The rule never opens anything either: a
-private area and a scheduled run that would leave this computer still ask their own question. Pictures are not covered.
+private area and a scheduled run that would leave this computer still ask their own question. Jobs that draw a picture are covered too: an excluded model draws nothing until you say yes, and no other
+model takes its place.
 
 ## The file
 

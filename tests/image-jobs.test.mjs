@@ -464,3 +464,56 @@ for (const [what, env, customModels] of [
     });
   });
 }
+
+// The general rule about models speaks about what draws a picture too: an excluded model gets nothing, and it is not
+// replaced. The second case is a name models::resolve would take elsewhere; run_image sends it to OpenAI all the same.
+for (const [what, env] of [
+  ["by its name", {}],
+  ["although a prefix override leaves gpt-image out", { AI_DESKTOP_PREFIXES_OPENAI: "gpt-4,o1-" }],
+]) {
+  describe(`the rule about models holds a picture of OpenAI ${what}`, () => {
+    let root;
+    let server;
+    let images;
+
+    before(async () => {
+      root = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-image-rule-"));
+      images = await startImagesMock(() => ({ body: { data: [{ b64_json: PNG_B64 }] } }));
+      const configDir = path.join(root, "config");
+      mkdirSync(configDir);
+      writeFileSync(path.join(configDir, "model-rule.json"), JSON.stringify({ schema: 1, text: "kein GPT", set_by: "test" }));
+      server = await startServer({
+        configDir,
+        env: {
+          AI_DESKTOP_JOBS_PER_MINUTE: "1000",
+          AI_DESKTOP_IMAGE_BACKEND: "openai",
+          OPENAI_API_KEY: "test-key-not-real",
+          AI_DESKTOP_OPENAI_BASE_URL: `http://127.0.0.1:${images.port}`,
+          ...env,
+        },
+      });
+    });
+    after(async () => {
+      await server?.stop();
+      await images?.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("sends nothing until the person says yes to it", async () => {
+      const res = await server.post("/jobs", body());
+      assert.equal(res.status, 201, res.text);
+      assert.deepEqual([res.json.rule?.why, res.json.rule?.family], ["off", "gpt"], res.text);
+      const refused = await server.post(`/jobs/${res.json.job_id}/run`, {});
+      assert.equal(refused.status, 409, refused.text);
+      assert.match(refused.text, /kein GPT/);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(images.seen.length, 0, "nothing went to OpenAI");
+
+      const yes = await server.post(`/jobs/${res.json.job_id}/run`, { confirm_rule: true });
+      assert.equal(yes.status, 200, yes.text);
+      const job = await until(server, res.json.job_id);
+      assert.equal(job.status, "done", JSON.stringify(job));
+      assert.equal(images.seen.length, 1);
+    });
+  });
+}

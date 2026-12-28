@@ -779,15 +779,16 @@ config::Status run_or_hold(const HooksPtr& hooks, const std::string& id, const W
     const bool held = job->status == jobs::Status::NeedsConfirmation;
     const std::string named = wanted.model.empty() && wanted.confirm_private && held ? job->model : wanted.model;
     std::string model = model_or_default(named, job->request.kind);
-    // What draws a picture is no matter of the rule. The private areas are asked after it, with the model it chose.
-    if (job->request.kind != image::kKind) {
-        const auto choice = model_choice::for_run(model_rule::current().rule, model, !named.empty(), wanted.confirm_rule);
-        if (!choice.ok()) {
-            if (by_rule) *by_rule = choice;
-            return {409, choice.refusal};
-        }
-        model = choice.model;
+    // For a picture nothing stands in: a model that draws is not one of the others, so it is refused, never replaced.
+    // The private areas are asked after the rule, with the model it chose.
+    const bool picture = job->request.kind == image::kKind;
+    const auto choice  = model_choice::for_run(model_rule::current().rule, model, picture || !named.empty(),
+                                               wanted.confirm_rule);
+    if (!choice.ok()) {
+        if (by_rule) *by_rule = choice;
+        return {409, choice.refusal};
     }
+    model = choice.model;
     const bool confirmed = wanted.confirm_private && held && model == job->model;
     // Judged now: the settings may have changed (or come back) since the job was taken.
     const bool is_private = private_now(job->request);
