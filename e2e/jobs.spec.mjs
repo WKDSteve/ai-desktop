@@ -170,6 +170,8 @@ test('an event for an older job while the list is read does not take the selecti
   await page.waitForTimeout(800);
   await expect(row(page, wanted.job_id)).toHaveAttribute('aria-current', 'true');
   await expect(row(page, older.job_id)).not.toHaveAttribute('aria-current', 'true');
+  // This stream ends at once, so the page connects every 3 s and reads the list each time: one may be on its way.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a job is put away', async ({ page }) => {
