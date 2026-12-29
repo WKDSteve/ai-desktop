@@ -70,6 +70,9 @@ export class OpenJob {
     );
   });
 
+  get shown(): boolean {
+    return this.#shown;
+  }
   /** The job is on the page: read it, and again and again while it runs. Returns what ends that. */
   show(): () => void {
     this.#shown = true;
@@ -281,6 +284,18 @@ class Jobs {
     return [...this.#open.values()].some((job) => job.edited);
   }
 
+  /** The stream of events is connected: read what came before it. Resolves to the newest job that is new to this page. */
+  async catchUp(): Promise<Job | null> {
+    await this.#first;
+    if (!this.loaded) {
+      await this.load(); // nothing was known, so nothing is new
+      return null;
+    }
+    const known = new Set(this.#known);
+    const list = await this.load();
+    for (const job of this.#open.values()) if (job.shown) void job.refresh();
+    return list.findLast((job) => !known.has(job.id)) ?? null;
+  }
   /** An event names a job. Resolves to it when it is new to this page. */
   async changed(id: string): Promise<Job | null> {
     if (!isJobId(id)) return null;

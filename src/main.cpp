@@ -39,6 +39,7 @@
 #include "cli.hpp"
 #include "cli_run.hpp"
 #include "control_secret.hpp"
+#include "event_bus.hpp"
 #include "fallback.hpp"
 #include "family.hpp"
 #include "foreground.hpp"
@@ -387,11 +388,10 @@ void record_usage(const std::string& model, bool stream, Clock::time_point start
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// Event-Bus (vereinfacht für ersten Schritt)
+// The events of the dashboard (GET /events)
 // ---------------------------------------------------------------------------
-static std::vector<std::string> event_log;
-static std::mutex               event_mutex;
-static std::atomic<bool>        running{true};
+static ai_desktop::EventBus event_bus;
+static std::atomic<bool> running{true};
 
 void push_event(const std::string& type,
                 const std::string& agent,
@@ -402,9 +402,9 @@ void push_event(const std::string& type,
     ev["message"] = message;
     ev["ts"]      = static_cast<long>(std::time(nullptr));
 
-    std::lock_guard<std::mutex> lk(event_mutex);
-    event_log.push_back(ev.dump());
-    std::cout << "[" << agent << "] " << message << "\n" << std::flush;
+    event_bus.push(ev.dump());
+    // One write: events of two threads must not mix in a line.
+    std::cout << "[" + agent + "] " + message + "\n" << std::flush;
 }
 
 // ---------------------------------------------------------------------------
@@ -1032,30 +1032,32 @@ int main(int argc, char** argv) {
         }).detach();
     });
 
-    // SSE-Endpoint: Browser verbindet sich hier und empfängt live Events
+    // The event stream of the dashboard (SSE).
     svr.Get("/events", [](const httplib::Request&, httplib::Response& res) {
         res.set_header("Cache-Control", "no-cache");
         res.set_header("X-Accel-Buffering", "no");
 
         res.set_chunked_content_provider(
             "text/event-stream",
-            [](size_t, httplib::DataSink& sink) {
-                std::string data;
-                {
-                    std::lock_guard<std::mutex> lk(event_mutex);
-                    if (!event_log.empty()) {
-                        data = "data: " + event_log.front() + "\n\n";
-                        event_log.erase(event_log.begin());
+            // Every page reads at a place of its own, from the moment it connects; what it missed before, it reads from
+            // the lists (/jobs, /schedule) once it is connected.
+            [place = event_bus.end()](size_t, httplib::DataSink& sink) mutable {
+                std::string event;
+                switch (event_bus.next(place, event)) {
+                    case ai_desktop::EventBus::Read::kTooFarBehind:
+                        return false;  // ends the stream: the page connects anew
+                    case ai_desktop::EventBus::Read::kEvent: {
+                        const std::string data = "data: " + event + "\n\n";
+                        if (!sink.write(data.data(), data.size())) return false;
+                        break;
                     }
-                }
-
-                if (!data.empty()) {
-                    sink.write(data.c_str(), data.size());
-                } else {
-                    // Heartbeat damit die Verbindung offen bleibt
-                    std::string hb = ": heartbeat\n\n";
-                    sink.write(hb.c_str(), hb.size());
-                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                    case ai_desktop::EventBus::Read::kNone: {
+                        // The heartbeat keeps the connection open, and finds out when the page is gone.
+                        static const std::string heartbeat = ": heartbeat\n\n";
+                        if (!sink.write(heartbeat.data(), heartbeat.size())) return false;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                        break;
+                    }
                 }
                 return running.load();
             }

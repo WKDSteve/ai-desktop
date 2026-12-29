@@ -338,7 +338,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/events` | GET (SSE) | Dashboard events (a job or a scheduled run changed) |
+| `/events` | GET (SSE) | Dashboard events (a job or a scheduled run changed): every connection gets what happens from its start on |
 | `/health` | GET | Cheap readiness check |
 | `/ask` | POST | A single prompt → full answer (non-streaming) |
 | `/ask/stream` | POST | Same as `/ask`, but as an SSE token stream |

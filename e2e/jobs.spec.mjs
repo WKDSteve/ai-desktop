@@ -106,7 +106,7 @@ test('a text nobody touched follows the server, a typed one stays', async ({ pag
   await page.goto(await server.dashboardUrl(`job=${json.job_id}`));
   await expect(status(page, 'connection')).toContainText('Connected');
   await expect(jobText(page)).toHaveValue(TASK.markdown);
-  // another window sends it; without this one, which would take the events of the server from it
+  // another window sends it
   const secret = readFileSync(path.join(configDir, 'control.secret'), 'utf8').trim();
   const run = async (markdown) => {
     const res = await server.post(`/jobs/${json.job_id}/run`, { markdown }, { Authorization: `Bearer ${secret}` });

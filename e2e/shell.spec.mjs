@@ -136,6 +136,35 @@ test('a job that comes in is shown at once, but never over a text somebody write
   await expect(page.locator('#ask-prompt')).toHaveValue('half a sentence');
 });
 
+test('two open pages both show a job that comes in', async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const one of [page, other]) {
+    await one.goto(await server.dashboardUrl());
+    await expect(status(one, 'connection')).toContainText('Connected');
+  }
+  for (const title of ['First for both', 'Second for both']) {
+    const id = await send({ title });
+    for (const one of [page, other]) await expect(row(one, id)).toContainText(title);
+  }
+});
+
+test('a job that comes in before the page is connected is shown once it is', async ({ page }) => {
+  let letGo;
+  const held = new Promise((resolve) => { letGo = resolve; });
+  await page.route('**/events', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const before = await send({ title: 'There already' });
+  await page.goto(await server.dashboardUrl());
+  await expect(row(page, before)).toBeVisible();
+  const id = await send({ title: 'In between' });
+  await page.waitForTimeout(300);
+  await expect(row(page, id)).toHaveCount(0);
+  letGo();
+  await expect(row(page, id)).toHaveAttribute('aria-current', 'true');
+});
+
 test('what was typed into a job is there again after another view', async ({ page }) => {
   const id = await send();
   await page.goto(await server.dashboardUrl(`job=${id}`));

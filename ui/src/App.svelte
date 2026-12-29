@@ -111,9 +111,19 @@
     void branches.load();
     const job = await jobs.changed(id);
     void usage.changed();
-    if (!job || (place.kind === 'job' && place.id === id)) return;
-    if (isBusy()) arrived = t('job_arrived', { title: job.title });
+    if (job) arrive(job);
+  }
+  function arrive({ id, title }: Job): void {
+    if (place.kind === 'job' && place.id === id) return;
+    if (isBusy()) arrived = t('job_arrived', { title });
     else router.go({ area: 'work', kind: 'job', id });
+  }
+  /** What happened while nobody told this page: before it was connected, or between two connections. */
+  async function catchUp(): Promise<void> {
+    void branches.load();
+    void schedule.load();
+    const job = await jobs.catchUp();
+    if (job) arrive(job);
   }
   untrack(() => {
     void backends.load();
@@ -123,7 +133,7 @@
     void modelRule.load();
     void usage.loadToday();
     void jobs.start();
-    void events.follow((event) => {
+    void events.follow(() => void catchUp(), (event) => {
       if (event.type === 'job') void jobChanged(String(event.message));
       if (event.type === 'schedule') void schedule.load();
     });

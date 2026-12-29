@@ -133,6 +133,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_machines.cpp
         tests/unit/test_config.cpp
         tests/unit/test_control_secret.cpp
+        tests/unit/test_event_bus.cpp
         tests/unit/test_fallback.cpp
         tests/unit/test_family.cpp
         tests/unit/test_http_pool.cpp

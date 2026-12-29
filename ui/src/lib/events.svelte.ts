@@ -11,13 +11,17 @@ export interface ServerEvent {
 class Events {
   state = $state<'connecting' | 'connected' | 'disconnected'>('connecting');
 
-  /** Reads the stream for as long as the page lives. */
-  async follow(onEvent: (event: ServerEvent) => void): Promise<never> {
+  /**
+   * Reads the stream for as long as the page lives. The server sends what happens from the connection on, so
+   * `onConnect` reads what happened before it, each time.
+   */
+  async follow(onConnect: () => void, onEvent: (event: ServerEvent) => void): Promise<never> {
     for (;;) {
       try {
         const res = await api('/events');
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
         this.state = 'connected';
+        onConnect();
         for await (const event of streamObjects<ServerEvent>(res.body)) onEvent(event);
       } catch {
         // said by the state
