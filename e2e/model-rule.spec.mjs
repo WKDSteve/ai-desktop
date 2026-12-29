@@ -2,12 +2,12 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
 import { removeTree } from '../tests/helpers/remove-tree.mjs';
+import { status, violations } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
-// The card "Models" against the real server: what is typed is read by the server and shown before it is kept. What the
+// The page "Models" of the options against the real server: what is typed is read by the server and shown before it is kept. What the
 // rule does to a run is tested in tests/model-rule.test.mjs.
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
 
@@ -39,14 +39,14 @@ const kept = () => (existsSync(file()) ? JSON.parse(readFileSync(file(), 'utf8')
 
 async function open(page) {
   await page.goto(await server.dashboardUrl());
+  await status(page, 'models').getByRole('button').click();
   const card = page.locator('#rule-form');
   await expect(card.locator('#rule-state')).toHaveText('No rule: every model is allowed.');
   return { card, field: card.getByRole('textbox', { name: 'Models' }), state: card.locator('#rule-state') };
 }
 
-test('the card is the first one, says what a text would do, and keeps it with Enter', async ({ page }) => {
+test('the status bar opens the page, which says what a text would do, and keeps it with Enter', async ({ page }) => {
   const { card, field, state } = await open(page);
-  await expect(page.locator('.card').first()).toHaveAttribute('id', 'rule-form');
   await expect(card).toContainText('Sessions of the Claude app only read it and are not blocked.');
   await field.fill('bevorzugt Opus, kein Fable');
   await expect(state).toHaveText('Would be in force: Fable off · Opus preferred.');
@@ -54,7 +54,9 @@ test('the card is the first one, says what a text would do, and keeps it with En
   await field.press('Enter');
   await expect(state).toHaveText(/^In force: Fable off · Opus preferred · since \d.*\.$/);
   expect(kept()).toBe('bevorzugt Opus, kein Fable');
+  await expect(status(page, 'models')).toContainText('Fable off, Opus preferred');
   await page.reload();
+  await status(page, 'models').getByRole('button').click();
   await expect(field).toHaveValue('bevorzugt Opus, kein Fable');
 
   await field.fill('');
@@ -88,6 +90,7 @@ test('what is typed while the rule still loads is kept', async ({ page }) => {
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route('**/model-rule', async (route) => { await held; await route.continue(); });
   await page.goto(await server.dashboardUrl());
+  await status(page, 'models').getByRole('button').click();
   await page.locator('#rule-text').fill('no Fable');
   writeFileSync(file(), JSON.stringify({ schema: 1, text: 'only Sonnet' }));
   const loaded = page.waitForResponse('**/model-rule');
@@ -100,6 +103,8 @@ test('what is typed while the rule still loads is kept', async ({ page }) => {
 test('a file that cannot be read is said, and can be written over', async ({ page }) => {
   writeFileSync(file(), '{ half');
   await page.goto(await server.dashboardUrl());
+  await expect(status(page, 'models')).toContainText('rule not readable');
+  await status(page, 'models').getByRole('button').click();
   const state = page.locator('#rule-state');
   await expect(state).toHaveText('Not readable, no cloud model starts by itself: it is no JSON object');
   await page.locator('#rule-text').fill('no Fable');
@@ -202,14 +207,13 @@ test('a private job: the question names the model that starts, not the one in th
 });
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`the card has no accessibility finding and fits a phone (${colorScheme})`, async ({ page }) => {
+  test(`the page has no accessibility finding and fits a phone (${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 360, height: 740 });
     const { field, state } = await open(page);
     await field.fill('prefer Opus, no Fable until Monday');
     await expect(state).toContainText('Not understood');
-    const { violations } = await new AxeBuilder({ page }).include('#rule-form').analyze();
-    expect(violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
 }

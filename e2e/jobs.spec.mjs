@@ -1,10 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { removeTree } from '../tests/helpers/remove-tree.mjs';
+import { openOptions, row, status, violations } from './places.mjs';
 import { binaryPath, startServer } from '../tests/helpers/server.mjs';
 
 // The jobs of the family apps in the dashboard (docs/JOBS.md), against the real binary: a prefilled job waits with its
@@ -79,7 +79,7 @@ test('a prefilled job stands in the dashboard with its text, and nothing runs', 
   await expect(jobText(page)).toHaveValue(TASK.markdown);
   await expect(page.locator('#job-status')).toHaveText(/Prefilled/);
   await expect(page.locator('#job-meta')).toContainText('ai-desktop/auftrag-von-aussen');
-  await expect(page.locator('#job-meta')).toContainText('kind handoff');
+  await expect(page.locator('#job-meta')).toContainText('handoff');
   await expect(page.getByRole('combobox', { name: 'Model of the job' })).toHaveAttribute('placeholder', /mock-local/);
   await page.waitForTimeout(300);
   expect(asked.length).toBe(before);
@@ -87,18 +87,40 @@ test('a prefilled job stands in the dashboard with its text, and nothing runs', 
 
 test('a job sent while the page is open is selected; Run sends the edited text', async ({ page }) => {
   await page.goto(await server.dashboardUrl());
-  await expect(page.locator('#sse-status')).toHaveText('Connected');
+  await expect(status(page, 'connection')).toContainText('Connected');
   const { json } = await sendJob({ ...TASK, title: 'Sent while open', kind: 'review-done' });
-  await expect(page.locator(`[data-job="${json.job_id}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect(row(page, json.job_id)).toHaveAttribute('aria-current', 'true');
   await expect(jobText(page)).toHaveValue(TASK.markdown);
-  await expect(page.locator('#job-meta')).toContainText('kind review-done');
+  await expect(page.locator('#job-meta')).toContainText('review-done');
 
   await jobText(page).fill('Edited by the person');
   await page.getByRole('button', { name: /Run/ }).click();
   await expect(page.locator('#job-output')).toHaveText('Plan: step one');
   await expect(page.locator('#job-status')).toHaveText('Done.');
   expect(asked.at(-1).messages.some((m) => m.content.includes('Edited by the person'))).toBe(true);
-  await expect(page.locator(`[data-job="${json.job_id}"]`)).toContainText('done');
+  await expect(row(page, json.job_id)).toContainText('done');
+});
+
+test('a text nobody touched follows the server, a typed one stays', async ({ page }) => {
+  const { json } = await sendJob(TASK);
+  await page.goto(await server.dashboardUrl(`job=${json.job_id}`));
+  await expect(status(page, 'connection')).toContainText('Connected');
+  await expect(jobText(page)).toHaveValue(TASK.markdown);
+  // another window sends it; without this one, which would take the events of the server from it
+  const secret = readFileSync(path.join(configDir, 'control.secret'), 'utf8').trim();
+  const run = async (markdown) => {
+    const res = await server.post(`/jobs/${json.job_id}/run`, { markdown }, { Authorization: `Bearer ${secret}` });
+    expect(res.status, res.text).toBeLessThan(300);
+    await expect.poll(() => JSON.stringify(asked.at(-1))).toContain(markdown);
+  };
+  await run('from the other window');
+  await expect(jobText(page)).toHaveValue('from the other window');
+  await expect(page.locator('#job-status')).toHaveText(/Done/);
+
+  await jobText(page).fill('typed here');
+  await run('once more');
+  await page.waitForTimeout(1500); // the events of that run
+  await expect(jobText(page)).toHaveValue('typed here');
 });
 
 test('a private area asks before a cloud model, and is accessible while it asks', async ({ page }) => {
@@ -113,10 +135,7 @@ test('a private area asks before a cloud model, and is accessible while it asks'
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     await page.waitForTimeout(400);  // the buttons fade to the new scheme (.btn transition)
-    const result = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'])
-      .analyze();
-    expect(result.violations.map((v) => [v.id, v.nodes.map((n) => n.html)])).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   }
 
   // The yes sends it; gpt-4o has no key here, so the run fails, but it went.
@@ -146,11 +165,11 @@ test('an event for an older job while the list is read does not take the selecti
     await route.fulfill({ response });
   });
   await page.goto(await server.dashboardUrl(`job=${wanted.job_id}`));
-  await expect(page.locator(`[data-job="${wanted.job_id}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect(row(page, wanted.job_id)).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('#job-meta')).toContainText('ai-desktop/auftrag-von-aussen');
   await page.waitForTimeout(800);
-  await expect(page.locator(`[data-job="${wanted.job_id}"]`)).toHaveAttribute('aria-current', 'true');
-  await expect(page.locator(`[data-job="${older.job_id}"]`)).not.toHaveAttribute('aria-current', 'true');
+  await expect(row(page, wanted.job_id)).toHaveAttribute('aria-current', 'true');
+  await expect(row(page, older.job_id)).not.toHaveAttribute('aria-current', 'true');
 });
 
 test('a job is put away', async ({ page }) => {
@@ -158,14 +177,14 @@ test('a job is put away', async ({ page }) => {
   await page.goto(await server.dashboardUrl(`job=${json.job_id}`));
   await expect(jobText(page)).toBeVisible();
   await page.getByRole('button', { name: 'Put away', exact: true }).click();
-  await expect(page.locator(`[data-job="${json.job_id}"]`)).toHaveCount(0);
+  await expect(row(page, json.job_id)).toHaveCount(0);
   await expect(page.locator('#job-detail')).toBeHidden();
   expect((await server.get(`/jobs/${json.job_id}`)).status).toBe(404);
 });
 
 test('the settings turn the jobs off and name the private areas', async ({ page }) => {
   await page.goto(await server.dashboardUrl());
-  await page.getByText('Settings of the jobs').click();
+  await openOptions(page, 'Jobs');
   const accept = page.getByRole('checkbox', { name: 'Take jobs from the apps of the family' });
   await expect(accept).toBeChecked();
   await accept.uncheck();
@@ -229,7 +248,7 @@ test('the settings arriving late keep what was typed', async ({ page }) => {
     await route.continue();
   });
   await page.goto(await server.dashboardUrl());
-  await page.getByText('Settings of the jobs').click();
+  await openOptions(page, 'Jobs');
   const areas = page.getByRole('textbox', { name: 'Private areas:' });
   await areas.fill('tricentis-vault,typed-early');
   await areas.press('Tab');

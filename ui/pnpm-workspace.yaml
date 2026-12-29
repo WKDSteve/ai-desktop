@@ -1,0 +1,10 @@
+# Supply chain, as in the other apps of the family: nothing younger than seven days, no downgrade of the trust level,
+# no install scripts.
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+onlyBuiltDependencies: []
+# chokidar 4.0.3 (of svelte-check, watches files in dev) was published without the provenance of its earlier versions.
+trustPolicyExclude:
+  - chokidar@4.0.3
+verifyDepsBeforeRun: error

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
+import { goTo, status } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The language of the dashboard: the first language of the browser that is German or English, English when it names
@@ -17,7 +18,7 @@ const GERMAN = /Anfragen|Nutzung|Senden|Zeitraum|lädt|Verbinde|Aufträge|Ereign
 
 async function open(page) {
   await page.goto(await server.dashboardUrl());
-  await expect(page.locator('#backends-status')).not.toHaveText(/lädt|loading/);
+  await expect(status(page, 'backends')).toContainText(/ready|bereit/);
 }
 
 test.describe('English', () => {
@@ -27,13 +28,17 @@ test.describe('English', () => {
     await open(page);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page).toHaveTitle('ai Dashboard');
-    await expect(page.locator('#app-title')).toHaveText('▸ ai Dashboard');
+    await expect(page.locator('#app-title')).toHaveText('ai Dashboard');
     await expect(page.getByRole('button', { name: '▸ Send' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Period' })).toHaveValue('7d');
     await expect(page.getByPlaceholder('Enter a prompt...')).toBeVisible();
+    expect(await page.locator('body').innerText()).not.toMatch(GERMAN);
+    await goTo(page, 'view=system');
+    await expect(page.getByRole('heading', { name: 'Machines' })).toBeVisible();
+    expect(await page.locator('body').innerText()).not.toMatch(GERMAN);
+    await goTo(page, 'view=usage');
+    await expect(page.getByRole('combobox', { name: 'Period' })).toHaveValue('7d');
     await expect(page.locator('#usage-status')).toContainText('Metadata only');
-    const text = await page.locator('body').innerText();
-    expect(text).not.toMatch(GERMAN);
+    expect(await page.locator('body').innerText()).not.toMatch(GERMAN);
   });
 
   test('the English page has no axe violation', async ({ page }) => {
@@ -53,6 +58,7 @@ test.describe('German', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await expect(page).toHaveTitle('KI Dashboard');
     await expect(page.getByRole('button', { name: '▸ Senden' })).toBeVisible();
+    await goTo(page, 'view=usage');
     await expect(page.getByRole('combobox', { name: 'Zeitraum' })).toHaveValue('7d');
     await expect(page.locator('#usage-status')).toContainText('Nur Metadaten');
   });

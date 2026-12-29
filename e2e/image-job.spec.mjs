@@ -1,9 +1,9 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { goTo, violations } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The picture of an image job in the dashboard (docs/JOBS.md, "Images"), against the real binary: shown as <img> while
@@ -66,7 +66,7 @@ async function draw(text = SVG) {
 
 const open = async (page, job) => {
   await page.goto(await server.dashboardUrl());
-  await page.locator(`#jobs-list [data-job="${job.id}"]`).click();
+  await page.locator(`ul.work [data-id="${job.id}"]`).click();
 };
 const picture = (page) => page.getByRole('img', { name: PROMPT });
 const status = (page) => page.locator('#job-image-status');
@@ -147,7 +147,7 @@ test('the address of the picture is let go when the job changes or is put away',
   await expect(picture(page)).toBeVisible();
   const first = await picture(page).getAttribute('src');
   expect(await gone(first)).toBe(false);
-  await page.locator(`#jobs-list [data-job="${two.id}"]`).click();
+  await page.locator(`ul.work [data-id="${two.id}"]`).click();
   await expect(picture(page)).toBeVisible();
   const second = await picture(page).getAttribute('src');
   expect(second).not.toBe(first);
@@ -167,8 +167,8 @@ test('while the next job is read, the picture of the one before is gone with its
   });
   await open(page, one);
   await expect(picture(page)).toBeVisible();
-  await page.locator(`#jobs-list [data-job="${two.id}"]`).click();
-  await expect(page.locator('#jobs-list [aria-current]')).toHaveAttribute('data-job', two.id);
+  await page.locator(`ul.work [data-id="${two.id}"]`).click();
+  await expect(page.locator('ul.work [aria-current]')).toHaveAttribute('data-id', two.id);
   expect(await page.locator('#job-image').isVisible()).toBe(false);
   release();
   await expect(picture(page)).toBeVisible();
@@ -195,7 +195,7 @@ test('an SVG with a script, onload and outside references runs nothing and loads
     await page.route(/\/jobs\/[0-9a-f]+\/image$/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: evil }));
     await page.goto(await server.dashboardUrl());
     const title = await page.title();
-    await page.locator(`#jobs-list [data-job="${job.id}"]`).click();
+    await page.locator(`ul.work [data-id="${job.id}"]`).click();
     await expect(picture(page)).toBeVisible();
     expect(await picture(page).evaluate((img) => img.naturalWidth)).toBe(256);
     await page.waitForTimeout(500);
@@ -216,10 +216,10 @@ test('a job without a picture says why, and another job shows no picture of it',
   expect(bad.image_error).toBeTruthy();
   await open(page, good);
   await expect(picture(page)).toBeVisible();
-  await page.locator(`#jobs-list [data-job="${bad.id}"]`).click();
+  await page.locator(`ul.work [data-id="${bad.id}"]`).click();
   await expect(status(page)).toHaveText(`No picture: ${bad.image_error}`);
   await expect(page.locator('#job-image-ask')).toBeHidden();
-  expect(await page.locator('#job-image-view').getAttribute('src')).toBe(null);
+  await expect(page.locator('#job-image-view')).toHaveCount(0);
 });
 
 for (const [what, reply] of [
@@ -241,14 +241,12 @@ for (const colorScheme of ['light', 'dark']) {
     const bad = await draw('I cannot draw that.');
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 360, height: 800 });
-    const check = async () => (await new AxeBuilder({ page }).include('#jobs-card').analyze()).violations.map((v) => [v.id, v.nodes.map((n) => n.html)]);
-    await open(page, good);
+    await page.goto(await server.dashboardUrl(`job=${good.id}`));
     await expect(picture(page)).toBeVisible();
-    expect(await check()).toEqual([]);
+    expect(await violations(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    if (process.env.SHOTS) await page.locator('#jobs-card').screenshot({ path: `${process.env.SHOTS}/image-${colorScheme}.png` });
-    await page.locator(`#jobs-list [data-job="${bad.id}"]`).click();
+    await goTo(page, `job=${bad.id}`);
     await expect(status(page)).toContainText('No picture: ');
-    expect(await check()).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 }

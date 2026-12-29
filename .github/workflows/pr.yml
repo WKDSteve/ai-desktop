@@ -97,6 +97,26 @@ jobs:
           node --version
           node --test tests/*.test.mjs
 
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (node24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+      - name: pnpm
+        run: npm install --global pnpm@10.29.2
+      - name: the sources of the dashboard, and dashboard/ is their build
+        working-directory: ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm test
+          pnpm build:check
+
   hygiene:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -106,7 +126,7 @@ jobs:
           persist-credentials: false
       - run: python -m unittest discover -s tools -p "test_*.py"
       - run: python tools/check-control-chars.py
-      - run: python tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css
+      - run: python tools/check-color-literals.py --root ui/src --tokens ui/src/palette.css
       - run: python tools/check-dashboard-size.py
       - run: python tools/check-install-runners.py
       - run: python tools/check-release-kit-pin.py --offline

@@ -146,12 +146,39 @@ cmake -B build -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=
 cmake --build build -j4
 ```
 
-### Farben des Dashboards und Browser-Prüfung
+### Das Dashboard: was wo steht
+
+Die Leiste links hat drei Bereiche und die Optionen:
+
+- **Arbeit** ist eine Liste von allem, was läuft oder lief: *Braucht dich* (ein Auftrag, der auf deinen Klick wartet, ein
+  Bild zum Annehmen, ein pausierter Eintrag, ein Branch, den ein Lauf hinterlassen hat), *Läuft*, *Geplant* (die
+  geplanten Läufe) und *Beendet*. Ein Klick öffnet die Zeile in der Mitte, ihre Angaben stehen rechts; „+ Neue Frage“
+  fragt ein beliebiges Modell von Hand.
+- **Nutzung** ist eine Tabelle je Provider, dazu die letzten Ereignisse; die Filter stehen in der Seitenleiste.
+- **System** zeigt die Verbindung, die Backends und die Maschinen des Pools.
+- **Optionen** enthält die Vorgabe zu KI-Modellen, die Einstellungen der Aufträge und den Schalter des Zeitplans.
+
+Was du öffnest, bekommt einen Reiter; die Nadel behält ihn über ein Neuladen. Die beiden Seitenleisten lassen sich
+einklappen und in der Breite ziehen, unter 72rem Breite sind sie Schubladen, und am Handy steht die Leiste unten. Die
+Statusleiste nennt die Verbindung, die Backends, was läuft, die Vorgabe zu Modellen und die Kosten von heute; die meisten
+Felder öffnen die Stelle, von der sie sprechen. F6 geht von einer Fläche zur nächsten.
+
+### Das Dashboard bauen und prüfen
+
+`ui/` enthält die Quellen (Svelte, TypeScript, Vite) und nimmt den Rahmen, seine Reiter, die Statusleiste und die Optionen
+aus appkit-ui, den gemeinsamen Teilen der Desktop-Apps der Familie. `dashboard/` ist, was sie bauen, und eingecheckt: der
+Server, sein CMake-Build und der Installer brauchen kein Node. Nach einer Änderung in `ui/`:
+
+```bash
+cd ui && pnpm install && pnpm check && pnpm build
+```
+
+und `dashboard/` mit committen; die CI baut es neu und lehnt einen Unterschied ab (`pnpm build:check`).
 
 Das Dashboard folgt dem hellen oder dunklen Modus des Systems. Seine Farben sind die Palette des ai-Icons in
-`dashboard/palette.css`, einer erzeugten Datei, die nie von Hand geändert wird; `dashboard/style.css` nutzt nur deren
-Tokens, und `python tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css` lehnt eine Farbe
-an jeder anderen Stelle ab. `e2e/` prüft die Seite mit axe hell und dunkel gegen das gebaute Programm, im Chrome des
+`ui/src/palette.css`, einer erzeugten Datei, die nie von Hand geändert wird; alle anderen Stile nutzen nur deren Tokens,
+und `python tools/check-color-literals.py --root ui/src --tokens ui/src/palette.css` lehnt eine Farbe an jeder anderen
+Stelle ab. `e2e/` prüft die Seite mit axe hell und dunkel, breit und schmal, gegen das gebaute Programm, im Chrome des
 Systems:
 
 ```bash
@@ -160,8 +187,7 @@ cd e2e && pnpm install && pnpm test
 
 Die Seite spricht Englisch oder Deutsch: die erste Sprache des Browsers, die eine der beiden ist (`Accept-Language`),
 Englisch, wenn er keine davon nennt, wie die übrigen Apps der Familie. Ihre Texte liegen an einer Stelle,
-`dashboard/i18n.js`; `index.html` trägt nur Schlüssel (`data-i18n`, `data-i18n-placeholder`, `data-i18n-aria-label`,
-`data-i18n-title`), und `e2e/i18n.spec.mjs` prüft beide Sprachen und den Rückfall.
+`ui/src/lib/strings.ts`, und `e2e/i18n.spec.mjs` prüft beide Sprachen und den Rückfall.
 
 ## Starten
 
@@ -501,7 +527,7 @@ Kette, wird das versucht, dessen Pause zuerst endet. `/health` zeigt `fallback.c
 
 ## Ein Claude-Chat auf einer Pool-Maschine
 
-Die Kachel „Maschinen“ des Dashboards zeigt die Rechner des Pools von
+„System“ im Dashboard zeigt die Rechner des Pools von
 [testing.nvim](https://github.com/WKDSteve/testing.nvim). ai-desktop liest diese Liste nur: es startet dort keinen
 Auftrag und gibt keinen Schlüssel dorthin. Eine Aufgabe, die auf so einem Rechner laufen soll, bekommt eine
 gewöhnliche Claude-Sitzung auf der Maschine selbst, dort angemeldet, und das Ergebnis kommt als Branch zurück:

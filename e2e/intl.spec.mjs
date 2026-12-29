@@ -25,7 +25,7 @@ async function open(page) {
                    prompt_tokens: 1, completion_tokens: 2, duration_ms: 1234, source: 'cli' }],
       },
     }));
-  await page.goto(await server.dashboardUrl());
+  await page.goto(await server.dashboardUrl('view=events'));
   await expect(page.locator('#usage-events .usage-event')).toHaveCount(1);
 }
 
@@ -39,8 +39,8 @@ for (const c of CASES) {
     test.use({ locale: c.locale });
     test('date and duration in the form of the language', async ({ page }) => {
       await open(page);
-      await expect(page.locator('#usage-events .log-ts')).toHaveText(c.date);
-      await expect(page.locator('#usage-events .tnum').last()).toHaveText(c.duration);
+      await expect(page.locator('#usage-events .usage-event .time')).toHaveText(c.date);
+      await expect(page.locator('#usage-events .usage-event .duration')).toHaveText(c.duration);
     });
   });
 }
@@ -58,21 +58,15 @@ test('an event with an invalid ts shows a dash and the list goes on', async ({ p
         events: [event(undefined), event(''), event(null), event('not a time'), event('2026-11-22T10:00:00Z')],
       },
     }));
-  await page.goto(await server.dashboardUrl());
+  await page.goto(await server.dashboardUrl('view=events'));
   await expect(page.locator('#usage-events .usage-event')).toHaveCount(5);
-  await expect(page.locator('#usage-events .log-ts')).toHaveText(['–', '–', '–', '–', /10:00:00/]);
+  await expect(page.locator('#usage-events .usage-event .time')).toHaveText(['–', '–', '–', '–', /10:00:00/]);
 });
 
-test('the script does not force the clock or write the unit of a duration as text', () => {
+test('the code does not force the clock or write the unit of a duration as text', () => {
   // the code, not its comments (a comment may say what is not done)
-  const source = readFileSync(`${repoRoot}/dashboard/app.js`, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  const source = readFileSync(`${repoRoot}/ui/src/lib/format.ts`, 'utf8').replace(/^\s*\/\/.*$/gm, '');
   expect(source).not.toMatch(/hour12/);
   expect(source).not.toMatch(/['"`] ms['"`]/);
   expect(source).toMatch(/style: 'unit'/);
-});
-
-test('the script reverses a list with toReversed, not with a copy that is reversed', () => {
-  const source = readFileSync(`${repoRoot}/dashboard/app.js`, 'utf8').replace(/^\s*\/\/.*$/gm, '');
-  expect(source).not.toMatch(/\.slice\(\)\.reverse\(\)/);
-  expect(source).toMatch(/\.toReversed\(\)/);
 });

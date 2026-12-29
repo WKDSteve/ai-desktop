@@ -12,13 +12,13 @@ test.afterAll(async () => {
   await server?.stop?.();
 });
 
-test('the x of the provider choice and the summary of the job settings are 24 px targets', async ({ page }) => {
+test('the x of the provider choice is a 24 px target', async ({ page }) => {
   await page.route(/\/usage\?/, (route) =>
     route.fulfill({ json: { totals: {}, by_provider: { openai: { requests: 1 } }, events: [] } }));
-  await page.goto(await server.dashboardUrl());
+  await page.goto(await server.dashboardUrl('view=usage'));
   await expect(page.locator('#usage-provider option[value="openai"]')).toHaveCount(1);
   await page.locator('#usage-provider').selectOption('openai');
-  const clear = page.locator('#usage-provider-clear');
+  const clear = page.getByRole('button', { name: 'Clear the provider' });
   await expect(clear).toBeVisible();
   const x = await clear.boundingBox();
   expect(x.width).toBeGreaterThanOrEqual(24);
@@ -29,8 +29,4 @@ test('the x of the provider choice and the summary of the job settings are 24 px
   expect(x.x + x.width).toBeLessThanOrEqual(field.x + field.width);
   const padding = await page.locator('#usage-provider').evaluate((el) => parseFloat(getComputedStyle(el).paddingRight));
   expect(field.x + field.width - padding).toBeLessThanOrEqual(x.x + 1);
-
-  const summary = await page.locator('#job-settings summary').boundingBox();
-  expect(summary.width).toBeGreaterThanOrEqual(24);
-  expect(summary.height).toBeGreaterThanOrEqual(24);
 });

@@ -2,3 +2,6 @@
 # on Windows would otherwise turn setup.sh into CRLF and bash fails with
 # "$'\r': command not found", e.g. when the repo is used from WSL).
 *.sh text eol=lf
+# The sources of the dashboard and what they build: the build must give the same bytes on every machine (job `ui`).
+dashboard/** text eol=lf
+ui/** text eol=lf

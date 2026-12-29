@@ -52,9 +52,9 @@ class DashboardSize(unittest.TestCase):
             self.assertEqual(run(folder).returncode, 2)
 
     def test_the_budget_is_about_ten_percent_over_the_size_it_was_set_at(self):
-        # The numbers of the docstring (2026-12-25); a budget far from them is a decision someone should see.
-        self.assertTrue(94146 * 1.05 < check.BUDGET_RAW < 94146 * 1.15)
-        self.assertTrue(29734 * 1.05 < check.BUDGET_GZIP < 29734 * 1.15)
+        # The numbers of the docstring (2026-12-29); a budget far from them is a decision someone should see.
+        self.assertTrue(220451 * 1.05 < check.BUDGET_RAW < 220451 * 1.15)
+        self.assertTrue(71267 * 1.05 < check.BUDGET_GZIP < 71267 * 1.15)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@
   "$schema": "./e2e/node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": false },
   "files": {
-    "includes": ["dashboard/**/*.css"]
+    "includes": ["ui/src/**/*.css"]
   },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },

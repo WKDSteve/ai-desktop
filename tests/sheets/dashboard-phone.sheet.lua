@@ -23,14 +23,11 @@ return {
   steps = {
     { open = "${link}" },
     {
-      wait = "!document.querySelector('#job-detail').hidden && document.querySelector('#sse-status').textContent === 'Connected'",
+      wait = "!!document.querySelector('#job-detail') && document.querySelector('[data-status=\"connection\"]')?.textContent.includes('Connected')",
       timeout = 15000,
     },
     { expect = "matchMedia('(pointer: coarse)').matches", note = "a touch screen" },
-    { expect = "!document.querySelector('#job-settings').open" },
-    { tap = "#job-settings summary", note = "a tap opens the settings of the jobs" },
-    { wait = "document.querySelector('#job-settings').open" },
-    { measure = FIELDS .. ".length", name = "fields shown", unit = "fields", min = 5 },
+    { measure = FIELDS .. ".length", name = "fields of a job", unit = "fields", min = 2 },
     {
       measure = "Math.min(..." .. FIELDS .. ".map((el) => parseFloat(getComputedStyle(el).fontSize)))",
       name = "smallest font of a field",
@@ -44,13 +41,15 @@ return {
       unit = "px",
       max = 0,
     },
+    { tap = "#new-question", note = "over to a question" },
+    { wait = "!!document.querySelector('#ask-send')", timeout = 5000 },
     { tap = "#ask-send", note = "send with nothing in the field" },
     { wait = { text = "Please enter a prompt." } },
     { expect = "document.activeElement.id === 'ask-prompt'", note = "the field has the focus" },
   },
   manual = {
-    "iPhone (Safari) and Android (Chrome): a tap into prompt, model and the list of areas does not zoom the page",
-    "On the phone the thumb hits the x of the provider choice and the line Job settings",
+    "iPhone (Safari) and Android (Chrome): a tap into prompt, model and the filters of the usage does not zoom the page",
+    "On the phone the thumb hits the x of the provider choice, the areas at the bottom and the pin of a tab",
     "On the phone an empty prompt and Send: the keyboard stays open",
   },
 }

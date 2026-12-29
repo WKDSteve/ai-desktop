@@ -160,27 +160,53 @@ cmake -B build -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=
 cmake --build build -j4
 ```
 
-### Dashboard colours and browser checks
+### The dashboard: what is where
+
+The rail on the left has three areas and the options:
+
+- **Work** is one list of everything that runs or ran: *Needs you* (a job that waits for your click, a picture to
+  accept, a paused entry, a branch a run left behind), *Running*, *Planned* (the scheduled runs) and *Ended*. A click
+  opens the line in the middle, its facts stand on the right; "+ New question" asks any model by hand.
+- **Usage** is a table by provider, and the last events; the filters stand in the side bar.
+- **System** shows the connection, the backends and the machines of the pool.
+- **Options** has the rule about AI models, the settings of the jobs and the switch of the schedule.
+
+What you open takes one tab; the pin keeps it over a reload. The two side bars fold and can be dragged to size, below
+72rem of width they are drawers, and on a phone the rail stands at the bottom. The status bar names the connection, the
+backends, what runs, the rule about models and the cost of today; most of its fields open the place they speak of.
+F6 goes from one surface to the next.
+
+### Building the dashboard and its checks
+
+`ui/` holds the sources (Svelte, TypeScript, Vite) and takes the frame, its tabs, the status bar and the options from
+appkit-ui, the parts the desktop apps of the family share. `dashboard/` is what they build, checked in: the server, its
+CMake build and the installer need no Node. After a change in `ui/`:
+
+```bash
+cd ui && pnpm install && pnpm check && pnpm build
+```
+
+and commit `dashboard/` with it; CI builds it anew and refuses a difference (`pnpm build:check`).
 
 The server sends a strict Content-Security-Policy with every answer: scripts and styles of its own origin only, no
 inline script, no inline handler (`onclick=`), no `style` attribute, and Trusted Types refuse any string turned into
-HTML. So the page's script lives in `dashboard/app.js`, a control names its action in `data-on-click` /
-`data-on-change`, and what an event carries (foreign text, any local program may send one) is set with
-`textContent` only. `tests/server-basics.test.mjs` checks the header and that the page keeps to it.
+HTML except the markup of the components themselves (the policy `svelte-trusted-html`). What an event carries (foreign
+text, any local program may send one) becomes text only; `{@html}` is not used. `tests/server-basics.test.mjs` checks
+the header and that the page and its sources keep to it.
 
 The dashboard follows the system's light or dark mode. Its colours are the palette of ai's icon in
-`dashboard/palette.css`, a generated file that is never edited by hand; `dashboard/style.css` only uses its tokens,
-and `python tools/check-color-literals.py --root dashboard --tokens dashboard/palette.css` refuses a colour written
-anywhere else. `e2e/` checks the page with axe in light and dark against the built binary, in the system's Chrome:
+`ui/src/palette.css`, a generated file that is never edited by hand; every other style only uses its tokens, and
+`python tools/check-color-literals.py --root ui/src --tokens ui/src/palette.css` refuses a colour written anywhere
+else. `e2e/` checks the page with axe in light and dark, wide and narrow, against the built binary, in the system's
+Chrome:
 
 ```bash
 cd e2e && pnpm install && pnpm test
 ```
 
 The page speaks English or German: the first language of the browser that is one of the two (`Accept-Language`),
-English when it names neither, as the other apps of the family. Its texts live in one place, `dashboard/i18n.js`;
-`index.html` carries keys only (`data-i18n`, `data-i18n-placeholder`, `data-i18n-aria-label`, `data-i18n-title`), and
-`e2e/i18n.spec.mjs` checks both languages and the fallback.
+English when it names neither, as the other apps of the family. Its texts live in one place, `ui/src/lib/strings.ts`,
+and `e2e/i18n.spec.mjs` checks both languages and the fallback.
 
 ## Running
 
@@ -525,7 +551,7 @@ down, the one that is due first is tried. `/health` shows `fallback.chain`, `fal
 
 ## A Claude chat on a pool machine
 
-The "Machines" tile of the dashboard shows the computers of the pool of
+"System" in the dashboard shows the computers of the pool of
 [testing.nvim](https://github.com/WKDSteve/testing.nvim). ai-desktop only reads that list: it starts no job there and
 hands no key to them. A task that should run on such a computer gets an ordinary Claude session on the machine
 itself, signed in there, and the result comes back as a branch:

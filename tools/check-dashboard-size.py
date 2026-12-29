@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Fail when the dashboard (dashboard/) is bigger than its budget.
 
-The dashboard is a handful of files with no build step; every byte of them goes to the browser as written (the server
-sends no Content-Encoding), so the size is the sum of the files. This adds up what a first load
+The dashboard is what ui/ builds (Svelte, one script and one stylesheet), checked in; every byte of it goes to the
+browser as written (the server sends no Content-Encoding), so the size is the sum of the files. This adds up what a first load
 fetches, the bytes of every file under the root with line endings counted as LF (a checkout on Windows may write CRLF),
 and the same files compressed one by one with gzip (what a compressing server or proxy would send), and compares both
 with a budget:
 
     python tools/check-dashboard-size.py [--root dashboard]
 
-The budgets are the size when they were set (2026-12-25: 94146 bytes, 29734 gzipped) plus 5 to 15 %. A change that
+The budgets are the size when they were set (2026-12-29: 220451 bytes, 71267 gzipped, with the frame of appkit-ui and the
+runtime of Svelte; 94146 and 29734 before, as plain files) plus 5 to 15 %. A change that
 needs more raises the budget in the same commit, with the reason in its message: the number is the decision, and a page
 grows by a few lines at a time unless something keeps count.
 
@@ -23,8 +24,8 @@ import os
 import sys
 
 # Bytes of all files (LF), and of all files gzipped one by one (level 9).
-BUDGET_RAW = 99000
-BUDGET_GZIP = 31300
+BUDGET_RAW = 240000
+BUDGET_GZIP = 78000
 
 
 def sizes(root):

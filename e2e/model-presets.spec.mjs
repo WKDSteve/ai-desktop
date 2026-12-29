@@ -1,4 +1,5 @@
 import { expect, test } from './load-guard.mjs';
+import { status } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The suggestions of the model field of Ask come from GET /models (the models the server knows), not from a fixed
@@ -25,7 +26,7 @@ const LISTING = {
 };
 
 const options = (page) =>
-  page.locator('#ask-model-presets option').evaluateAll((list) => list.map((o) => o.value));
+  page.locator('datalist#models option').evaluateAll((list) => list.map((o) => o.value));
 
 test('the field has no fixed suggestion and does not ask before it gets the focus', async ({ page }) => {
   let asked = 0;
@@ -34,7 +35,7 @@ test('the field has no fixed suggestion and does not ask before it gets the focu
     return route.fulfill({ json: LISTING });
   });
   await page.goto(await server.dashboardUrl());
-  await expect(page.locator('#backends-status')).not.toHaveText(/loading/);
+  await expect(status(page, 'backends')).toContainText('ready');
   expect(await options(page)).toEqual([]);
   expect(asked).toBe(0);
 });

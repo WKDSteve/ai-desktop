@@ -26,7 +26,7 @@ return {
   steps = {
     { open = "${link}" },
     {
-      wait = "document.querySelector('#job-output').textContent.includes('the answer')",
+      wait = "document.querySelector('#job-output')?.textContent.includes('the answer')",
       timeout = 15000,
       note = "the running job shows its output",
     },

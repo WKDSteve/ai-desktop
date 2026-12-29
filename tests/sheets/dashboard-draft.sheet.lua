@@ -6,7 +6,8 @@
 -- asks for it.
 
 local RELOAD = "(window.sheetBefore = true, setTimeout(() => location.reload(), 0), true)"
-local RELOADED = "window.sheetBefore === undefined && document.querySelector('#sse-status').textContent === 'Connected'"
+local RELOADED =
+  "window.sheetBefore === undefined && document.querySelector('[data-status=\"connection\"]')?.textContent.includes('Connected')"
 local ASKS = "!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))"
 
 return {
@@ -19,11 +20,13 @@ return {
   steps = {
     { open = "${link}", note = "the dashboard, logged in with the ticket of its address" },
     {
-      wait = "document.querySelector('#sse-status').textContent === 'Connected'",
+      wait = "document.querySelector('[data-status=\"connection\"]')?.textContent.includes('Connected')",
       timeout = 15000,
       note = "connected",
     },
     { expect = "!location.href.includes('ticket=')", note = "the ticket has left the address" },
+    { click = "#new-question", note = "the job of the address is open: over to a question" },
+    { wait = "!!document.querySelector('#ask-send')", timeout = 5000 },
     { click = "#ask-send", note = "send with nothing in the field" },
     {
       expect = "document.activeElement.id === 'ask-prompt' && document.querySelector('#ask-prompt').getAttribute('aria-invalid') === 'true'",
@@ -40,7 +43,7 @@ return {
     { fill = "#ask-model", value = "demo", note = "the stand-in model" },
     { click = "#ask-send" },
     {
-      wait = "document.querySelector('#ask-output').textContent === 'the answer'",
+      wait = "document.querySelector('#ask-output')?.textContent === 'the answer'",
       timeout = 15000,
       note = "the model answered",
     },
@@ -52,9 +55,12 @@ return {
       note = "after its answer the prompt is gone",
     },
     {
-      wait = "document.querySelector('#job-markdown').value === 'Paint the shed.\\n'",
+      click = "ul.work a[data-kind=job]",
+      note = "the job in the list of the work",
+    },
+    {
+      wait = "document.querySelector('#job-markdown')?.value === 'Paint the shed.\\n'",
       timeout = 5000,
-      note = "the job of the address is chosen",
     },
     { expect = "!(" .. ASKS .. ")", note = "an unchanged job text does not hold the page" },
     { fill = "#job-markdown", value = "Paint the shed red." },

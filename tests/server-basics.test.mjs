@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import http from "node:http";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { binaryPath, freePort, runToExit, startServer } from "./helpers/server.mjs";
+import { binaryPath, freePort, repoRoot, runToExit, startServer } from "./helpers/server.mjs";
 
 describe("server basics", () => {
   let server;
@@ -54,10 +54,9 @@ describe("server basics", () => {
   it("gives the header icon the favicon, the one copy the icon generator rewrites", async () => {
     const res = await server.get("/");
     assert.match(res.text, /<link rel="icon" href="data:image\/svg\+xml,/);
-    assert.match(res.text, /<img id="app-icon"/);
-    const script = await server.get("/app.js");
-    assert.equal(script.status, 200);
-    assert.match(script.text, /\$\('app-icon'\)\.src = document\.querySelector\('link\[rel="icon"\]'\)\.href/);
+    assert.equal((await server.get("/app.js")).status, 200);
+    // the header shows that same copy (ui/src/main.ts), so the generator of the icons rewrites one place
+    assert.match(readFileSync(path.join(repoRoot, "ui/src/main.ts"), "utf8"), /icon: \(document\.querySelector\('link\[rel="icon"\]'\)/);
   });
 
   it("sends the dashboard's Content-Security-Policy on the page, its script and the API", async () => {
@@ -68,6 +67,8 @@ describe("server basics", () => {
       assert.match(csp, /script-src 'self'(;|$)/, `${route}: no inline script`);
       assert.match(csp, /style-src 'self'(;|$)/, `${route}: no inline style`);
       assert.match(csp, /require-trusted-types-for 'script'/, route);
+      // one policy: the templates of Svelte, fixed at build time
+      assert.match(csp, /trusted-types svelte-trusted-html(;|$)/, route);
       assert.match(csp, /frame-ancestors 'none'/, route);
       assert.equal(res.headers["x-content-type-options"], "nosniff", route);
     }
@@ -78,8 +79,17 @@ describe("server basics", () => {
     assert.doesNotMatch(res.text, /<script>/, "no inline script");
     assert.doesNotMatch(res.text, /\son[a-z]+="/, "no inline handler");
     assert.doesNotMatch(res.text, /\sstyle="/, "no style attribute");
-    const script = await server.get("/app.js");
-    assert.doesNotMatch(script.text, /\.innerHTML\s*=/, "no string becomes HTML");
+  });
+
+  it("has no way in the sources of the dashboard to turn a string into HTML", () => {
+    // Svelte's policy passes what it is given, so the sources must give it nothing but their own markup.
+    const src = path.join(repoRoot, "ui/src");
+    const files = readdirSync(src, { recursive: true }).filter((name) => /\.(ts|svelte)$/.test(name));
+    assert.ok(files.length > 20, `${files.length} files`);
+    for (const name of files) {
+      const text = readFileSync(path.join(src, name), "utf8");
+      assert.doesNotMatch(text, /\{@html|innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.write|srcdoc/, name);
+    }
   });
 
   it("allows an Origin that matches its own port", async () => {

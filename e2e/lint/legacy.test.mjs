@@ -1,4 +1,4 @@
-// The dashboard against the legacy patterns of the Modern Web Guidance (`modern-web-guidance legacy-scan`): a gate on
+// The sources of the dashboard (ui/src) against the legacy patterns of the Modern Web Guidance (`modern-web-guidance legacy-scan`): a gate on
 // new findings. One that is kept on purpose (the guide's `keepWhen`) stands in legacy-kept.json with its reason, as
 // { rule, file, line, reason }; `line` is the text of the line, since numbers move. An entry whose finding is gone is
 // red too, so the list never allows more than there is. Plain Node: it starts the scanner of e2e/package.json.
@@ -53,9 +53,9 @@ function compare(found, kept) {
 test('the dashboard has no legacy pattern beyond legacy-kept.json', () => {
   const kept = JSON.parse(readFileSync(join(here, 'legacy-kept.json'), 'utf8'));
   for (const entry of kept) assert.ok(entry.reason, `no reason: ${key(entry)}`);
-  const { found, files } = scan(root, 'dashboard');
-  // Every file is read: a wrong folder, or one the scanner passes over, would be green as well.
-  assert.equal(files, readdirSync(join(root, 'dashboard')).length);
+  const { found, files } = scan(root, 'ui/src');
+  // Every file is read (the scanner leaves out tests and declarations): a wrong folder, or one the scanner passes over, would be green as well.
+  assert.equal(files, readdirSync(join(root, 'ui/src'), { recursive: true }).filter((name) => /\.\w+$/.test(name) && !/\.(test|d)\.ts$/.test(name)).length);
   assert.deepEqual(compare(found, kept), []);
 });
 

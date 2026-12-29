@@ -1,11 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
+import { status, violations } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // Accessibility of the dashboard (axe), light and dark, against the real binary (build it first, or set
 // AI_DESKTOP_BIN): the page as it loads, and with the pointer on and the focus in the
 // buttons, since a hover or a focus colour of the palette must keep its contrast too.
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'];
 
 // The texts below are the German ones: the browser asks for German.
 test.use({ locale: 'de-DE' });
@@ -21,12 +20,7 @@ test.afterAll(async () => {
 async function open(page) {
   await page.goto(await server.dashboardUrl());
   // The page has asked the server what it has: the backends and the usage are filled in.
-  await expect(page.locator('#backends-status')).not.toHaveText(/lädt/);
-}
-
-async function violations(page) {
-  const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-  return result.violations.map((v) => [v.id, v.nodes.map((n) => n.html)]);
+  await expect(status(page, 'backends')).toContainText('bereit');
 }
 
 for (const scheme of ['light', 'dark']) {
@@ -47,7 +41,7 @@ for (const scheme of ['light', 'dark']) {
       await open(page);
       await page.getByRole('button', { name: /Senden/ }).hover();
       expect(await violations(page)).toEqual([]);
-      await page.getByRole('button', { name: /Aktualisieren/ }).focus();
+      await page.getByRole('button', { name: 'Welches Modell antwortet?' }).focus();
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
       expect(await violations(page)).toEqual([]);

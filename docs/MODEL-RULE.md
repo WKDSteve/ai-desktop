@@ -1,6 +1,6 @@
 # The rule about models
 
-One line of plain text at the top of the dashboard says which AI models may start: "prefer Opus, no Fable", "nur lokal".
+One line of plain text in the options of the dashboard ("Models", also behind its field in the status bar) says which AI models may start: "prefer Opus, no Fable", "nur lokal".
 It holds for ai-desktop and for the other programs of the family on this computer that read the same file. Without a text
 every model is allowed.
 

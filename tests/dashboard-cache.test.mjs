@@ -15,7 +15,7 @@ describe("dashboard cache validators", () => {
   });
 
   it("sends an ETag and Cache-Control: no-cache with every dashboard file, still with the CSP", async () => {
-    for (const name of ["/", "/index.html", "/app.js", "/style.css", "/i18n.js", "/palette.css"]) {
+    for (const name of ["/", "/index.html", "/app.js", "/style.css"]) {
       const res = await server.get(name);
       assert.equal(res.status, 200, name);
       assert.match(res.headers.etag, /^W\/"[0-9a-z-]+"$/, name);

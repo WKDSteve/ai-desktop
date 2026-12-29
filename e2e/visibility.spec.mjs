@@ -1,5 +1,6 @@
 import { expect, guardPages, test } from './load-guard.mjs';
 import { countPerLoad } from './per-load.mjs';
+import { goTo, status } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // the poll of a running job (700 ms) and the reconnect of the event stream (3 s) rest while the tab is hidden and
@@ -22,6 +23,35 @@ async function setHidden(page, hidden) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
 }
+
+test('a page nobody touches asks for nothing, in every view', async ({ page }) => {
+  const { json: job } = await server.post('/jobs', {
+    source: 'tasks-desktop', task_id: 'demo/one', title: 'One', markdown: 'text\n', area: 'demo', vault: 'E:/repos/tasks-vault', mode: 'prefill',
+  });
+  const { json: entry } = await server.post('/schedule', { name: 'Overview', prompt: 'What is up?', model: 'llama3.1:8b' }, await server.session());
+  await page.goto(await server.dashboardUrl());
+  await expect(status(page, 'connection')).toContainText('Connected');
+  const asked = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  for (const place of [`job=${job.job_id}`, `entry=${entry.id}`, 'view=usage', 'view=events', 'view=system', 'view=ask']) {
+    await goTo(page, place);
+    await page.waitForTimeout(700);
+    asked.length = 0;
+    await page.waitForTimeout(900);
+    expect(asked, place).toEqual([]);
+  }
+});
+
+test('a filter of the usage asks once', async ({ page }) => {
+  await page.goto(await server.dashboardUrl('view=usage'));
+  await expect(page.locator('#usage-status')).toContainText('Metadata only');
+  await page.waitForTimeout(300);
+  const asked = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  await page.locator('#usage-range').selectOption('24h');
+  await page.waitForTimeout(600);
+  expect(asked).toEqual(['/usage']);
+});
 
 test('a hidden tab does not poll a running job and reads it once when shown again', async ({ page }) => {
   const reads = countPerLoad(page);

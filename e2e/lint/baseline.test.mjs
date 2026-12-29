@@ -1,4 +1,4 @@
-// The CSS of the dashboard against its browser target: Biome's useBaseline (`biome.jsonc` in the repository root)
+// The CSS of the dashboard (ui/src) against its browser target: Biome's useBaseline (`biome.jsonc` in the repository root)
 // checks every feature; this file runs it, keeps its target equal to `.mwgrc`, and shows that the rule does find a
 // feature outside the target (a lint that checks nothing would pass as well). Plain Node: it starts Biome.
 //
@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -32,25 +32,49 @@ test('biome.jsonc checks against the target of .mwgrc', () => {
   );
 });
 
-test('every CSS file of the dashboard is within the target', () => {
-  const run = lint(root);
+/** The <style> blocks of the components below ui/src, as files Biome reads (it passes over those of a .svelte file). */
+function writeStyles(dir) {
+  const src = join(root, 'ui', 'src');
+  let count = 0;
+  for (const name of readdirSync(src, { recursive: true })) {
+    if (!/\.(css|svelte)$/.test(name)) continue;
+    const text = readFileSync(join(src, name), 'utf8');
+    const css = name.endsWith('.css') ? text : (text.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '');
+    if (!css) continue;
+    writeFileSync(join(dir, 'ui', 'src', `${name.replace(/[\\/]/g, '-')}.css`), css);
+    count += 1;
+  }
+  return count;
+}
+
+/** A project folder of its own with the configuration of this one and an empty ui/src. */
+function project(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-desktop-baseline-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'ui', 'src'), { recursive: true });
+  writeFileSync(join(dir, 'biome.jsonc'), config);
+  return dir;
+}
+
+test('every style of the dashboard is within the target', (t) => {
+  const dir = project(t);
+  const count = writeStyles(dir);
+  const run = lint(dir);
   const report = JSON.parse(run.stdout);
   assert.deepEqual(
     report.diagnostics.map((d) => `${d.location.path} ${d.message}`),
     [],
   );
   assert.equal(run.status, 0, run.stderr);
-  // The walk reads the stylesheets: a configuration that matches no file would be green as well.
-  assert.ok(report.summary.changed + report.summary.unchanged >= 2, JSON.stringify(report.summary));
+  // The walk reads the styles: a configuration that matches no file would be green as well.
+  assert.ok(count > 10, `${count} styles`);
+  assert.ok(report.summary.changed + report.summary.unchanged >= count, JSON.stringify(report.summary));
 });
 
 test('useBaseline finds what is outside the target, not what stands inside @supports', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'ai-desktop-baseline-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'dashboard'));
-  writeFileSync(join(dir, 'biome.jsonc'), config);
+  const dir = project(t);
   writeFileSync(
-    join(dir, 'dashboard', 'probe.css'),
+    join(dir, 'ui', 'src', 'probe.css'),
     'a { backdrop-filter: blur(4px); }\n@supports (resize: both) { a { resize: both; } }\n',
   );
   const run = lint(dir);

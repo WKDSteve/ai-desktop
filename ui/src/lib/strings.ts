@@ -1,13 +1,8 @@
-// The texts of the dashboard, each in German and English. index.html carries keys only: data-i18n (the text),
-// data-i18n-placeholder, data-i18n-aria-label and data-i18n-title (those attributes); app.js asks t(key).
-const LANGUAGES = ['de', 'en'];
-const STRINGS = {
-  app_name: ['KI', 'ai'],
+// The texts of the dashboard, each in German and English: t(key) of i18n.ts.
+export const STRINGS = {
   connecting: ['Verbinde...', 'Connecting...'],
   connected: ['Verbunden', 'Connected'],
   disconnected: ['Getrennt', 'Disconnected'],
-  disconnected_retry: ['Getrennt – reconnecting...', 'Disconnected – reconnecting...'],
-  loading: ['lädt...', 'loading...'],
   unreachable: ['nicht erreichbar', 'not reachable'],
   key_rejected: ['Key abgelehnt (ungültig oder widerrufen)', 'key rejected (invalid or revoked)'],
   model_list_incomplete: ['Modellliste unvollständig:', 'Model list incomplete:'],
@@ -17,8 +12,6 @@ const STRINGS = {
   model_placeholder: ['Modell (leer = Ollama-Standard)', 'Model (empty = Ollama default)'],
   send: ['▸ Senden', '▸ Send'],
   stop: ['■ Stopp', '■ Stop'],
-  ask_hint_before: ['Modellname-Präfix entscheidet das Backend: ', 'The prefix of the model name picks the backend: '],
-  ask_hint_after: [', sonst/leer → lokales Ollama.', ', anything else or empty → local Ollama.'],
   usage: ['Nutzung', 'Usage'],
   all_providers: ['Alle Provider', 'All providers'],
   clear_provider: ['Auswahl Provider entfernen', 'Clear the provider'],
@@ -32,24 +25,18 @@ const STRINGS = {
   prompt_tokens: ['Prompt-Tokens', 'Prompt tokens'],
   completion_tokens: ['Antwort-Tokens', 'Completion tokens'],
   cost_usd: ['Kosten (USD)', 'Cost (USD)'],
-  recent_events: ['Letzte Ereignisse', 'Recent events'],
   sending: ['Sende Anfrage...', 'Sending the request...'],
   streaming: ['Streaming...', 'Streaming...'],
   done: ['Fertig.', 'Done.'],
   aborted: ['Abgebrochen.', 'Cancelled.'],
   error: ['Fehler: ', 'Error: '],
   usage_failed: ['Nutzung nicht ladbar: ', 'Usage could not be loaded: '],
-  branches: ['Behaltene Branches', 'Kept branches'],
-  branches_hint: [
-    'Commits beendeter Aufträge, die auf keinem Remote sind. Sie bleiben, bis du sie übernimmst oder verwirfst.',
-    'Commits of ended jobs that are on no remote. They stay until you take them over or discard them.'],
   branch_unpushed: ['{n} Commit(s) auf keinem Remote', '{n} commit(s) on no remote'],
   branch_pushed: ['inzwischen auf einem Remote', 'on a remote by now'],
   branch_take: ['So übernimmst du ihn', 'How to take it over'],
   branch_take_push: ['Direkt nach main, wenn dort nichts Neueres liegt:', 'Straight to main, when nothing newer is there:'],
   branch_take_pick: ['Sonst auf deinen Stand holen:', 'Otherwise bring it onto your state:'],
   branch_discard: ['Verwerfen', 'Discard'],
-  branch_discard_name: ['{branch} in {repo} verwerfen', 'Discard {branch} in {repo}'],
   branch_discard_title: ['Branch verwerfen?', 'Discard the branch?'],
   branch_discard_text: [
     '{branch} in {repo} wird gelöscht, mit {n} Commit(s), die es sonst nirgends gibt.',
@@ -60,9 +47,7 @@ const STRINGS = {
   branch_keep: ['Behalten', 'Keep'],
   branch_discarded: ['{branch} ist gelöscht.', '{branch} is deleted.'],
   branch_problem: ['Nicht lesbar: ', 'Cannot be read: '],
-  s_title: ['Zeitgesteuerte Läufe', 'Scheduled runs'],
   s_on: ['Nach Zeitplan ausführen, solange ai-desktop läuft', 'Run on schedule while ai-desktop is open'],
-  s_new: ['+ Neuer Eintrag', '+ New entry'],
   s_tasks: ['Mit den offenen Tasks (nur lokales Modell)', 'With the open tasks (local model only)'],
   s_daily: ['Täglich um', 'Every day at'],
   s_every: ['oder alle … Minuten', 'or every … minutes'],
@@ -93,10 +78,6 @@ const STRINGS = {
   error_short: ['fehler', 'error'],
   default_model: ['(Standard)', '(default)'],
   tokens: ['Tokens', 'tokens'],
-  usage_note: [
-    'Nur Metadaten (usage.jsonl im Konfigurationsordner), nie Prompt- oder Antworttext.',
-    'Metadata only (usage.jsonl in the config folder), never the text of a prompt or an answer.'],
-  jobs: ['Aufträge', 'Jobs'],
   rule_title: ['Modelle', 'Models'],
   rule_placeholder: ['z. B. bevorzugt Opus, kein Fable', 'e.g. prefer Opus, no Fable'],
   rule_hint: [
@@ -119,9 +100,6 @@ const STRINGS = {
     'Die Vorgabe „{text}“ ist dagegen. {model} trotzdem starten?',
     'The model rule “{text}” is against it. Start {model} anyway?'],
   rule_gone: ['Die Vorgabe ist nicht lesbar. {model} trotzdem starten?', 'The model rule is not readable. Start {model} anyway?'],
-  jobs_empty: [
-    'Keine Aufträge. tasks-desktop und tasks.nvim können hier eine Task übergeben.',
-    'No jobs. tasks-desktop and tasks.nvim can hand over a task here.'],
   job_text: ['Text des Auftrags', 'Text of the job'],
   job_model: ['Modell des Auftrags', 'Model of the job'],
   job_model_placeholder: ['Modell (leer = Standard: {model})', 'Model (empty = default: {model})'],
@@ -131,7 +109,6 @@ const STRINGS = {
   job_private_question: [
     'Der Bereich {area} ist privat. {model} läuft nicht sicher lokal: soll die Task trotzdem dorthin?',
     'The area {area} is private. {model} is not known to run locally: shall the task go there anyway?'],
-  job_settings: ['Einstellungen der Aufträge', 'Settings of the jobs'],
   jobs_accept: ['Aufträge von Apps der Familie annehmen', 'Take jobs from the apps of the family'],
   private_areas: ['Private Bereiche:', 'Private areas:'],
   private_areas_placeholder: ['Bereiche, durch Komma getrennt', 'areas, separated by commas'],
@@ -142,13 +119,6 @@ const STRINGS = {
       'ai-desktop keine Aufträge an, und nur lokale Modelle antworten.',
     'config.json cannot be read (is another program holding it?). Until it can, ai-desktop takes ' +
       'no jobs, and only local models answer.'],
-  settings_reset: [
-    'config.json war ungültig und liegt jetzt als {file} im Konfigurationsordner. Trage deine eigenen ' +
-      'Modelle neu ein, dann unten die privaten Bereiche. Bis du sie speicherst, gilt alles als privat, ' +
-      'nur lokale Modelle antworten.',
-    'config.json was not valid and is now {file} in the configuration folder. Add your own models ' +
-      'again, then your private areas below. Until you save them, all counts as private, only local models answer.'],
-  settings_confirm: ['Auftragseinstellungen speichern', 'Save job settings'],
   login_title: ['Nicht angemeldet', 'Not logged in'],
   login_hint: [
     'Öffne das Dashboard über das Tray-Symbol von ai-desktop, die Kachel im Hub, ai-desktop open, ' +
@@ -156,8 +126,6 @@ const STRINGS = {
       'die alte Anmeldung nicht mehr.',
     'Open the dashboard from the tray icon of ai-desktop, its tile in the hub, ai-desktop open, the link ' +
       'in its console (Dashboard: …#ticket=…) or a job; after ai-desktop started again, the old login no longer holds.'],
-  job_meta: ['{task_id} · Bereich {area} · aus {source} · Art {kind}', '{task_id} · area {area} · from {source} · kind {kind}'],
-  job_private: [' · privat', ' · private'],
   job_status_prefilled: ['Vorbefüllt: nichts läuft, bis du ausführst.', 'Prefilled: nothing runs until you run it.'],
   job_status_needs_confirmation: ['Wartet auf deine Antwort (privater Bereich).', 'Waits for your answer (private area).'],
   job_status_running: ['Läuft...', 'Running...'],
@@ -186,39 +154,115 @@ const STRINGS = {
   image_none: ['Kein Bild: ', 'No picture: '],
   image_unreadable: ['Bild nicht lesbar: ', 'Picture not readable: '],
   image_mismatch: ['Format oder Größe passt nicht zum Auftrag.', 'its format or size is not that of the job.'],
-};
-
-// The first language the browser asks for that the page has; English when it asks for neither.
-function pickLanguage(languages) {
-  for (const tag of languages || []) {
-    const base = String(tag).toLowerCase().split('-')[0];
-    if (LANGUAGES.includes(base)) return base;
-  }
-  return 'en';
-}
-
-const LANG = pickLanguage(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
-// Numbers, dates and times in the form of that language.
-const LOCALE = LANG === 'de' ? 'de-AT' : 'en-GB';
-
-// t('key', { name: value }) fills {name} in the text; the values are plain text, never HTML.
-function t(key, values) {
-  if (!STRINGS[key]) throw new Error(`no text ${key}`);
-  const text = STRINGS[key][LANGUAGES.indexOf(LANG)];
-  return values ? text.replace(/\{(\w+)\}/g, (whole, name) => (name in values ? String(values[name]) : whole)) : text;
-}
-
-// Fill the keys of the page. Called once, before app.js reads or writes any of these elements.
-function translatePage(root) {
-  document.documentElement.lang = LANG;
-  root.querySelectorAll('[data-i18n]').forEach((el) => {
-    el.textContent = t(el.dataset.i18n);
-  });
-  for (const attr of ['placeholder', 'aria-label', 'title']) {
-    root.querySelectorAll(`[data-i18n-${attr}]`).forEach((el) => {
-      el.setAttribute(attr, t(el.getAttribute(`data-i18n-${attr}`)));
-    });
-  }
-}
-
-translatePage(document);
+  // the frame
+  app_name: ['KI', 'ai'],
+  work: ['Arbeit', 'Work'],
+  system: ['System', 'System'],
+  options: ['Optionen', 'Options'],
+  new_question: ['Neue Frage', 'New question'],
+  work_tabs: ['Geöffnete Arbeit', 'Opened work'],
+  usage_tabs: ['Ansichten der Nutzung', 'Views of the usage'],
+  system_tabs: ['Ansichten des Systems', 'Views of the system'],
+  overview: ['Übersicht', 'Overview'],
+  events: ['Ereignisse', 'Events'],
+  filter: ['Filter', 'Filter'],
+  provider: ['Provider', 'Provider'],
+  details: ['Details', 'Details'],
+  // the list of the work
+  needs_you: ['Braucht dich', 'Needs you'],
+  now_running: ['Läuft', 'Running'],
+  planned: ['Geplant', 'Planned'],
+  ended: ['Beendet', 'Ended'],
+  needs_empty: ['Nichts wartet auf dich.', 'Nothing waits for you.'],
+  running_empty: ['Gerade läuft nichts.', 'Nothing runs right now.'],
+  planned_empty: ['Kein geplanter Lauf.', 'No scheduled run.'],
+  ended_empty: ['Noch nichts beendet, seit ai-desktop läuft.', 'Nothing ended since ai-desktop started.'],
+  jobs_hint: [
+    'Aufträge kommen aus tasks-desktop und tasks.nvim: dort eine Task übergeben.',
+    'Jobs come from tasks-desktop and tasks.nvim: hand over a task there.'],
+  kind_branch: ['Branch', 'Branch'],
+  s_new: ['Neuer geplanter Lauf', 'New scheduled run'],
+  image_waits: ['Bild wartet auf dich', 'picture waits for you'],
+  job_arrived: ['Neuer Auftrag: {title}', 'New job: {title}'],
+  private_job: ['Privater Auftrag', 'Private job'],
+  // a job
+  job: ['Auftrag', 'Job'],
+  result: ['Ergebnis', 'Result'],
+  no_result: ['Noch kein Ergebnis.', 'No result yet.'],
+  run_details: ['Lauf', 'Run'],
+  d_model: ['Modell', 'Model'],
+  d_runner: ['Läuft als', 'Runs as'],
+  d_area: ['Bereich', 'Area'],
+  d_source: ['Von', 'From'],
+  d_kind: ['Art', 'Kind'],
+  d_task: ['Task', 'Task'],
+  d_created: ['Angelegt', 'Created'],
+  d_repo: ['Repository', 'Repository'],
+  d_branch: ['Branch', 'Branch'],
+  d_when: ['Letzter Commit', 'Last commit'],
+  d_commits: ['Commits', 'Commits'],
+  d_next: ['Nächster Lauf', 'Next run'],
+  d_month: ['Dieser Monat', 'This month'],
+  is_private: ['privat', 'private'],
+  kept_branch: ['Behaltener Branch', 'Kept branch'],
+  kept_branch_none: [
+    'Keiner. Ein Lauf behält einen, wenn er Commits hinterlässt, die auf keinem Remote sind.',
+    'None. A run keeps one when it leaves commits that are on no remote.'],
+  kept_branch_hint: [
+    'Commits eines beendeten Auftrags. Der Branch bleibt, bis du ihn übernimmst oder verwirfst.',
+    'Commits of an ended job. The branch stays until you take it over or discard it.'],
+  runs: ['Läufe', 'Runs'],
+  no_runs: ['Noch kein Lauf.', 'No run yet.'],
+  s_name: ['Name', 'Name'],
+  s_prompt: ['Prompt', 'Prompt'],
+  // asking
+  ask_hint: [
+    'Der Anfang des Namens wählt das Backend: gpt-, o1-, o3- → OpenAI, claude- → Anthropic, gemini- → Gemini. ' +
+      'Alles andere oder ein leeres Feld → lokales Ollama.',
+    'The start of the name picks the backend: gpt-, o1-, o3- → OpenAI, claude- → Anthropic, gemini- → Gemini. ' +
+      'Anything else or an empty field → local Ollama.'],
+  ask_hint_label: ['Welches Modell antwortet?', 'Which model answers?'],
+  answer: ['Antwort', 'Answer'],
+  // the status bar and the system
+  connection: ['Verbindung', 'Connection'],
+  loading: ['lädt …', 'loading …'],
+  backends: ['Backends', 'Backends'],
+  backends_ready: ['{n} bereit', '{n} ready'],
+  backends_failed: ['{n} mit Fehler', '{n} with an error'],
+  backend_ok: ['bereit', 'ready'],
+  backend_none: ['kein Key hinterlegt', 'no key stored'],
+  running_count: ['{n} läuft', '{n} running'],
+  running_label: ['Aufträge', 'Jobs'],
+  rule_short_none: ['jedes erlaubt', 'any allowed'],
+  rule_short_unreadable: ['Vorgabe nicht lesbar', 'rule not readable'],
+  cost_today: ['Heute', 'Today'],
+  help: ['Tasten und Hilfe', 'Keys and help'],
+  help_f6: ['F6: zum nächsten Teil des Fensters, Umschalt+F6 zurück', 'F6: to the next part of the window, Shift+F6 back'],
+  help_tabs: [
+    'Pfeiltasten in der Reiterleiste: von Reiter zu Reiter; Entf schließt einen angehefteten',
+    'Arrow keys in the tab bar: from tab to tab; Delete closes a pinned one'],
+  help_escape: ['Escape: schließt eine Schublade oder ein kleines Fenster', 'Escape: closes a drawer or a small window'],
+  hint_region: ['Hinweis', 'Hint'],
+  usage_note: [
+    'Nur Metadaten (usage.jsonl im Konfigurationsordner), nie Prompt- oder Antworttext.',
+    'Metadata only (usage.jsonl in the config folder), never the text of a prompt or an answer.'],
+  by_provider: ['Nach Provider', 'By provider'],
+  total: ['Gesamt', 'Total'],
+  time: ['Zeit', 'Time'],
+  state: ['Status', 'State'],
+  duration: ['Dauer', 'Duration'],
+  source: ['Quelle', 'Source'],
+  tokens_in_out: ['Tokens (hin/zurück)', 'Tokens (in/out)'],
+  machines_none: ['Keine: testing.nvim ist auf diesem Rechner nicht zu finden.', 'None: testing.nvim is not found on this machine.'],
+  // the options
+  o_jobs: ['Aufträge', 'Jobs'],
+  o_schedule: ['Zeitplan', 'Schedule'],
+  settings_reset: [
+    'config.json war ungültig und liegt jetzt als {file} im Konfigurationsordner. Trage deine eigenen ' +
+      'Modelle neu ein, dann in den Optionen die privaten Bereiche. Bis du sie speicherst, gilt alles als privat, ' +
+      'nur lokale Modelle antworten.',
+    'config.json was not valid and is now {file} in the configuration folder. Add your own models ' +
+      'again, then your private areas in the options. Until you save them, all counts as private, only local models answer.'],
+  settings_enter: ['Private Bereiche eintragen', 'Enter the private areas'],
+  settings_confirm: ['Auftragseinstellungen speichern', 'Save job settings'],
+} as const satisfies Record<string, readonly [string, string]>;

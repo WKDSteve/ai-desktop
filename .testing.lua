@@ -68,7 +68,18 @@ return {
         "lint-ps1-changed",
       },
       full = { "quick", "lint-ps1", "vendor", "configure", "build", "ctest", "api-test" },
-      browser = { "vendor", "configure", "build", "e2e-install", "lint-css", "e2e" },
+      browser = {
+        "ui-install",
+        "ui-check",
+        "ui-test",
+        "ui-build",
+        "vendor",
+        "configure",
+        "build",
+        "e2e-install",
+        "lint-css",
+        "e2e",
+      },
     },
     steps = {
       ["tools-test"] = {
@@ -81,9 +92,9 @@ return {
           "python",
           "tools/check-color-literals.py",
           "--root",
-          "dashboard",
+          "ui/src",
           "--tokens",
-          "dashboard/palette.css",
+          "ui/src/palette.css",
         },
         timeout = "2m",
       },
@@ -124,6 +135,14 @@ return {
       ctest = { run = { "ctest", "--test-dir", "build", "--output-on-failure" }, timeout = "20m" },
       -- the API tests start build/ai-desktop.exe (tests/helpers/server.mjs) and end it with the test
       ["api-test"] = { run = { "node", "--test", "tests/*.test.mjs" }, timeout = "20m" },
+      -- the sources of the dashboard; the build writes dashboard/, and a difference to what is checked in is an error
+      ["ui-install"] = {
+        run = { pnpm, "--dir", "ui", "install", "--frozen-lockfile", "--prefer-offline" },
+        timeout = "10m",
+      },
+      ["ui-check"] = { run = { pnpm, "--dir", "ui", "check" }, timeout = "5m" },
+      ["ui-test"] = { run = { pnpm, "--dir", "ui", "test" }, timeout = "2m" },
+      ["ui-build"] = { run = { "node", "ui/check-build.mjs" }, timeout = "5m" },
       ["e2e-install"] = {
         run = { pnpm, "--dir", "e2e", "install", "--frozen-lockfile", "--prefer-offline" },
         timeout = "10m",

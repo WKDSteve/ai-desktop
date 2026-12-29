@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
+import { openOptions, row, status } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The login of the dashboard (src/session.hpp): a ticket in the address becomes a session token in localStorage, and
@@ -18,7 +19,7 @@ test('without a ticket the page says how to log in, and reads no settings', asyn
   const banner = page.getByRole('alert').filter({ hasText: 'Not logged in' });
   await expect(banner).toBeVisible();
   await expect(banner).toContainText('#ticket=');
-  await expect(page.locator('#sse-status')).not.toHaveText('Connected');
+  await expect(status(page, 'connection')).not.toContainText('Connected');
   const results = await new AxeBuilder({ page }).include('#login-banner').analyze();
   expect(results.violations).toEqual([]);
 });
@@ -30,15 +31,15 @@ test('a ticket logs the page in and leaves the address; the token outlives a rel
   });
   const id = created.json.job_id;
   await page.goto(await server.dashboardUrl(`job=${id}`));
-  await expect(page.locator('#sse-status')).toHaveText('Connected');
+  await expect(status(page, 'connection')).toContainText('Connected');
   await expect(page.locator('#login-banner')).toBeHidden();
   expect(new URL(page.url()).hash).toBe(`#job=${id}`);
-  await expect(page.locator(`[data-job="${id}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect(row(page, id)).toHaveAttribute('aria-current', 'true');
   const token = await page.evaluate(() => localStorage.getItem('ai-desktop.session'));
   expect(token).toMatch(/^[0-9a-f]{64}$/);
 
   await page.reload();
-  await expect(page.locator('#sse-status')).toHaveText('Connected');
+  await expect(status(page, 'connection')).toContainText('Connected');
   await expect(page.locator('#login-banner')).toBeHidden();
 });
 
@@ -54,8 +55,9 @@ test('a new ticket for a page with a token of an earlier start reads everything 
   await expect(page.getByRole('alert').filter({ hasText: 'Not logged in' })).toBeVisible();
   await page.goto(await server.dashboardUrl());
   await expect(page.locator('#login-banner')).toBeHidden();
+  await openOptions(page, 'Jobs');
   await expect(page.locator('#private-areas')).toHaveValue('login-area');
-  await expect(page.locator('#sse-status')).toHaveText('Connected');
+  await expect(status(page, 'connection')).toContainText('Connected');
   await server.put('/settings', { private_areas: null });
 });
 

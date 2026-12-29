@@ -1,8 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
+import { goTo, rows, violations } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
-// The "Kept branches" tile (GET /jobs/branches): what a branch says, how to take it over, and that discarding asks
+// A kept branch in the list of the work (GET /jobs/branches): what a branch says, how to take it over, and that discarding asks
 // first. The routes themselves are tested in tests/agent-worktree.test.mjs.
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
 
@@ -35,18 +35,21 @@ async function open(page, branches) {
 
 test('a branch says what it holds and how to take it over; discarding asks first', async ({ page }) => {
   const asked = await open(page, [branch(1, 2), branch(2, 0)]);
-  const rows = page.locator('#branches-list li');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText('demo app · <b>work 1</b>');
-  await expect(rows.first()).toContainText('2 commit(s) on no remote');
-  await expect(rows.nth(1)).toContainText('on a remote by now');
-  await rows.first().getByText('How to take it over').click();
-  await expect(rows.first().locator('code')).toHaveText([
+  const kept = rows(page, 'branch');
+  await expect(kept).toHaveCount(2);
+  await expect(kept.first()).toContainText('<b>work 1</b>');
+  await expect(kept.first()).toContainText('demo app');
+  await expect(kept.first()).toContainText('2 commit(s) on no remote');
+  await expect(kept.nth(1)).toContainText('on a remote by now');
+  await kept.first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('<b>work 1</b>');
+  await expect(page.locator('#branch-meta')).toContainText('ai-desktop/job-0123456789abcdef-1');
+  await expect(page.getByRole('region', { name: 'How to take it over' }).locator('code')).toHaveText([
     'git -C "E:/repos/demo app" push origin ai-desktop/job-0123456789abcdef-1:main',
     'git -C "E:/repos/demo app" cherry-pick origin/main..ai-desktop/job-0123456789abcdef-1',
   ]);
 
-  const discard = page.getByRole('button', { name: 'Discard ai-desktop/job-0123456789abcdef-1 in demo app' });
+  const discard = page.locator('#branch-discard');
   const dialog = page.getByRole('dialog', { name: 'Discard the branch?' });
   await discard.click();
   await expect(dialog).toContainText('with 2 commit(s) that are nowhere else');
@@ -60,7 +63,7 @@ test('a branch says what it holds and how to take it over; discarding asks first
 
   await discard.click();
   await dialog.getByRole('button', { name: 'Discard' }).click();
-  await expect(rows).toHaveCount(1);
+  await expect(kept).toHaveCount(1);
   await expect(page.locator('#branches-status')).toHaveText('ai-desktop/job-0123456789abcdef-1 is deleted.');
   await expect(page.locator('#branches-status')).toBeFocused();
   expect(asked).toEqual([
@@ -70,33 +73,37 @@ test('a branch says what it holds and how to take it over; discarding asks first
 
 test('Escape after a cancelled discard never repeats the earlier answer', async ({ page }) => {
   const asked = await open(page, [branch(1, 1), branch(2, 1)]);
-  const buttons = page.locator('#branches-list button');
-  await buttons.first().click();
+  const discard = page.locator('#branch-discard');
+  await rows(page, 'branch').first().click();
+  await discard.click();
   await page.locator('#branch-dialog').getByRole('button', { name: 'Discard' }).click();
-  await expect(buttons).toHaveCount(1);
-  await buttons.first().click();
+  await expect(rows(page, 'branch')).toHaveCount(1);
+  await rows(page, 'branch').first().click();
+  await discard.click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#branch-dialog')).toBeHidden();
-  await expect(buttons).toHaveCount(1);
+  await expect(rows(page, 'branch')).toHaveCount(1);
   expect(asked).toHaveLength(1);
 });
 
-test('without a kept branch there is no tile', async ({ page }) => {
+test('without a kept branch the list has none, and the address of one says that it is gone', async ({ page }) => {
   await open(page, []);
-  await expect(page.locator('#backends-status')).not.toHaveText(/loading/i);
-  await expect(page.locator('#branches-card')).toBeHidden();
+  await expect(page.getByText('Nothing waits for you.')).toBeVisible();
+  await expect(rows(page, 'branch')).toHaveCount(0);
+  await goTo(page, 'branch=' + encodeURIComponent('E:/repos/demo app ai-desktop/job-0-1'));
+  await expect(page.locator('main')).toContainText('no longer there');
 });
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`the tile and its question have no axe violation, ${colorScheme}`, async ({ page }) => {
+  test(`a branch and its question have no axe violation, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 360, height: 800 });
     await open(page, [branch(1, 2), branch(2, 0)]);
-    await page.getByText('How to take it over').first().click();
-    const check = async () => (await new AxeBuilder({ page }).analyze()).violations.map((v) => [v.id, v.nodes.map((n) => n.html)]);
-    expect(await check()).toEqual([]);
+    await goTo(page, 'branch=' + encodeURIComponent(`${branch(1, 2).repo} ${branch(1, 2).branch}`));
+    await expect(page.locator('#branch-discard')).toBeVisible();
+    expect(await violations(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    await page.locator('#branches-list button').first().click();
-    expect(await check()).toEqual([]);
+    await page.locator('#branch-discard').click();
+    expect(await violations(page)).toEqual([]);
   });
 }
