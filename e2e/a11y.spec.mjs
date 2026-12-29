@@ -3,7 +3,7 @@ import { expect, test } from './load-guard.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // Accessibility of the dashboard (axe), light and dark, against the real binary (build it first, or set
-// AI_DESKTOP_BIN): the page as it loads, with the decision banner shown, and with the pointer on and the focus in the
+// AI_DESKTOP_BIN): the page as it loads, and with the pointer on and the focus in the
 // buttons, since a hover or a focus colour of the palette must keep its contrast too.
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'];
 
@@ -40,18 +40,6 @@ for (const scheme of ['light', 'dark']) {
       const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       const [r] = bg.match(/\d+/g).map(Number);
       expect(scheme === 'light' ? r > 200 : r < 60, `body ${bg} in ${scheme}`).toBe(true);
-      expect(await violations(page)).toEqual([]);
-    });
-
-    test('with the decision banner shown', async ({ page }) => {
-      await open(page);
-      await page.evaluate(() => {
-        document.getElementById('decision-text').textContent = 'rm -rf build/ ausführen?';
-        document.getElementById('decision-banner').classList.add('visible');
-      });
-      await expect(page.getByRole('button', { name: /Erlauben/ })).toBeVisible();
-      expect(await violations(page)).toEqual([]);
-      await page.getByRole('button', { name: /Ablehnen/ }).hover();
       expect(await violations(page)).toEqual([]);
     });
 

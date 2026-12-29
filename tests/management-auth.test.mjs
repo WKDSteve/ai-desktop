@@ -54,7 +54,6 @@ describe("the management API wants a proof", () => {
     ["POST", "/model-rule/preview", { text: "nur lokal" }],
     ["GET", "/jobs/branches", undefined],
     ["POST", "/jobs/branches/discard", { repo: "x", branch: "ai-desktop/job-0-1", tip: "0" }],
-    ["POST", "/decision", { id: "1", answer: "allow" }],
   ];
 
   it("refuses every such route without a proof, and with the dashboard's Origin alone", async () => {

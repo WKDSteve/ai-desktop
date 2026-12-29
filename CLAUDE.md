@@ -43,7 +43,7 @@ Conventional subjects (`feat(scope): ...`, `test(...)`, `fix(...)`), a body that
   against `keepWhen`/`dropWhen`. `pnpm lint:legacy` (in `e2e/`, job `dashboard`) is the gate on new findings, with the
   exact version of `e2e/package.json`; a finding that stays gets an entry with its reason in `e2e/lint/legacy-kept.json`.
   Raise the version in a commit of its own and go through what its new rules find.
-- Known findings: none open. The log's scrollbar uses `scrollbar-width`/`scrollbar-color` (no `::-webkit-scrollbar`), and
+- Known findings: none open. No scrollbar is styled (no `::-webkit-scrollbar`), and
   the prompt is a `<textarea>` with no Enter handler (Enter inserts a newline, there is no submit-on-Enter to make
   IME-safe). A submit on Enter added later must ignore `event.isComposing`.
 - Rules: the maintainer's ruleset for the web platform (private, so not named or cited here by id).

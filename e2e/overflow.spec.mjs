@@ -16,9 +16,9 @@ test.afterAll(async () => {
 const JOB_ID = '0123456789abcdef';
 const LONG = 'x'.repeat(300);
 
-async function mockPage(page, { events, usageEvents, providers, jobs }) {
+async function mockPage(page, { usageEvents, providers, jobs }) {
   await page.route(/\/events$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'text/event-stream', body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') }));
+    route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }));
   await page.route(/\/usage\?/, (route) =>
     route.fulfill({ json: { totals: {}, by_provider: providers, events: usageEvents } }));
   await page.route(/\/jobs$/, (route) => route.fulfill({ json: { jobs } }));
@@ -33,29 +33,22 @@ test('long unbreakable text stays inside the page', async ({ page }) => {
     markdown: 'm', model: LONG, output: '', runner: 'model', private: true,
   };
   await mockPage(page, {
-    events: [
-      { type: 'agent_status', agent: 'Planner', message: LONG },
-      { type: 'decision_point', agent: 'Executor', message: LONG, ts: 'a' },
-    ],
     providers: { [LONG]: { requests: 1, prompt_tokens: 2, completion_tokens: 3, cost_usd: 0.1 } },
     usageEvents: [{ ts: '2026-11-22T10:00:00Z', ok: true, provider: LONG, model: LONG, stream: false,
                     prompt_tokens: 1, completion_tokens: 2, duration_ms: 5, source: LONG }],
     jobs: [job],
   });
   await page.goto((await server.dashboardUrl()).replace(/#.*/, '') + `#job=${JOB_ID}`);
-  await expect(page.locator('#decision-banner')).toBeVisible();
   await expect(page.locator('#job-confirm-text')).toContainText(LONG);
   await expect(page.locator('#usage-events .usage-event')).toHaveCount(1);
-  await expect(page.locator('#log .log-line')).not.toHaveCount(0);
 
   const overflow = await page.evaluate(() => {
     const wide = (el) => el.scrollWidth - el.clientWidth;
-    const probes = ['#msg-Planner', '#decision-text', '#job-meta', '#job-confirm-text', '#log .log-msg',
-                    '#usage-events .usage-event', '#usage-by-provider td'];
+    const probes = ['#job-meta', '#job-confirm-text', '#usage-events .usage-event', '#usage-by-provider td'];
     return {
       page: document.documentElement.scrollWidth - window.innerWidth,
       boxes: probes.map((sel) => [sel, wide(document.querySelector(sel))]),
-      cards: [...document.querySelectorAll('.card, #decision-banner')].map((el) => wide(el)),
+      cards: [...document.querySelectorAll('.card')].map((el) => wide(el)),
       // what reaches past the right edge of the window (for the failure message)
       past: [...document.querySelectorAll('body *')]
         .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
@@ -68,7 +61,7 @@ test('long unbreakable text stays inside the page', async ({ page }) => {
 });
 
 // A phone is about 360 px wide: the page must not scroll sideways there, with nothing on it and with every card filled
-// (a decision, a job with a long error, usage rows with long names).
+// (a job with a long error, usage rows with long names).
 test.describe('at the width of a phone', () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
@@ -82,7 +75,7 @@ test.describe('at the width of a phone', () => {
   }
 
   test('the empty page does not scroll sideways', async ({ page }) => {
-    await mockPage(page, { events: [], providers: {}, usageEvents: [], jobs: [] });
+    await mockPage(page, { providers: {}, usageEvents: [], jobs: [] });
     await page.goto(await server.dashboardUrl());
     await expect(page.locator('#usage-events')).toHaveText('No events in the chosen period.');
     const { extra, past } = await sideways(page);
@@ -95,28 +88,22 @@ test.describe('at the width of a phone', () => {
       markdown: 'm', model: LONG, output: '', runner: 'model', private: true,
     };
     await mockPage(page, {
-      events: [{ type: 'decision_point', agent: 'Executor', message: LONG, ts: 'a' }],
       providers: { [LONG]: { requests: 1, prompt_tokens: 2, completion_tokens: 3, cost_usd: 0.1 } },
       usageEvents: [{ ts: '2026-11-22T10:00:00Z', ok: true, provider: LONG, model: LONG, stream: false,
                       prompt_tokens: 1, completion_tokens: 2, duration_ms: 5, source: LONG }],
       jobs: [job],
     });
     await page.goto((await server.dashboardUrl()).replace(/#.*/, '') + `#job=${JOB_ID}`);
-    await expect(page.locator('#decision-banner')).toBeVisible();
-    await expect(page.locator('#usage-events .usage-event')).toHaveCount(1);
+      await expect(page.locator('#usage-events .usage-event')).toHaveCount(1);
     const { extra, past } = await sideways(page);
     expect(extra, past.join(' ')).toBeLessThanOrEqual(0);
   });
 
-  test('the cards and the figures of the usage stand in one column', async ({ page }) => {
-    await mockPage(page, { events: [], providers: {}, usageEvents: [], jobs: [] });
+  test('the figures of the usage stand in two columns at most', async ({ page }) => {
+    await mockPage(page, { providers: {}, usageEvents: [], jobs: [] });
     await page.goto(await server.dashboardUrl());
-    const columns = await page.evaluate(() => ({
-      cards: getComputedStyle(document.querySelector('.grid')).gridTemplateColumns.split(' ').length,
-      kpis: getComputedStyle(document.querySelector('.usage-kpis')).gridTemplateColumns.split(' ').length,
-    }));
-    expect(columns.cards).toBe(1);
-    expect(columns.kpis).toBeLessThanOrEqual(2);
+    const kpis = await page.locator('.usage-kpis').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    expect(kpis).toBeLessThanOrEqual(2);
   });
 });
 
@@ -125,7 +112,7 @@ test('a failed job status with a long error stays inside its box', async ({ page
     id: JOB_ID, title: 'T', source: 'tasks-desktop', kind: 'plan', status: 'failed', error: LONG, task_id: 'a/b', area: 'a',
     markdown: 'm', model: '', output: '', runner: 'model', private: false,
   };
-  await mockPage(page, { events: [], providers: {}, usageEvents: [], jobs: [job] });
+  await mockPage(page, { providers: {}, usageEvents: [], jobs: [job] });
   await page.goto((await server.dashboardUrl()).replace(/#.*/, '') + `#job=${JOB_ID}`);
   await expect(page.locator('#job-status')).toContainText(LONG);
   const extra = await page.locator('#job-status').evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -133,19 +120,8 @@ test('a failed job status with a long error stays inside its box', async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test('an empty usage list and an empty log say so', async ({ page }) => {
-  await mockPage(page, { events: [], providers: {}, usageEvents: [], jobs: [] });
-  await page.route(/\/events$/, (route) => route.fulfill({ status: 500, body: 'no' })); // no line in the log
+test('an empty usage list says so', async ({ page }) => {
+  await mockPage(page, { providers: {}, usageEvents: [], jobs: [] });
   await page.goto(await server.dashboardUrl());
   await expect(page.locator('#usage-events')).toHaveText('No events in the chosen period.');
-  await expect(page.locator('#log')).toContainText('No entries yet.');
-  await expect(page.locator('#log-empty')).toBeVisible();
-});
-
-test('the log hides its empty note with the first line', async ({ page }) => {
-  await mockPage(page, { events: [{ type: 'agent_status', agent: 'Planner', message: 'hello' }], providers: {}, usageEvents: [], jobs: [] });
-  await page.goto(await server.dashboardUrl());
-  await expect(page.locator('#log-empty')).toHaveCount(1); // the note exists (a missing element would be "hidden" too)
-  await expect(page.locator('#log .log-line')).not.toHaveCount(0);
-  await expect(page.locator('#log-empty')).toBeHidden();
 });

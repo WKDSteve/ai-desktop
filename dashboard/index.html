@@ -35,16 +35,6 @@
   <p id="settings-notice-text"></p>
   <button class="btn btn-muted" id="settings-confirm" data-on-click="saveJobSettings" data-arg="confirm" data-i18n="settings_confirm"></button>
 </div>
-<!-- Decision Banner (Hard Stop) -->
-<div id="decision-banner">
-  <h2 data-i18n="decision_title"></h2>
-  <div id="decision-text"></div>
-  <div class="actions">
-    <button class="btn btn-green" data-on-click="sendDecision" data-arg="allow" data-i18n="allow"></button>
-    <button class="btn btn-red" data-on-click="sendDecision" data-arg="deny" data-i18n="deny"></button>
-  </div>
-</div>
-
 <!-- The general rule about AI models (docs/MODEL-RULE.md). -->
 <form class="card" id="rule-form">
   <h2 data-i18n="rule_title"></h2>
@@ -56,48 +46,20 @@
   <p class="small muted" data-i18n="rule_hint"></p>
 </form>
 
-<div class="grid">
-  <!-- Agents -->
-  <div class="card">
-    <h2 data-i18n="agents"></h2>
-    <div class="agent">
-      <div class="dot" id="dot-Planner"></div>
-      <div>
-        <div class="agent-name" data-i18n="agent_planner"></div>
-        <div class="agent-msg" id="msg-Planner">—</div>
-      </div>
-    </div>
-    <div class="agent">
-      <div class="dot" id="dot-Executor"></div>
-      <div>
-        <div class="agent-name" data-i18n="agent_executor"></div>
-        <div class="agent-msg" id="msg-Executor">—</div>
-      </div>
-    </div>
-    <div class="agent">
-      <div class="dot" id="dot-human"></div>
-      <div>
-        <div class="agent-name" data-i18n="agent_human"></div>
-        <div class="agent-msg" id="msg-human" data-i18n="ready"></div>
-      </div>
-    </div>
+<!-- System -->
+<div class="card">
+  <h2>System</h2>
+  <!-- Only what the page checks; a badge turns green when its check passed (app.js). -->
+  <div class="status-row">
+    <span class="badge badge-idle" id="sse-badge" translate="no">SSE</span>
+    <span id="sse-status" class="muted" data-i18n="connecting"></span>
   </div>
-
-  <!-- System -->
-  <div class="card">
-    <h2>System</h2>
-    <!-- Only what the page checks; a badge turns green when its check passed (app.js). -->
-    <div class="status-row">
-      <span class="badge badge-idle" id="sse-badge" translate="no">SSE</span>
-      <span id="sse-status" class="muted" data-i18n="connecting"></span>
-    </div>
-    <div class="status-row">
-      <span class="badge badge-idle" id="backends-badge" translate="no">Backends</span>
-      <span id="backends-status" class="muted" data-i18n="loading"></span>
-    </div>
-    <!-- A backend whose model listing failed (a rejected key, Ollama down): the reason, one line each (app.js). -->
-    <div id="backends-errors" class="backend-errors" role="status" hidden></div>
+  <div class="status-row">
+    <span class="badge badge-idle" id="backends-badge" translate="no">Backends</span>
+    <span id="backends-status" class="muted" data-i18n="loading"></span>
   </div>
+  <!-- A backend whose model listing failed (a rejected key, Ollama down): the reason, one line each (app.js). -->
+  <div id="backends-errors" class="backend-errors" role="status" hidden></div>
 </div>
 
 <!-- Jobs: tasks the apps of the family handed over (POST /jobs, docs/JOBS.md). A prefilled job waits here with its text;
@@ -272,15 +234,6 @@
   <h2 data-i18n="recent_events"></h2>
   <div id="usage-events" role="group" tabindex="0" data-i18n-aria-label="recent_events"></div>
   <div id="usage-status"></div>
-</div>
-
-<!-- Live-Log -->
-<div class="card">
-  <h2 data-i18n="live_log"></h2>
-  <div id="log">
-    <!-- Until the first line: the log is not broken, it is empty (hidden by appendLog). -->
-    <p id="log-empty" class="small muted" data-i18n="log_empty"></p>
-  </div>
 </div>
 </main>
 

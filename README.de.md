@@ -283,8 +283,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 
 | Endpoint | Methode | Zweck |
 |---|---|---|
-| `/events` | GET (SSE) | Dashboard-Events (Agent-Status, Decision-Points) |
-| `/decision` | POST | Human-in-the-Loop-Antwort fürs Dashboard |
+| `/events` | GET (SSE) | Dashboard-Events (ein Auftrag oder zeitgesteuerter Lauf hat sich geändert) |
 | `/health` | GET | Billiger Readiness-Check |
 | `/ask` | POST | Einzelner Prompt → vollständige Antwort (nicht-streamend) |
 | `/ask/stream` | POST | Wie `/ask`, aber als SSE-Token-Stream |
@@ -305,7 +304,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/machines` | GET | Die Rechner des Pools (nur lesen) |
 | `/jobs/branches`, `/jobs/branches/discard` | GET/POST | Die Zweige, die Aufträge hinterlassen haben, und einen wegräumen |
 
-Die Routen mit Wirkung und die, die Aufträge oder Einstellungen lesen (`/events`, `/decision`, `/usage`, `/settings`,
+Die Routen mit Wirkung und die, die Aufträge oder Einstellungen lesen (`/events`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/jobs` außer `POST /jobs`), verlangen `Authorization: Bearer` mit dem
 Kontroll-Geheimnis oder einem Sitzungs-Token des Dashboards. `/ask`, `/ask/stream` und `/usage/events` verlangen es mit der
 Einstellung `ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); die Vorgabe `warn` beantwortet einen Request ohne Nachweis und

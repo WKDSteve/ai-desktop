@@ -30,6 +30,8 @@ test('the card shows no fixed value of the prototype', async ({ page }) => {
 test('the badges turn green once their check passed', async ({ page }) => {
   await page.goto(await server.dashboardUrl());
   await expect(badge(page, 'SSE')).toHaveClass(/badge-ok/);
+  await expect(page.locator('#sse-label')).toHaveText('Connected');
+  await expect(page.locator('#sse-status')).toHaveText('Connected');
   await expect(badge(page, 'Backends')).toHaveClass(/badge-ok/);
 });
 

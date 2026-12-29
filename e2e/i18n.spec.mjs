@@ -13,7 +13,7 @@ test.afterAll(async () => {
 });
 
 // Words of the German page that must not show on the English one.
-const GERMAN = /Anfragen|Nutzung|Senden|Zeitraum|lädt|Verbinde|Agenten|Erlauben|Ereignisse|Aktualisieren/;
+const GERMAN = /Anfragen|Nutzung|Senden|Zeitraum|lädt|Verbinde|Aufträge|Ereignisse|Aktualisieren/;
 
 async function open(page) {
   await page.goto(await server.dashboardUrl());

@@ -22,7 +22,6 @@ document.title = APP_NAME + ' Dashboard';
 $('app-title').replaceChildren('▸ ', ident(APP_NAME), ' Dashboard');
 // The mark of the app (rule APP-11) is the favicon: the icon generator rewrites only that one inline copy.
 $('app-icon').src = document.querySelector('link[rel="icon"]').href;
-let currentDecisionTs = null;
 
 // localStorage, or nothing where a private window refuses it: the page then works until it is reloaded.
 function recall(key) {
@@ -97,14 +96,6 @@ async function call(method, path, body) {
   return data;
 }
 
-const COLORS = {
-  // Who wrote a line, not how it went: the colours of the app, never those of ok/warn/bad.
-  Planner:  'var(--secondary)',
-  Executor: 'var(--accent)',
-  human:    'var(--tertiary)',
-  SYSTEM:   'var(--muted)',
-};
-
 // Names, identifiers and paths, which a browser's page translation leaves alone.
 function ident(text, tag = 'span', className = '') {
   const node = el(tag, className, String(text));
@@ -119,7 +110,6 @@ const identNodes = (key, values) => t(key).split(/\{(\w+)\}/).map((part, i) => (
 const figure = (text) => el('span', 'tnum', text);
 
 // Both locales show 24 hours by themselves; hour12 would override them.
-const TIME_FORMAT = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat(LOCALE, {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
@@ -133,55 +123,12 @@ function formatTs(value) {
 }
 const MS_FORMAT = new Intl.NumberFormat(LOCALE, { style: 'unit', unit: 'millisecond', unitDisplay: 'short' });
 
-function appendLog(agent, message, color) {
-  const log = $('log');
-  const line = el('div', 'log-line');
-  const who = ident(agent, 'span', 'log-agent');
-  who.style.color = color || COLORS[agent] || 'var(--secondary)';
-  line.append(el('span', 'log-ts', TIME_FORMAT.format(new Date())), who, el('span', 'log-msg', String(message)));
-  $('log-empty').hidden = true;
-  log.appendChild(line);
-  log.scrollTop = log.scrollHeight;
-}
-
-function setAgent(name, message, dotClass) {
-  const dot = $('dot-' + name);
-  const msg = $('msg-' + name);
-  if (dot) dot.className = 'dot ' + (dotClass || 'active');
-  if (msg) msg.textContent = message;
-}
-
 function handleEvent(ev) {
-  if (ev.type === 'agent_status') {
-    setAgent(ev.agent, ev.message, 'active');
-    appendLog(ev.agent, ev.message);
-  }
-
-  if (ev.type === 'decision_point') {
-    currentDecisionTs = ev.ts;
-    $('decision-text').textContent = ev.message;
-    $('decision-banner').classList.add('visible');
-    setAgent(ev.agent, t('waiting_decision'), 'waiting');
-    appendLog('SYSTEM', '⚠ Decision Point: ' + ev.message, 'var(--bad)');
-  }
-
-  if (ev.type === 'decision_answer') {
-    $('decision-banner').classList.remove('visible');
-    setAgent('human', ev.message, 'active');
-    appendLog('human', ev.message);
-  }
-
   // A job came in or changed (its id is the message): a new one is selected, the shown one is read again.
   if (ev.type === 'job') {
     jobChanged(String(ev.message));
   }
   if (ev.type === 'schedule') loadSchedule();
-}
-
-function sendDecision(answer) {
-  call('POST', '/decision', { id: currentDecisionTs, answer }).catch(console.error);
-  $('decision-banner').classList.remove('visible');
-  appendLog('human', t('decision_sent') + answer, 'var(--ok)');
 }
 
 // A badge of the card "System": idle (neutral) until its check, ok or err after it.
@@ -1006,7 +953,6 @@ async function jobChanged(id) {
   const jobs = await loadJobs();
   const job = jobs.find((j) => j.id === id);
   if (isNew && job) {
-    appendLog(job.source, t('job_received') + job.title, 'var(--accent)');
     selectJob(id);
   } else if (id === selectedJob) {
     refreshJob(id, false);
@@ -1199,7 +1145,6 @@ function eventsOpened() {
   say(sseLabel, t('connected'), 'ok');
   say(sseStatus, t('connected'), 'ok');
   setBadge('sse-badge', 'ok');
-  appendLog('SYSTEM', t('dashboard_connected') + APP_NAME, 'var(--accent)');
 }
 
 function eventsLost() {
@@ -1227,7 +1172,7 @@ async function connectEvents() {
 connectEvents();
 
 const ACTIONS = {
-  sendDecision, sendAsk, stopAsk, providerChanged, clearProvider, loadUsage,
+  sendAsk, stopAsk, providerChanged, clearProvider, loadUsage,
   runJob, stopJob, confirmJob, dismissJob, saveJobSettings, answerImage,
   switchSchedule, pickEntry, runEntry, dropEntry,
 };

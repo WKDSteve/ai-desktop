@@ -77,7 +77,6 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"GET", "/usage"},
              {"GET", "/usage/events"},
              {"GET", "/events"},
-             {"POST", "/decision"},
          }) {
         if (!session::needs_proof(method, path)) {
             minitest::fail(__FILE__, __LINE__, std::string(method) + " " + path + " should want a proof");

@@ -21,27 +21,17 @@ h1 { color: var(--accent); font-size: 1.1rem;
      letter-spacing: .08em; text-transform: uppercase; }
 /* A heading that wraps breaks evenly; a browser that does not know the property wraps as it always did. */
 @supports (text-wrap: balance) { h1, .card h2 { text-wrap: balance; } }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;
-        margin-bottom: 1rem; }
 .card { background: var(--surface); border: 1px solid var(--line);
         border-radius: 8px; padding: 1rem; }
-:not(.grid) > .card { margin-bottom: 1rem; }
+.card { margin-bottom: 1rem; }
 .card h2 { font-size: .72rem; color: var(--muted);
            text-transform: uppercase; letter-spacing: .1em;
            margin-bottom: .75rem; }
-.agent { display: flex; align-items: flex-start; gap: .6rem;
-         padding: .5rem 0; border-bottom: 1px solid var(--line); }
-.agent:last-child { border-bottom: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%;
        background: var(--muted); margin-top: 5px; flex-shrink: 0;
        transition: background .3s; }
 .dot.active { background: var(--accent);
               box-shadow: 0 0 6px var(--accent); }
-.dot.waiting { background: var(--warn);
-               box-shadow: 0 0 6px var(--warn); }
-.agent-name { color: var(--secondary); font-weight: 600; font-size: .8rem; }
-.agent-msg  { color: var(--muted); font-size: .78rem; margin-top: .2rem;
-              line-height: 1.4; }
 .status-row { display: flex; gap: .5rem; align-items: center;
               padding: .3rem 0; font-size: .78rem; }
 /* A badge names its state in its word; the colour only goes with it. The tint keeps the text at 4.5:1. */
@@ -53,37 +43,19 @@ h1 { color: var(--accent); font-size: 1.1rem;
 /* Not checked yet: no state colour before the check. */
 .badge-idle { color: var(--muted); }
 
-/* The banners: the login, the settings, and the decision of an agent. */
-#login-banner, #settings-notice, #decision-banner {
+/* The banners: the login and the settings. */
+#login-banner, #settings-notice {
   margin-bottom: 1rem; padding: 1rem; border-radius: 8px;
   background: color-mix(in srgb, var(--warn) 8%, var(--surface)); border: 1px solid var(--warn);
 }
-#login-banner h2, #settings-notice h2, #decision-banner h2 {
+#login-banner h2, #settings-notice h2 {
   font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; margin-bottom: .5rem;
 }
 #settings-confirm { margin-top: .5rem; }
-#decision-banner {
-  display: none;
-  background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border-color: var(--bad);
-  animation: pulse-border 1.5s ease-in-out infinite;
-}
-#decision-banner.visible { display: block; }
-@keyframes pulse-border {
-  0%, 100% { border-color: var(--bad); }
-  50%       { border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #decision-banner { animation: none; }
-}
-#decision-banner h2 { color: var(--bad); }
-#decision-text { color: var(--text); margin-bottom: .75rem;
-                 font-size: .85rem; line-height: 1.5; }
 .btn { border: none; border-radius: 5px; padding: .4rem 1rem;
        font-family: inherit; font-size: .8rem; cursor: pointer;
        transition: background .15s; font-weight: 600; }
-/* Allow and deny keep the meaning colours: the word and the sign (✓, ✗) say it as well. */
-.btn-green { background: var(--ok); color: var(--surface); }
-.btn-green:hover:not(:disabled) { background: color-mix(in oklab, var(--ok) 85%, var(--text)); }
+/* What cannot be undone keeps the colour of its meaning: the word says it as well. */
 .btn-red   { background: var(--bad); color: var(--surface); }
 .btn-red:hover:not(:disabled) { background: color-mix(in oklab, var(--bad) 85%, var(--text)); }
 
@@ -194,25 +166,15 @@ textarea { width: 100%; min-height: 70px; padding: .6rem; }
 .usage-err { color: var(--bad); }
 #usage-status { font-size: .72rem; color: var(--muted); margin-top: .4rem; }
 
-/* Log */
-#log { height: 260px; overflow-y: auto; font-size: .76rem; }
-@supports (scrollbar-width: thin) { #log { scrollbar-width: thin; scrollbar-color: var(--line) var(--surface); } }
-.log-line { padding: .25rem 0; border-bottom: 1px solid var(--surface-2);
-            display: flex; gap: .6rem; line-height: 1.4; }
-.log-ts    { color: var(--muted); flex-shrink: 0; font-size: .7rem;
-             padding-top: .05rem; }
-.log-agent { flex-shrink: 0; min-width: 72px; font-weight: 600;
-             font-size: .74rem; }
-.log-msg   { color: var(--text); }
+.log-ts { color: var(--muted); flex-shrink: 0; font-size: .7rem; padding-top: .05rem; }
 
 /* Digits that change or stand in a column keep one width (a number that updates does not shift its neighbours). */
 .kpi-value, td.num, .log-ts, .tnum { font-variant-numeric: tabular-nums; }
 
 /* Text that comes from outside (an agent's message, a model id, a path, a provider name) has no break opportunity of its
    own and must not widen the page: it breaks anywhere, and a flex item holding it may shrink below its content. */
-.log-msg, .usage-event, .agent-msg, #decision-text, #job-meta, #job-runner, #job-status, #job-image-status, #job-confirm-text,
+.log-msg, .usage-event, #job-meta, #job-runner, #job-status, #job-image-status, #job-confirm-text,
 .usage-table th, .usage-table td { overflow-wrap: anywhere; min-width: 0; }
-.agent > div:last-child { min-width: 0; }
 
 /* Layout helpers that were inline styles (the CSP allows no style attribute). */
 .row     { display: flex; gap: .5rem; align-items: center; }
@@ -224,7 +186,6 @@ textarea { width: 100%; min-height: 70px; padding: .6rem; }
    narrower than 200 px so that it never pushes the page sideways. No separate mobile layout, only no scrolling aside. */
 @media (max-width: 600px) {
   body { padding: 1rem; }
-  .grid { grid-template-columns: minmax(0, 1fr); }
   .usage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   input:not([type]) { min-width: 0; }
   .usage-event { flex-wrap: wrap; }

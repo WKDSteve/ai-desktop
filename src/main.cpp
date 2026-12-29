@@ -632,48 +632,6 @@ void use_utf8_console() {
 }
 
 // ---------------------------------------------------------------------------
-// Simulation agent (a placeholder until a real LLM agent runs). Its texts are
-// English, as the rest of the events are; the agent names are the ids of the
-// dashboard's cards (dot-<agent>, msg-<agent> in dashboard/index.html).
-// ---------------------------------------------------------------------------
-void run_simulation_agent() {
-    using namespace std::chrono_literals;
-
-    // A sleep that ends when the server does: `ai-desktop stop` must not wait for the rest of the story.
-    const auto nap = [](std::chrono::seconds length) {
-        const auto until = std::chrono::steady_clock::now() + length;
-        while (running && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(100ms);
-        }
-        return running.load();
-    };
-
-    if (!nap(1s)) return;
-    push_event("agent_status", "Planner",
-               "ai-desktop started — looking at the project structure...");
-
-    if (!nap(3s)) return;
-    push_event("agent_status", "Planner",
-               "Project structure found: src/, agents/, containers/");
-
-    if (!nap(2s)) return;
-    push_event("agent_status", "Executor",
-               "Checking for a container runtime (Podman)...");
-
-    if (!nap(2s)) return;
-    push_event("agent_status", "Executor",
-               "Podman rootless available — ready for a sandbox");
-
-    if (!nap(2s)) return;
-    push_event("decision_point", "Planner",
-               "Shall I start the first agent container now?");
-
-    if (!nap(6s)) return;
-    push_event("agent_status", "Executor",
-               "Waiting for the human's decision...");
-}
-
-// ---------------------------------------------------------------------------
 // ai-desktop-tray (Windows): the same server, built for the GUI subsystem, so it has no console window. Its output
 // goes to <config dir>/server.log, an error before the tray icon exists to a message box, and the icon is how it is
 // seen and ended (src/tray.hpp, docs/PROCESSES.md). ai-desktop.exe stays the program of the terminal.
@@ -1103,29 +1061,6 @@ int main(int argc, char** argv) {
         );
     });
 
-    // Decision-Endpoint: Browser schickt hier die Human-Antwort rein
-    svr.Post("/decision", [](const httplib::Request& req,
-                              httplib::Response& res) {
-        auto body = json::parse(req.body, nullptr, false);
-        if (body.is_discarded() || !body.is_object()) {
-            res.status = 400;
-            res.set_content("{\"error\":\"invalid json\"}", "application/json");
-            return;
-        }
-        // The id is the timestamp of the decision point, which the dashboard sends back as the number it got; a
-        // string is taken too. Anything else (or a missing field) is "unknown" instead of an exception (HTTP 500).
-        std::string id  = "unknown";
-        if (body.contains("id") && body["id"].is_string()) {
-            id = body["id"].get<std::string>();
-        } else if (body.contains("id") && body["id"].is_number()) {
-            id = body["id"].dump();
-        }
-        std::string ans = body.contains("answer") && body["answer"].is_string() ? body["answer"].get<std::string>() : "unknown";
-        push_event("decision_answer", "human",
-                   "Decision [" + id + "] -> " + ans);
-        res.set_content("{\"ok\":true}", "application/json");
-    });
-
     // Health-Endpoint: billiger "läuft und kann annehmen"-Check für
     // ai.nvim/andere Clients (Aufgabe A)
     svr.Get("/health", [](const httplib::Request&, httplib::Response& res) {
@@ -1418,15 +1353,11 @@ int main(int argc, char** argv) {
     if (!background) ai_desktop::foreground::show_dashboard(g_port);
 #endif
 
-    // Simulations-Agent in eigenem Thread starten
-    std::thread sim(run_simulation_agent);
-
     // HTTP-Server blockiert hier (Ctrl+C beendet, und nimmt hub.json mit).
     bool listen_ok = svr.listen_after_bind();
 
     leave_family();
     running = false;
-    sim.join();
 #ifdef AI_DESKTOP_TRAY
     ai_desktop::tray::stop();
 #endif

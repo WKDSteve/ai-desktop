@@ -218,7 +218,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The dashboard in Chrome against the binary of native (e2e/a11y.spec.mjs and the others): axe in light and dark, with
-  # the decision banner, a hover and a focus, so the colours of the palette keep their contrast.
+  # a hover and a focus, so the colours of the palette keep their contrast.
   dashboard:
     needs: [plan, native]
     if: ${{ fromJSON(needs.plan.outputs.results).dashboard != 'reuse' }}

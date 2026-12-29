@@ -587,7 +587,7 @@ effect, and every route that reads jobs or settings, wants a proof only the pers
 the pre-routing handler of `src/main.cpp` asks for it before any route):
 
 - `/jobs` (all but `POST /jobs`, which wants the control secret itself), `/settings`,
-  `/keys`, `/models/custom`, `/usage` (all but `POST /usage/events`), `/events`, `/decision`;
+  `/keys`, `/models/custom`, `/usage` (all but `POST /usage/events`), `/events`;
 - by the setting `ask_proof`: the routes ai.nvim uses (`POST /ask`, `/ask/stream`, `/usage/events`), see below;
 - open: the files of the dashboard, `/health`, `/models`, `/models/info` and the two routes below.
 

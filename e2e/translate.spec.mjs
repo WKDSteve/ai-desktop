@@ -82,8 +82,4 @@ test('names, identifiers and paths are marked translate=no, the words around the
   expect(await page.locator('#app-title').evaluate((el) => el.translate)).toBe(true);
   expect(await page.locator('#app-title > span').evaluateAll((els) => els.map((el) => [el.textContent, el.translate])))
     .toEqual([['ai', false]]);
-  // the log: the name of the sender is an identifier, the message (a foreign program's text) is not
-  await expect(page.locator('#log .log-line')).not.toHaveCount(0);
-  expect(await page.locator('#log .log-agent').first().evaluate((el) => el.translate)).toBe(false);
-  expect(await page.locator('#log .log-msg').first().evaluate((el) => el.translate)).toBe(true);
 });

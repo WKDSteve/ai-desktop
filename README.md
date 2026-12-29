@@ -312,8 +312,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/events` | GET (SSE) | Dashboard events (agent status, decision points) |
-| `/decision` | POST | Human-in-the-loop answer for the dashboard |
+| `/events` | GET (SSE) | Dashboard events (a job or a scheduled run changed) |
 | `/health` | GET | Cheap readiness check |
 | `/ask` | POST | A single prompt → full answer (non-streaming) |
 | `/ask/stream` | POST | Same as `/ask`, but as an SSE token stream |
@@ -334,7 +333,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/machines` | GET | The computers of the pool (read only) |
 | `/jobs/branches`, `/jobs/branches/discard` | GET/POST | The branches jobs left behind, and putting one away |
 
-The routes with an effect, and those that read jobs or settings (`/events`, `/decision`, `/usage`, `/settings`,
+The routes with an effect, and those that read jobs or settings (`/events`, `/usage`, `/settings`,
 `/keys`, `/models/custom`, `/schedule`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
 control secret or a session token of the dashboard. `/ask`, `/ask/stream` and `/usage/events` want it with the setting
 `ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); the default `warn` answers a request without it and names the route once

@@ -14,7 +14,7 @@ test.afterAll(async () => {
 
 test('figures are tabular, headings balanced', async ({ page }) => {
   await page.route(/\/events$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: {"type":"agent_status","agent":"Planner","message":"hi"}\n\n' }));
+    route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }));
   await page.route(/\/usage\?/, (route) =>
     route.fulfill({
       json: {
@@ -25,9 +25,8 @@ test('figures are tabular, headings balanced', async ({ page }) => {
     }));
   await page.goto(await server.dashboardUrl());
   await expect(page.locator('#usage-events .usage-event')).toHaveCount(1);
-  await expect(page.locator('#log .log-ts')).not.toHaveCount(0);
 
-  for (const selector of ['.kpi-value', '#usage-by-provider td.num', '#log .log-ts', '.usage-event .log-ts', '.usage-event .tnum']) {
+  for (const selector of ['.kpi-value', '#usage-by-provider td.num', '.usage-event .log-ts', '.usage-event .tnum']) {
     const values = await page.locator(selector).evaluateAll((els) => els.map((el) => getComputedStyle(el).fontVariantNumeric));
     expect(values.length, selector).toBeGreaterThan(0);
     for (const value of values) expect(value, selector).toContain('tabular-nums');
