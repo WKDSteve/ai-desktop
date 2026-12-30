@@ -84,7 +84,6 @@
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         router.go({ area: 'work', kind: 'entry', id: NEW_ENTRY });
-        if (shell && shell.width !== 'wide') shell.set('side', false);
       }}>+ {t('s_new')}</a
     >
   </p>

@@ -188,6 +188,53 @@ test('the side bars fold, and stay so over a reload', async ({ page }) => {
   await expect(rows(page, 'job').first()).toBeVisible();
 });
 
+for (const width of [900, 390]) {
+  test(`a drawer closes for whatever is opened, ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const id = await send({ title: 'Under the drawer' });
+    await page.goto(await server.dashboardUrl());
+    await expect(status(page, 'connection')).toContainText('Connected');
+    const side = page.locator('[data-surface="side"]');
+    const main = page.locator('main');
+    const open = async () => {
+      await page.locator('[data-shell-open="side"]').click();
+      await expect(side).toBeVisible();
+      await expect(main).toHaveAttribute('inert');
+    };
+    const isClosed = async () => {
+      await expect(side).toBeHidden();
+      await expect(main).not.toHaveAttribute('inert');
+    };
+
+    await open();
+    await row(page, id).click();
+    await isClosed();
+    await expect(page.locator('#job-markdown')).toBeVisible();
+    // the row of what is open already
+    await open();
+    await row(page, id).click();
+    await isClosed();
+
+    await open();
+    await page.goBack();
+    await isClosed();
+    await expect(page.locator('#ask-prompt')).toBeVisible();
+
+    // the header stays usable beside a drawer, and the question is open already
+    await open();
+    await page.getByRole('button', { name: '+ New question' }).click();
+    await isClosed();
+    await expect(page.locator('#ask-prompt')).toBeFocused();
+
+    await page.locator('#ask-prompt').blur();
+    await open();
+    const next = await send({ title: 'Came in' });
+    await isClosed();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Came in');
+    expect(new URL(page.url()).hash).toBe(`#job=${next}`);
+  });
+}
+
 test('the whole way by keyboard: from the tabs into the job, and the options back out with Escape', async ({ page }) => {
   const id = await send({ title: 'By keyboard' });
   await page.goto(await server.dashboardUrl());

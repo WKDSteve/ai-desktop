@@ -1,6 +1,5 @@
 <script lang="ts">
   // One line of the list of the work: a link, so that it opens in a tab of its own as well.
-  import { shellOf } from 'appkit-ui/shell';
   import Dot from './Dot.svelte';
   import { formatInt, shortTs } from './format.ts';
   import { t, word } from './i18n.ts';
@@ -8,7 +7,6 @@
   import { placeOf, type Item } from './work.ts';
 
   let { item }: { item: Item } = $props();
-  const shell = shellOf();
   const place = $derived(placeOf(item));
   const current = $derived(tabOf(router.place) === tabOf(place));
 
@@ -48,7 +46,6 @@
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     router.go(place);
-    if (shell && shell.width !== 'wide') shell.set('side', false); // the drawer lies over what was chosen
   }
 </script>
 

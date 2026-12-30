@@ -41,15 +41,19 @@ export const tabOf = (place: Place): string => ('id' in place ? `${place.kind}-$
 
 class Router {
   place = $state.raw<Place>(parsePlace(typeof location === 'undefined' ? '' : location.hash));
+  /** How often something was opened, also what is open already: the frame closes its drawer then (App.svelte). */
+  opened = $state(0);
 
   go(place: Place, how: 'push' | 'replace' = 'push'): void {
     const href = hrefOf(place);
     if (href !== location.hash) history[how === 'push' ? 'pushState' : 'replaceState'](null, '', href);
     this.place = place;
+    this.opened++;
   }
   /** Back, Forward, or an address typed or opened into this tab. */
   read(): void {
     this.place = parsePlace(location.hash);
+    this.opened++;
   }
 }
 export const router = new Router();

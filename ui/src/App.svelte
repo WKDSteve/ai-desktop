@@ -82,6 +82,15 @@
     if (tabOf(router.place) === tab) router.go(ASK, 'replace');
   }
 
+  // A drawer lies over the content, which cannot be used meanwhile: whatever is opened, and from wherever (a row, a link
+  // in the facts, Back, a job that came in), closes it. The kit does so for another area only.
+  $effect(() => {
+    if (router.opened === 0) return;
+    untrack(() => {
+      if (shell.drawer !== null) shell.set(shell.drawer, false);
+    });
+  });
+
   async function newQuestion(): Promise<void> {
     router.go(ASK);
     await tick();
