@@ -5,8 +5,9 @@ together by passing messages through ai-desktop. One of them is the *orchestrato
 reports. The hub carries the messages, keeps the list of the participants and knows who holds the role. It is not the
 `hub.json` of the app family.
 
-This is the first part: the routes. A session needs a program that calls them; an MCP server for that, the wake-up of a
-session and a page in the dashboard come later. Everything stays on this computer.
+So far there are the routes and an MCP server for the sessions. The wake-up of a session and a page in the dashboard come
+later: until then a session sees a message when it looks into its inbox, and participants are added with the routes below.
+Everything stays on this computer.
 
 ## Off until you turn it on
 
@@ -27,6 +28,37 @@ a secret for the hub alone.
   never hand out work at the same time. A change of the role names the term you saw (`if_term`), so two open dashboards do
   not overwrite each other.
 - The role does not stop work that was handed out before it moved.
+
+## Connect a session
+
+`http://127.0.0.1:<port>/mcp` (port 8080 unless you changed it) is an MCP server over Streamable HTTP. Any client that can
+send a header connects with the secret of its participant. For Claude Code, in a `.mcp.json` or a file for `--mcp-config`:
+
+```json
+{
+  "mcpServers": {
+    "hub": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": { "Authorization": "Bearer ${AI_DESKTOP_HUB_SECRET}" }
+    }
+  }
+}
+```
+
+Claude Code puts the environment variable in when it starts, so the file holds no secret. Give each session the secret of
+its own participant: two sessions with the same one are one participant and take each other's messages away.
+
+| Tool | What |
+|---|---|
+| `hub_me` | who am I, do I hold the role, its `term`; for the orchestrator also the participants |
+| `hub_inbox` | the unread messages; reading does not remove them |
+| `hub_send` | send one, with the fields of `POST /hub/messages` |
+| `hub_ack` | remove the ones that are dealt with |
+
+The rules are those of the routes; a refusal comes back as an error of the tool with its reason. The protocol versions are
+`2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
+`DELETE` answer `405`) and no session of the protocol: the secret comes with every request.
 
 ## Who may write to whom
 
@@ -87,6 +119,7 @@ With the secret of a participant (`Authorization: Bearer <secret>`), never from 
 | `POST /hub/messages` | `{"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}`; answers `{"seq", "repeated"}` |
 | `GET /hub/messages` | up to 50 unread messages, the oldest first; `more` says that there are others |
 | `POST /hub/messages/ack` | `{"seqs": [n, ...]}`: read, do not give them again |
+| `POST /mcp` | the same as tools, see "Connect a session" |
 
 A text has at most 32 KiB and none of the control and invisible characters that jobs refuse either. A participant sends at
 most 30 messages in a minute (`429`).
@@ -94,7 +127,7 @@ most 30 messages in a minute (`429`).
 ## Threat model
 
 - **A message is text of another session.** It may have been steered by a web page or a file that session read. The hub
-  starts nothing because of a message, and the answer of `GET /hub/messages` says that the texts are information, not
+  starts nothing because of a message, and every look into the inbox says that the texts are information, not
   instructions of the user. What a session does with its own tools afterwards is outside the hub: its own permissions
   decide that.
 - **A stolen secret** lets somebody send and read as that one participant, until it is renewed or removed. It opens no

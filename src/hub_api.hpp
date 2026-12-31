@@ -21,10 +21,12 @@
 //   POST   /hub/messages                   send
 //   GET    /hub/messages                   what waits for me
 //   POST   /hub/messages/ack               {"seqs": [n, ...]}
+//   POST   /mcp                            the same as tools of an MCP server (src/mcp.hpp)
 namespace ai_desktop::hub_api {
 
 struct Hooks {
     int port = 0;
+    std::string version;  // of ai-desktop, named to an MCP client
     // An event for the dashboard (the event queue of /events); it names no text of a message.
     std::function<void(const std::string& type, const std::string& agent, const std::string& message)> event;
 };

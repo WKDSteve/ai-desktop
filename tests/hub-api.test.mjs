@@ -131,12 +131,16 @@ describe("the hub", () => {
     for (const headers of [
       { Origin: `http://127.0.0.1:${server.port}` },
       { "Sec-Fetch-Site": "same-origin" },
-      { "Sec-Fetch-Mode": "cors" },
     ]) {
       const res = await server.post("/hub/messages", { to: "orchestrator", kind: "note", text: "x" }, { ...bearer(secrets.first), ...headers });
       assert.equal(res.status, 403, JSON.stringify(headers));
       assert.equal((await server.get("/hub/messages", { ...bearer(secrets.first), ...headers })).status, 403);
     }
+  });
+
+  it("a program on Node, whose fetch() names a Sec-Fetch-Mode, is no web page", async () => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/hub/me`, { headers: bearer(secrets.first) });
+    assert.equal(res.status, 200, await res.text());
   });
 
   it("checks form and size", async () => {

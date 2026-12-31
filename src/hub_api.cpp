@@ -9,6 +9,7 @@
 #include "config.hpp"
 #include "hub.hpp"
 #include "jobs_api.hpp"
+#include "mcp.hpp"
 #include "session.hpp"
 
 namespace ai_desktop::hub_api {
@@ -42,16 +43,17 @@ bool person(const httplib::Request& req, httplib::Response& res, int port) {
 }
 
 // A participant is a program. A browser always names the page that sent a request, and a page cannot take that away.
+// Sec-Fetch-Mode alone is no browser: the fetch() of Node sends it too, and many clients run on that.
 bool program(const httplib::Request& req, httplib::Response& res, int port) {
     if (!own_host(req, res, port)) return false;
-    if (req.has_header("Origin") || req.has_header("Sec-Fetch-Site") || req.has_header("Sec-Fetch-Mode")) {
+    if (req.has_header("Origin") || req.has_header("Sec-Fetch-Site")) {
         api::send_error(res, 403, "the hub takes no messages from a web page");
         return false;
     }
     return true;
 }
 
-bool parse(const httplib::Request& req, httplib::Response& res, json& body) {
+bool is_json(const httplib::Request& req, httplib::Response& res) {
     if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
         api::send_error(res, 415, "Content-Type must be application/json");
         return false;
@@ -60,6 +62,11 @@ bool parse(const httplib::Request& req, httplib::Response& res, json& body) {
         api::send_error(res, 413, "the body is too large");
         return false;
     }
+    return true;
+}
+
+bool parse(const httplib::Request& req, httplib::Response& res, json& body) {
+    if (!is_json(req, res)) return false;
     body = json::parse(req.body, nullptr, false);
     if (!body.is_object()) {
         api::send_error(res, 400, "the body must be a JSON object");
@@ -168,6 +175,28 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         if (st.ok()) changed("message");
         answer(res, st, 200, out);
     });
+
+    // --- the same for an MCP client ---
+
+    server.Post("/mcp", [port, changed, version = hooks.version](const httplib::Request& req, httplib::Response& res) {
+        if (!program(req, res, port) || !is_json(req, res)) return;
+        const mcp::Reply reply = mcp::handle(*g_hub,
+                                             {req.get_header_value("Authorization"),
+                                              req.get_header_value("MCP-Protocol-Version"),
+                                              req.get_header_value("Mcp-Method"), req.get_header_value("Mcp-Name"), req.body},
+                                             version);
+        if (reply.changed) changed("message");
+        res.set_header("Cache-Control", "no-store");
+        res.status = reply.http;
+        if (!reply.body.is_null()) api::send_json(res, reply.http, reply.body);
+    });
+    // There is no stream to open and no session to end; an older client asks for both and goes on without them.
+    const auto post_only = [](const httplib::Request&, httplib::Response& res) {
+        res.set_header("Allow", "POST");
+        api::send_error(res, 405, "only POST");
+    };
+    server.Get("/mcp", post_only);
+    server.Delete("/mcp", post_only);
 }
 
 }  // namespace ai_desktop::hub_api

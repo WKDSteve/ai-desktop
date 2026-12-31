@@ -323,6 +323,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | Die Vorgabe zu den KI-Modellen, eine Zeile normaler Text (ändern nur mit einer Sitzung des Dashboards; siehe [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
 | `/hub`, `/hub/participants`, `/hub/orchestrator` | GET/PUT/POST/DELETE | Der Hub zwischen Sitzungen verschiedener Konten, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/HUB.md](docs/HUB.md)) |
 | `/hub/me`, `/hub/messages`, `/hub/messages/ack` | GET/POST | Ein Teilnehmer des Hubs liest und schickt Nachrichten (nur mit seinem eigenen Geheimnis, nie aus einer Webseite) |
+| `/mcp` | POST | Dasselbe als MCP-Server: Eine Sitzung von Claude Code oder ein anderer Client verbindet sich mit dem Hub (siehe [docs/HUB.md](docs/HUB.md)) |
 | `/session` | POST | Das Dashboard tauscht das Ticket seiner Adresse gegen ein Sitzungs-Token |
 | `/session/ticket` | POST | Ein Einmal-Ticket für ein Programm mit dem Kontroll-Geheimnis, das das Dashboard öffnet |
 | `/shutdown` | POST | Beendet den Server (`ai-desktop stop`); nur mit dem Kontroll-Geheimnis |
@@ -591,4 +592,4 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
 - Der Hub: Sitzungen verschiedener Konten und Provider schicken sich Nachrichten, eine hat die Rolle, die die Arbeit
-  verteilt. Ab Werk aus, nur auf diesem Rechner, bisher nur die Routen ohne Seite im Dashboard: [docs/HUB.md](docs/HUB.md).
+  verteilt. Ab Werk aus, nur auf diesem Rechner; eine Sitzung verbindet sich über MCP, eine Seite im Dashboard fehlt noch: [docs/HUB.md](docs/HUB.md).

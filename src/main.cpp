@@ -985,6 +985,7 @@ int main(int argc, char** argv) {
     // The hub between sessions of different accounts (docs/HUB.md): off until the person turns it on.
     ai_desktop::hub_api::Hooks hub_hooks;
     hub_hooks.port = g_port;
+    hub_hooks.version = AI_DESKTOP_VERSION;
     hub_hooks.event = push_event;
     ai_desktop::hub_api::register_routes(svr, std::move(hub_hooks));
 

@@ -352,6 +352,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | The rule about AI models, a line of plain text (changed with a session of the dashboard only; see [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
 | `/hub`, `/hub/participants`, `/hub/orchestrator` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
 | `/hub/me`, `/hub/messages`, `/hub/messages/ack` | GET/POST | A participant of the hub reads and sends messages (its own secret only, never from a web page) |
+| `/mcp` | POST | The same as an MCP server: a session of Claude Code or another client connects to the hub (see [docs/HUB.md](docs/HUB.md)) |
 | `/session` | POST | The dashboard trades the ticket of its address for a session token |
 | `/session/ticket` | POST | A one-time ticket for a program with the control secret that opens the dashboard |
 | `/shutdown` | POST | Ends the server (`ai-desktop stop`); the control secret only |
@@ -615,7 +616,7 @@ before the push has to start with `G`; run the tests of the repository between t
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
 - The hub: sessions of different accounts and providers pass messages to each other, one of them holds the role that hands
-  out the work. Off by default, on this computer only, so far the routes without a page in the dashboard:
+  out the work. Off by default, on this computer only; a session connects over MCP, a page in the dashboard is still missing:
   [docs/HUB.md](docs/HUB.md).
 
 <!-- connections:begin (written by the app-icons tool of the workshop; change integrations.json there, not this block) -->

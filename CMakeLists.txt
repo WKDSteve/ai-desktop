@@ -72,6 +72,7 @@ add_library(ai_desktop_server STATIC
     src/hub.cpp        # hashes with OpenSSL, so not in the core
     src/hub_api.cpp
     src/jobs_api.cpp
+    src/mcp.cpp
     src/ollama_client.cpp
     src/openai_client.cpp
     src/anthropic_client.cpp
