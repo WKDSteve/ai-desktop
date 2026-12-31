@@ -9,8 +9,8 @@ with a budget:
 
     python tools/check-dashboard-size.py [--root dashboard]
 
-The budgets are the size when they were set (2026-12-29: 220451 bytes, 71267 gzipped, with the frame of appkit-ui and the
-runtime of Svelte; 94146 and 29734 before, as plain files) plus 5 to 15 %. A change that
+The budgets are the size when they were set (2026-12-31: 252488 bytes, 80852 gzipped, with the two pages of the hub;
+220451 and 71267 before them) plus 5 to 15 %. A change that
 needs more raises the budget in the same commit, with the reason in its message: the number is the decision, and a page
 grows by a few lines at a time unless something keeps count.
 
@@ -24,8 +24,8 @@ import os
 import sys
 
 # Bytes of all files (LF), and of all files gzipped one by one (level 9).
-BUDGET_RAW = 260000
-BUDGET_GZIP = 84000
+BUDGET_RAW = 266000
+BUDGET_GZIP = 85000
 
 
 def sizes(root):
