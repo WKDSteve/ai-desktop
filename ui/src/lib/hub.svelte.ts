@@ -1,5 +1,5 @@
 // The hub between sessions of different accounts (docs/HUB.md): its switches, participants, the role, the last messages.
-import type { Account, Message, Participant, Rule } from './hub.ts';
+import type { Account, Door, Message, Participant, Rule } from './hub.ts';
 import { t } from './i18n.ts';
 import { note, type Note } from './note.ts';
 import { call, CallError, errorText } from './session.svelte.ts';
@@ -8,6 +8,7 @@ interface Overview {
   enabled: boolean;
   log_text: boolean;
   log_error: string;
+  remote: Door;
   orchestrator: string | null;
   term: number;
   /** The one that holds the role is asked to give it to this one. */
@@ -74,8 +75,11 @@ class Hub {
   async set(body: { enabled?: boolean; log_text?: boolean }): Promise<void> {
     await this.#change('PUT', '', body, t('job_settings_saved'));
   }
-  async allowPrivate(id: string, private_ok: boolean): Promise<void> {
-    await this.#change('PUT', '/participants/' + id, { private_ok }, t('job_settings_saved'));
+  async allow(id: string, what: { private_ok: boolean } | { remote_ok: boolean }): Promise<void> {
+    await this.#change('PUT', '/participants/' + id, what, t('job_settings_saved'));
+  }
+  async setDoor(body: { open: boolean; address?: string; port?: number }): Promise<void> {
+    await this.#change('PUT', '/remote', body, t(body.open ? 'door_opened' : 'door_closed'));
   }
   async setStrategy(strategy: string): Promise<void> {
     await this.#change('PUT', '/accounts', { strategy }, t('job_settings_saved'));

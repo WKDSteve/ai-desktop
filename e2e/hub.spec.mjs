@@ -1,6 +1,6 @@
 import { expect, test } from './load-guard.mjs';
 import { sideways, violations } from './places.mjs';
-import { request, startServer } from '../tests/helpers/server.mjs';
+import { freePort, request, startServer } from '../tests/helpers/server.mjs';
 
 // The page of the hub against the real server: a person sets it up without a line of code, and nothing a session writes
 // is more than text. The rules themselves are tested in tests/hub-api.test.mjs.
@@ -154,6 +154,51 @@ test('a box shows what the server has when it refused the change', async ({ page
     await expect(page.locator('#hub-status')).toHaveText('Error: no');
     await expect(box).not.toBeChecked();
   }
+});
+
+test('a person lets another computer in, for one participant', async ({ page }) => {
+  await open(page);
+  await page.locator('#hub-enabled').check();
+  const door = await freePort();
+  const form = page.getByRole('form', { name: 'Other computers' });
+  await expect(form).toContainText('tailscale serve --bg --https=8444 8091');
+  await expect(page.getByLabel('May connect from another computer')).toHaveCount(0);
+  await form.getByLabel('Port on this computer').fill(String(door));
+  await form.getByRole('button', { name: 'Copy the command' }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`tailscale serve --bg --https=8444 ${door}`);
+
+  // What the server refuses stays in the form.
+  const address = form.getByLabel('Enter the address it names');
+  await address.fill('https://pc.example-net.ts.net');
+  await form.getByRole('button', { name: 'Let other computers in' }).click();
+  await expect(page.locator('#hub-status')).toContainText('serve another port');
+  await expect(address).toHaveValue('https://pc.example-net.ts.net');
+  await expect(form.getByLabel('Port on this computer')).toHaveValue(String(door));
+  await address.fill('https://pc.example-net.ts.net:8444/');
+  await address.press('Enter');
+  await expect(form).toContainText('Open at https://pc.example-net.ts.net:8444');
+
+  const adding = page.getByRole('form', { name: 'Add a participant' });
+  await adding.getByLabel('May connect from another computer').check();
+  const secret = await add(page, 'away');
+  await expect(page.locator('#hub-secret pre')).toContainText('"url": "https://pc.example-net.ts.net:8444/mcp"');
+  await expect(page.locator('#hub-secret')).toContainText('AI_DESKTOP_HUB_URL');
+  const from = async () => (await request(door, { pathname: '/hub/me', headers: { Host: 'pc.example-net.ts.net:8444', ...as(secret) } })).status;
+  expect(await from()).toBe(200);
+  await person(page, 'away').getByLabel('May connect from another computer').uncheck();
+  await expect(page.locator('#hub-secret pre')).toContainText('http://127.0.0.1');
+  expect(await from()).toBe(403);
+
+  // Another one stays at home.
+  await add(page, 'home');
+  await expect(person(page, 'home').getByLabel('May connect from another computer')).not.toBeChecked();
+  await page.locator('#hub-enabled').uncheck();
+  await expect(form).toContainText('Not open while the hub is turned off.');
+  await page.locator('#hub-enabled').check();
+  await expect(form).toContainText('Open at');
+  await form.getByRole('button', { name: 'Let no other computer in' }).click();
+  await expect(form.getByLabel('Enter the address it names')).toHaveValue('https://pc.example-net.ts.net:8444');
+  await expect(from()).rejects.toThrow('ECONNREFUSED');
 });
 
 test('an id the hub does not take is refused in the form', async ({ page }) => {

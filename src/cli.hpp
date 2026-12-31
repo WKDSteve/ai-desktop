@@ -65,6 +65,9 @@ std::string hub_hooks_json(const std::string& program);
 // The status line that runs `hub-limits` of `program`, for the same file.
 std::string hub_status_line_json(const std::string& program);
 // What the hub gets of what Claude Code gives its status line (`null`: no limits in it), and the line it shows.
+// The hub on another computer (AI_DESKTOP_HUB_URL) as "scheme://host[:port]"; "" when the secret must not go there: only
+// over HTTPS, or to this machine itself (an SSH tunnel).
+std::string hub_address(const std::string& given);
 nlohmann::json hub_limits_of(const nlohmann::json& status);
 std::string hub_limits_line(const nlohmann::json& limits);
 // What a woken session is told: who wrote and how many, never a text of theirs. `from` holds ids of the hub.

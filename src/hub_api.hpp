@@ -12,12 +12,14 @@
 //   GET    /hub                            switches, role and participants; no secret, no text of a message
 //   GET    /hub/recent                     the last messages with their text; the session only
 //   PUT    /hub                            {"enabled"?, "log_text"?}
+//   PUT    /hub/remote                     {"open"?, "address"?, "port"?}: the door for other computers
 //   PUT    /hub/orchestrator               {"participant": id | null, "if_term": n}
 //   POST   /hub/participants               a new one; the answer holds its secret, this once
-//   PUT    /hub/participants/<id>          {"name"?, "account"?, "private_ok"?}
+//   PUT    /hub/participants/<id>          {"name"?, "account"?, "private_ok"?, "remote_ok"?}
 //   POST   /hub/participants/<id>/secret   a new secret, the old one stops at once
 //   DELETE /hub/participants/<id>          put it away
-// With the secret of a participant, never from a web page:
+// With the secret of a participant, never from a web page. These, and no other route of ai-desktop, also answer at the
+// door for other computers (hub_door.hpp):
 //   GET    /hub/me                         who am I, do I hold the role, in which term
 //   POST   /hub/messages                   send
 //   GET    /hub/messages                   what waits for me
@@ -34,5 +36,9 @@ struct Hooks {
 };
 
 void register_routes(httplib::Server& server, Hooks hooks);
+// After the port of ai-desktop is bound: opens the door when the person wants it open.
+void start();
+// Before the process ends.
+void stop();
 
 }  // namespace ai_desktop::hub_api

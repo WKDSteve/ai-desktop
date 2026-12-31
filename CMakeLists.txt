@@ -71,6 +71,7 @@ add_library(ai_desktop_server STATIC
     src/foreground.cpp
     src/hub.cpp        # hashes with OpenSSL, so not in the core
     src/hub_api.cpp
+    src/hub_door.cpp
     src/hub_limits.cpp
     src/jobs_api.cpp
     src/mcp.cpp
@@ -142,6 +143,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_family.cpp
         tests/unit/test_http_pool.cpp
         tests/unit/test_hub.cpp
+        tests/unit/test_hub_door.cpp
         tests/unit/test_hub_limits.cpp
         tests/unit/test_jobs.cpp
         tests/unit/test_model_choice.cpp

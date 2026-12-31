@@ -9,6 +9,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
+#include <regex>
 #include <system_error>
 
 #include "control_secret.hpp"
@@ -105,6 +106,15 @@ bool bool_of(const json& object, const char* field, bool fallback) {
     return it != object.end() && it->is_boolean() ? it->get<bool>() : fallback;
 }
 
+// Below 1024 needs an administrator on some systems.
+bool valid_port(const json& value) {
+    return value.is_number_integer() && value.get<std::int64_t>() >= 1024 && value.get<std::int64_t>() <= 65535;
+}
+
+json remote_json(const Remote& remote) {
+    return {{"open", remote.open}, {"address", remote.address}, {"port", remote.port}};
+}
+
 Status unknown(const std::string&) {
     return {404, "there is no participant of this id"};
 }
@@ -148,6 +158,34 @@ std::string sha256_hex(const std::string& bytes) {
     return hex;
 }
 
+std::string Remote::host() const {
+    return address.empty() ? "" : address.substr(std::string("https://").size());
+}
+
+std::string tailnet_address(const std::string& text, std::string& why) {
+    std::string low;
+    for (const char c : text) low.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+    if (!low.empty() && low.back() == '/') low.pop_back();
+    // At most 63 of a label, 253 of a name; the public name of a tailnet always ends in ts.net.
+    static const std::regex form(R"(https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,4}ts\.net)(?::([1-9][0-9]{0,4}))?)");
+    std::smatch match;
+    if (low.size() > 300 || !std::regex_match(low, match, form)) {
+        why = "'address' must be the address Tailscale Serve names, like https://my-computer.my-tailnet.ts.net:8444";
+        return "";
+    }
+    const int port = match[2].matched ? std::stoi(match[2].str()) : 443;
+    // Tailscale Funnel opens these three to the whole internet; any other port cannot be.
+    if (port == 443 || port == 8443 || port == 10000) {
+        why = "serve another port than 443, 8443 and 10000, for example 8444: Tailscale Funnel could make those public";
+        return "";
+    }
+    if (port > 65535) {
+        why = "'address' has no valid port";
+        return "";
+    }
+    return low;
+}
+
 Hub::Hub(fs::path log_dir, Clock clock) : log_dir_(std::move(log_dir)), clock_(std::move(clock)) {
     // The session was told of it before the restart, if at all: once more.
     if (const State state = load(); !state.handover.empty()) live(state.orchestrator).role_news = true;
@@ -165,6 +203,18 @@ const Hub::Participant* Hub::State::find(const std::string& id) const {
     return it == participants.end() ? nullptr : &*it;
 }
 
+const Hub::Participant* Hub::State::known(const std::string& authorization) const {
+    static const std::string kPrefix = "Bearer ";
+    if (authorization.size() != kPrefix.size() + 64 || authorization.compare(0, kPrefix.size(), kPrefix) != 0) return nullptr;
+    // Compared are digests of 256 random bits, so the time of the comparison tells nothing about a secret.
+    const std::string hash = sha256_hex(authorization.substr(kPrefix.size()));
+    const Participant* found = nullptr;
+    for (const auto& p : participants) {
+        if (!hash.empty() && p.secret_sha256 == hash) found = &p;
+    }
+    return found;
+}
+
 // What cannot be read counts as not there: a participant without a usable secret cannot log in, a role without its
 // participant is held by nobody.
 Hub::State Hub::read(const json& document) {
@@ -177,6 +227,12 @@ Hub::State Hub::read(const json& document) {
     if (const auto term = doc.find("term"); term != doc.end() && term->is_number_unsigned()) {
         state.term = term->get<std::uint64_t>();
     }
+    if (const auto door = doc.find("remote"); door != doc.end() && door->is_object()) {
+        std::string why;
+        state.remote.address = tailnet_address(text_of(*door, "address"), why);
+        state.remote.open = bool_of(*door, "open", false) && !state.remote.address.empty();
+        if (const auto port = door->find("port"); port != door->end() && valid_port(*port)) state.remote.port = port->get<int>();
+    }
     if (const auto list = doc.find("participants"); list != doc.end() && list->is_array()) {
         for (const auto& item : *list) {
             if (!item.is_object()) continue;
@@ -188,6 +244,7 @@ Hub::State Hub::read(const json& document) {
             p.secret_sha256 = text_of(item, "secret_sha256");
             p.created = text_of(item, "created");
             p.private_ok = bool_of(item, "private_ok", false);
+            p.remote_ok = bool_of(item, "remote_ok", false);
             if (!valid_id(p.id) || p.id == kOrchestrator || !is_hex64(p.secret_sha256) || state.find(p.id)) continue;
             state.participants.push_back(std::move(p));
         }
@@ -227,7 +284,8 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
                             {"account", p.account},
                             {"secret_sha256", p.secret_sha256},
                             {"created", p.created},
-                            {"private_ok", p.private_ok}});
+                            {"private_ok", p.private_ok},
+                            {"remote_ok", p.remote_ok}});
         }
         // The rule of an account nobody uses any more goes with its last participant.
         json rules = json::object();
@@ -237,6 +295,7 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
         }
         document["hub"] = {{"enabled", state.enabled},
                            {"log_text", state.log_text},
+                           {"remote", remote_json(state.remote)},
                            {"orchestrator", state.orchestrator},
                            {"term", state.term},
                            {"handover", state.handover},
@@ -307,6 +366,7 @@ json Hub::overview() {
                         {"provider", p.provider},
                         {"account", p.account},
                         {"private_ok", p.private_ok},
+                        {"remote_ok", p.remote_ok},
                         {"created", p.created},
                         {"last_seen", it == live_.end() ? "" : it->second->last_seen},
                         {"wakeable", wakeable(p.id)},
@@ -314,6 +374,7 @@ json Hub::overview() {
     }
     return {{"enabled", state.enabled},
             {"log_text", state.log_text},
+            {"remote", remote_json(state.remote)},
             {"handover", handover_json(state)},
             {"log_error", log_error_},
             {"orchestrator", state.orchestrator.empty() ? json(nullptr) : json(state.orchestrator)},
@@ -417,8 +478,53 @@ Status Hub::configure(const json& body) {
     return st;
 }
 
+Status Hub::set_remote(const json& body) {
+    if (const auto st = only(body, {"open", "address", "port"}); !st.ok()) return st;
+    if (body.empty()) return {400, "name 'open', 'address' or 'port'"};
+    std::lock_guard<std::mutex> lock(mutex_);
+    Remote after;
+    const auto st = store([&](State& state) -> Status {
+        Remote& remote = state.remote;
+        if (const auto it = body.find("address"); it != body.end()) {
+            if (!it->is_string()) return {400, "'address' must be a string"};
+            std::string why;
+            const std::string text = it->get<std::string>();
+            remote.address = text.empty() ? "" : tailnet_address(text, why);
+            if (!why.empty()) return {400, why};
+        }
+        if (const auto it = body.find("port"); it != body.end()) {
+            if (!valid_port(*it)) return {400, "'port' must be a whole number from 1024 to 65535"};
+            remote.port = it->get<int>();
+        }
+        if (const auto bad = take_bool(body, "open", remote.open); !bad.ok()) return bad;
+        if (remote.open && remote.address.empty()) return {400, "the address of this computer in the tailnet is missing"};
+        after = remote;
+        return {};
+    });
+    // The name of the computer is not written down.
+    if (st.ok()) log_or_say({{"event", "remote"}, {"open", after.open}, {"port", after.port}});
+    return st;
+}
+
+Remote Hub::remote() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    Remote remote = state.remote;
+    remote.open = remote.open && state.enabled;
+    return remote;
+}
+
+Status Hub::may_be_remote(const std::string& authorization) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    const Participant* who = state.known(authorization);
+    if (!who) return {401, "the secret of a participant of the hub is required"};
+    if (!who->remote_ok) return {403, "this participant may not connect from another computer: allow it on the page Hub of ai-desktop"};
+    return {};
+}
+
 Status Hub::add(const json& body, std::string& secret) {
-    if (const auto st = only(body, {"id", "name", "provider", "account", "private_ok"}); !st.ok()) return st;
+    if (const auto st = only(body, {"id", "name", "provider", "account", "private_ok", "remote_ok"}); !st.ok()) return st;
     Participant p;
     p.id = text_of(body, "id");
     if (!valid_id(p.id)) {
@@ -430,6 +536,7 @@ Status Hub::add(const json& body, std::string& secret) {
     if (const auto st = take_line(body, "name", p.name); !st.ok()) return st;
     if (const auto st = take_line(body, "account", p.account); !st.ok()) return st;
     if (const auto st = take_bool(body, "private_ok", p.private_ok); !st.ok()) return st;
+    if (const auto st = take_bool(body, "remote_ok", p.remote_ok); !st.ok()) return st;
     if (p.name.empty()) p.name = p.id;
 
     const std::string made = control_secret::generate();
@@ -448,14 +555,15 @@ Status Hub::add(const json& body, std::string& secret) {
     });
     if (!st.ok()) return st;
     secret = made;
-    log_or_say({{"event", "participant_added"}, {"id", p.id}, {"provider", p.provider}, {"private_ok", p.private_ok}});
+    log_or_say({{"event", "participant_added"}, {"id", p.id}, {"provider", p.provider}, {"private_ok", p.private_ok}, {"remote_ok", p.remote_ok}});
     return {};
 }
 
 Status Hub::change(const std::string& id, const json& body) {
-    if (const auto st = only(body, {"name", "account", "private_ok"}); !st.ok()) return st;
+    if (const auto st = only(body, {"name", "account", "private_ok", "remote_ok"}); !st.ok()) return st;
     std::lock_guard<std::mutex> lock(mutex_);
     bool private_ok = false;
+    bool remote_ok = false;
     const auto st = store([&](State& state) -> Status {
         auto* p = const_cast<Participant*>(state.find(id));
         if (!p) return unknown(id);
@@ -463,13 +571,15 @@ Status Hub::change(const std::string& id, const json& body) {
         if (const auto bad = take_line(body, "name", p->name); !bad.ok()) return bad;
         if (const auto bad = take_line(body, "account", p->account); !bad.ok()) return bad;
         if (const auto bad = take_bool(body, "private_ok", p->private_ok); !bad.ok()) return bad;
+        if (const auto bad = take_bool(body, "remote_ok", p->remote_ok); !bad.ok()) return bad;
         if (p->name.empty()) p->name = p->id;
         private_ok = p->private_ok;
+        remote_ok = p->remote_ok;
         // Another label for it: its rule goes along, unless the account it joins has one.
         if (const auto it = state.rules.find(account); it != state.rules.end()) state.rules.emplace(account_of(*p), it->second);
         return {};
     });
-    if (st.ok()) log_or_say({{"event", "participant_changed"}, {"id", id}, {"private_ok", private_ok}});
+    if (st.ok()) log_or_say({{"event", "participant_changed"}, {"id", id}, {"private_ok", private_ok}, {"remote_ok", remote_ok}});
     return st;
 }
 
@@ -609,16 +719,8 @@ Status Hub::ask_handover(const json& body) {
 
 // The secret first, then the switch: a stranger learns nothing, not even whether the hub is on.
 Status Hub::enter(const std::string& authorization, State& state, Participant& who) {
-    static const std::string kPrefix = "Bearer ";
     state = load();
-    const Participant* found = nullptr;
-    if (authorization.size() == kPrefix.size() + 64 && authorization.compare(0, kPrefix.size(), kPrefix) == 0) {
-        // Compared are digests of 256 random bits, so the time of the comparison tells nothing about a secret.
-        const std::string hash = sha256_hex(authorization.substr(kPrefix.size()));
-        for (const auto& p : state.participants) {
-            if (!hash.empty() && p.secret_sha256 == hash) found = &p;
-        }
-    }
+    const Participant* found = state.known(authorization);
     if (!found) return {401, "the secret of a participant of the hub is required"};
     if (!state.enabled) return {403, "the hub is turned off in the dashboard of ai-desktop"};
     who = *found;

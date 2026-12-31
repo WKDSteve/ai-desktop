@@ -42,6 +42,7 @@
 #include "event_bus.hpp"
 #include "fallback.hpp"
 #include "family.hpp"
+#include "exclusive_port.hpp"
 #include "foreground.hpp"
 #include "gemini_client.hpp"
 #include "hub_api.hpp"
@@ -496,19 +497,6 @@ void stop_on_signals(httplib::Server& svr) {
         leave_family();
         if (g_server) g_server->stop();
     }).detach();
-#endif
-}
-
-// The port is this server's alone. cpp-httplib's default lets a second server bind it as well (SO_REUSEADDR on
-// Windows, where the SO_EXCLUSIVEADDRUSE set after it then fails; SO_REUSEPORT elsewhere): two servers took turns
-// at the requests, and the second wrote over the hub.json of the first. SO_EXCLUSIVEADDRUSE alone on Windows;
-// SO_REUSEADDR alone elsewhere, which only allows a restart while old connections wait in TIME_WAIT.
-void exclusive_port(socket_t sock) {
-    int yes = 1;
-#ifdef _WIN32
-    setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&yes), sizeof(yes));
-#else
-    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const void*>(&yes), sizeof(yes));
 #endif
 }
 
@@ -1325,7 +1313,7 @@ int main(int argc, char** argv) {
     // the server that holds it. bind_to_port() returns false on a bind failure (e.g. port already in use)
     // instead of throwing -- an unchecked return made the process exit silently with no indication why, which
     // is exactly what happened during ModelRouter testing when a stray leftover instance still held the port.
-    svr.set_socket_options(exclusive_port);
+    svr.set_socket_options(ai_desktop::exclusive_port);
     if (!svr.bind_to_port("127.0.0.1", g_port)) {
 #ifdef AI_DESKTOP_TRAY
         // Two starts close together (a double click on the desktop link): the other one has the port and writes its
@@ -1338,6 +1326,7 @@ int main(int argc, char** argv) {
         return fail("failed to bind 127.0.0.1:" + std::to_string(g_port) + " (port already in use?)", 1);
     }
     announce_to_family(svr);
+    ai_desktop::hub_api::start();  // the door for other computers, when the person opened it
     // What an earlier ai-desktop left behind (a crash, a killed process): only now that the port is this server's.
     ai_desktop::jobs_api::sweep_worktrees();
     ai_desktop::jobs_api::sweep_images();
@@ -1369,6 +1358,7 @@ int main(int argc, char** argv) {
     // HTTP-Server blockiert hier (Ctrl+C beendet, und nimmt hub.json mit).
     bool listen_ok = svr.listen_after_bind();
 
+    ai_desktop::hub_api::stop();
     leave_family();
     running = false;
 #ifdef AI_DESKTOP_TRAY

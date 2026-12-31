@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copyOf, daysText, mcpConfig, waitingFor, type Participant } from './hub.ts';
+import { copyOf, daysText, mcpConfig, serveCommand, waitingFor, type Participant } from './hub.ts';
 
 test('the entry for a session names the variable of the secret, not a secret', () => {
   const { hub } = JSON.parse(mcpConfig('http://127.0.0.1:8080')).mcpServers;
@@ -9,6 +9,10 @@ test('the entry for a session names the variable of the secret, not a secret', (
     url: 'http://127.0.0.1:8080/mcp',
     headers: { Authorization: 'Bearer ${AI_DESKTOP_HUB_SECRET}' },
   });
+});
+
+test('the command serves a port that Funnel cannot make public', () => {
+  assert.equal(serveCommand(8091), 'tailscale serve --bg --https=8444 8091');
 });
 
 test('what was sent to the role waits for whoever holds it', () => {

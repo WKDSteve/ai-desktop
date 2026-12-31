@@ -3,21 +3,26 @@
   import { tick } from 'svelte';
   import CopyButton from '../lib/CopyButton.svelte';
   import { formatInt, formatTs } from '../lib/format.ts';
-  import { mcpConfig, SECRET_ENV, waitingFor } from '../lib/hub.ts';
+  import DoorForm from '../lib/DoorForm.svelte';
+  import { mcpConfig, SECRET_ENV, URL_ENV, waitingFor } from '../lib/hub.ts';
   import { hub } from '../lib/hub.svelte.ts';
   import { t, word } from '../lib/i18n.ts';
   import Words from '../lib/Words.svelte';
 
   const PROVIDERS = ['claude', 'openai', 'gemini', 'local', 'other'];
   const data = $derived(hub.data);
-  const config = mcpConfig(location.origin);
+  // A session on another computer comes in by the door.
+  const afar = $derived(
+    (data?.remote.open && data.participants.find((p) => p.id === hub.secret?.id)?.remote_ok && data.remote.address) || '',
+  );
+  const config = $derived(mcpConfig(afar || location.origin));
 
   // The choice of the person, until the role is given or changes under it.
   let picked = $state<string | null>(null);
   const holder = $derived(data?.orchestrator ?? '');
   const choice = $derived(picked ?? holder);
 
-  let form = $state({ id: '', provider: 'claude', name: '', account: '', private_ok: false });
+  let form = $state({ id: '', provider: 'claude', name: '', account: '', private_ok: false, remote_ok: false });
   let busy = $state(false);
   let secretTitle: HTMLElement | undefined = $state();
   let statusLine: HTMLElement | undefined = $state();
@@ -37,10 +42,10 @@
     event.preventDefault();
     if (busy) return; // a double click is one participant
     busy = true;
-    const { id, provider, name, account, private_ok } = form;
-    const made = await hub.add({ id: id.trim(), provider, name: name.trim(), account: account.trim(), private_ok });
+    const { id, provider, name, account, private_ok, remote_ok } = form;
+    const made = await hub.add({ id: id.trim(), provider, name: name.trim(), account: account.trim(), private_ok, remote_ok });
     busy = false;
-    if (made) form = { id: '', provider, name: '', account: '', private_ok: false };
+    if (made) form = { id: '', provider, name: '', account: '', private_ok: false, remote_ok: false };
     await toSecret(made);
   }
   // With somebody there to report, the role is handed over; else it is given.
@@ -114,6 +119,7 @@
         <CopyButton text={hub.secret.value} label="hub_copy_secret" />
         <p class="after"><Words text="hub_secret_use" values={{ name: SECRET_ENV }} /></p>
         <pre class="foreign" translate="no">{config}</pre>
+        {#if afar}<p><Words text="hub_secret_afar" values={{ name: URL_ENV, address: afar }} /></p>{/if}
         <p><Words text="hub_secret_wake" values={{ command: 'ai-desktop hub-wait --settings' }} /></p>
         <div class="actions">
           <CopyButton text={config} label="hub_copy_config" />
@@ -170,12 +176,27 @@
               onchange={(e) =>
                 void toggle(
                   e.currentTarget,
-                  (on) => hub.allowPrivate(one.id, on),
+                  (private_ok) => hub.allow(one.id, { private_ok }),
                   () => hub.data?.participants.find((p) => p.id === one.id)?.private_ok,
                 )}
             />
             {t('hub_private_ok')}
           </label>
+          {#if data.remote.open || one.remote_ok}
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={one.remote_ok}
+                onchange={(e) =>
+                  void toggle(
+                    e.currentTarget,
+                    (remote_ok) => hub.allow(one.id, { remote_ok }),
+                    () => hub.data?.participants.find((p) => p.id === one.id)?.remote_ok,
+                  )}
+              />
+              {t('hub_remote_ok')}
+            </label>
+          {/if}
           <div class="actions">
             <button type="button" class="btn" onclick={() => ask('renew', one.id)}>{t('hub_renew')} <span class="sr-only">{one.id}</span></button>
             <button type="button" class="btn" onclick={() => ask('remove', one.id)}>{t('hub_remove')} <span class="sr-only">{one.id}</span></button>
@@ -212,8 +233,13 @@
       <label class="field">{t('hub_name')} <input name="name" maxlength="80" autocomplete="off" bind:value={form.name} /></label>
       <label class="field">{t('hub_account')} <input name="account" maxlength="80" autocomplete="off" bind:value={form.account} /></label>
       <label class="check"><input type="checkbox" name="private_ok" bind:checked={form.private_ok} /> {t('hub_private_ok')}</label>
+      {#if data.remote.open}
+        <label class="check"><input type="checkbox" name="remote_ok" bind:checked={form.remote_ok} /> {t('hub_remote_ok')}</label>
+      {/if}
       <div class="actions"><button class="btn main" disabled={busy}>{t('hub_add')}</button></div>
     </form>
+
+    <DoorForm door={data.remote} enabled={data.enabled} />
 
     <h2>{t('hub_messages')}</h2>
     <ul id="hub-messages">

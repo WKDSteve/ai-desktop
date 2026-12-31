@@ -11,6 +11,7 @@
 #include <system_error>
 #include <utility>
 
+#include "net_util.hpp"
 #include "nlohmann/json.hpp"
 #include "replace_file.hpp"
 
@@ -168,6 +169,7 @@ std::string usage_text() {
            "  ai-desktop hub-wait [--settings]\n"
            "                                a hook of Claude Code: wait for a message in the hub, then wake the session;\n"
            "                                --settings prints the hooks for its settings.json (docs/HUB.md)\n"
+           "                                (AI_DESKTOP_HUB_URL names the hub when it is on another computer)\n"
            "  ai-desktop hub-limits [--quiet] [--settings]\n"
            "                                the status line of Claude Code: tell the hub the limits of the account\n"
            "  ai-desktop --version          the version\n"
@@ -204,6 +206,14 @@ std::string hub_status_line_json(const std::string& program) {
     for (const char c : path) quoted += (c == '"' || c == '$' || c == '`' || c == '\\' ? std::string("\\") : "") + c;
     const json line = {{"type", "command"}, {"command", quoted + "\" hub-limits"}};
     return json{{"statusLine", line}}.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+}
+
+std::string hub_address(const std::string& given) {
+    std::string address = given;
+    if (!address.empty() && address.back() == '/') address.pop_back();
+    if (connect_name(address).empty() || host_of(address).empty()) return "";  // with a path, a login or anything else that is no address
+    if (starts_with(address, "https://")) return address;
+    return starts_with(address, "http://") && is_loopback_host(host_of(address)) ? address : "";
 }
 
 nlohmann::json hub_limits_of(const nlohmann::json& status) {

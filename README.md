@@ -251,7 +251,8 @@ The build copies `dashboard/` next to the binary; set `AI_DESKTOP_DASHBOARD_DIR=
 folder while you edit it.
 
 The server binds `127.0.0.1:8080` (deliberately not `0.0.0.0` -- an editor
-companion process shouldn't be accidentally reachable on the LAN).
+companion process shouldn't be accidentally reachable on the LAN). The hub can open a second port, also on
+`127.0.0.1`, for sessions on your other computers ([docs/HUB.md](docs/HUB.md)); off by default.
 
 `/ask`/`/ask/stream` route by model-name prefix to one of four backends
 (see "ModelRouter" below) -- with no matching prefix (or no `model` at
@@ -354,7 +355,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Run a job or put it away (the dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Scheduled runs, off by default (changed with a session of the dashboard only; see [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | The rule about AI models, a line of plain text (changed with a session of the dashboard only; see [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
-| `/hub`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
+| `/hub`, `/hub/remote`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
 | `/hub/accounts`, `/hub/participants/<id>/rule` | GET/PUT | The limits of the accounts behind the participants, the strategy and the rules (a session of the dashboard only) |
 | `/hub/me`, `/hub/messages`, `/hub/messages/ack`, `/hub/wait`, `/hub/report`, `/hub/candidates`, `/hub/handover` | GET/POST | A participant of the hub reads and sends messages (its own secret only, never from a web page) |
 | `/mcp` | POST | The same as an MCP server: a session of Claude Code or another client connects to the hub (see [docs/HUB.md](docs/HUB.md)) |
@@ -621,7 +622,7 @@ before the push has to start with `G`; run the tests of the repository between t
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
 - The hub: sessions of different accounts and providers pass messages to each other, one of them holds the role that hands
-  out the work. Off by default, on this computer only; you set it up on a page of the dashboard, a session connects over MCP, and a message wakes it. It shows the
+  out the work. Off by default, on this computer only unless you let your other computers in over Tailscale; you set it up on a page of the dashboard, a session connects over MCP, and a message wakes it. It shows the
   limits of the accounts and recommends which one gets the next work, and the role is handed over
   with a report:
   [docs/HUB.md](docs/HUB.md).

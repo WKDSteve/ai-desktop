@@ -3,11 +3,13 @@
 #include "hub_api.hpp"
 
 #include <filesystem>
+#include <mutex>
 #include <utility>
 
 #include "api.hpp"
 #include "config.hpp"
 #include "hub.hpp"
+#include "hub_door.hpp"
 #include "jobs_api.hpp"
 #include "mcp.hpp"
 #include "session.hpp"
@@ -24,6 +26,12 @@ constexpr std::size_t kMaxBodyBytes = 6 * hub::kMaxTextBytes + 4 * 1024;
 
 // Never destroyed: a request may still be under way while the process ends.
 hub::Hub* g_hub = nullptr;
+
+using Gate = std::function<bool(const httplib::Request&, httplib::Response&)>;
+
+std::mutex g_door_mutex;  // the door is opened and closed by one request after the other
+Door g_door;
+std::function<void(httplib::Server&)> g_open_door;
 
 bool own_host(const httplib::Request& req, httplib::Response& res, int port) {
     if (jobs_api::is_own_host(req.get_header_value("Host"), port)) return true;
@@ -44,13 +52,22 @@ bool person(const httplib::Request& req, httplib::Response& res, int port) {
 
 // A participant is a program. A browser always names the page that sent a request, and a page cannot take that away.
 // Sec-Fetch-Mode alone is no browser: the fetch() of Node sends it too, and many clients run on that.
+bool no_page(const httplib::Request& req, httplib::Response& res) {
+    if (!req.has_header("Origin") && !req.has_header("Sec-Fetch-Site")) return true;
+    api::send_error(res, 403, "the hub takes no messages from a web page");
+    return false;
+}
+
 bool program(const httplib::Request& req, httplib::Response& res, int port) {
-    if (!own_host(req, res, port)) return false;
-    if (req.has_header("Origin") || req.has_header("Sec-Fetch-Site")) {
-        api::send_error(res, 403, "the hub takes no messages from a web page");
-        return false;
-    }
-    return true;
+    return own_host(req, res, port) && no_page(req, res);
+}
+
+// Through the door for other computers: its Host was looked at already (hub_door.cpp).
+bool remote_program(const httplib::Request& req, httplib::Response& res) {
+    if (!no_page(req, res)) return false;
+    const auto st = g_hub->may_be_remote(req.get_header_value("Authorization"));
+    if (!st.ok()) api::send_error(res, st.http, st.message);
+    return st.ok();
 }
 
 bool is_json(const httplib::Request& req, httplib::Response& res) {
@@ -75,6 +92,30 @@ bool parse(const httplib::Request& req, httplib::Response& res, json& body) {
     return true;
 }
 
+// The door stands as the config says, after every change of it.
+void follow_door() {
+    std::lock_guard<std::mutex> lock(g_door_mutex);
+    const hub::Remote wanted = g_hub->remote();
+    if (!wanted.open) {
+        g_door.close();
+        return;
+    }
+    // Asked at every request: a new address, or a door just closed, holds at once.
+    g_door.open(wanted.port, kMaxBodyBytes, g_open_door, [] {
+        const hub::Remote now = g_hub->remote();
+        return now.open ? now.host() : std::string();
+    });
+}
+
+// With whether the door really stands open, and why not.
+json overview() {
+    json out = g_hub->overview();
+    std::lock_guard<std::mutex> lock(g_door_mutex);
+    out["remote"]["listening"] = g_door.is_open();
+    out["remote"]["error"] = g_door.error();
+    return out;
+}
+
 // Every answer of the hub says who is there or holds text of others: no cache keeps it.
 void answer(httplib::Response& res, const config::Status& st, int status, const json& body) {
     res.set_header("Cache-Control", "no-store");
@@ -88,6 +129,94 @@ void answer(httplib::Response& res, const config::Status& st, int status, const 
 
 }  // namespace
 
+// The routes of a participant. `gate` lets a request in, or answers it.
+static void participant_routes(httplib::Server& server, const Gate& gate, const std::function<void(const std::string&)>& changed,
+                               const std::string& version) {
+    server.Get("/hub/me", [gate](const httplib::Request& req, httplib::Response& res) {
+        if (!gate(req, res)) return;
+        json out;
+        const auto st = g_hub->me(req.get_header_value("Authorization"), out);
+        answer(res, st, 200, out);
+    });
+    server.Get("/hub/messages", [gate](const httplib::Request& req, httplib::Response& res) {
+        if (!gate(req, res)) return;
+        json out;
+        const auto st = g_hub->inbox(req.get_header_value("Authorization"), out);
+        answer(res, st, 200, out);
+    });
+    server.Post("/hub/messages", [gate, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!gate(req, res) || !parse(req, res, body)) return;
+        json out;
+        const auto st = g_hub->send(req.get_header_value("Authorization"), body, out);
+        if (st.ok()) changed("message");
+        answer(res, st, 201, out);
+    });
+    server.Post("/hub/messages/ack", [gate, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!gate(req, res) || !parse(req, res, body)) return;
+        json out;
+        const auto st = g_hub->acknowledge(req.get_header_value("Authorization"), body, out);
+        if (st.ok()) changed("message");
+        answer(res, st, 200, out);
+    });
+
+    server.Post("/hub/wait", [gate, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!gate(req, res) || !parse(req, res, body)) return;
+        json out;
+        const auto st = g_hub->wait(req.get_header_value("Authorization"), body, out);
+        // Not every second: only when a session starts or stops to listen.
+        if (st.ok() && (body.value("start", false) || out["state"] == "mail" || out["state"] == "role")) changed("participants");
+        answer(res, st, 200, out);
+    });
+
+    server.Post("/hub/handover", [gate, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!gate(req, res) || !parse(req, res, body)) return;
+        json out;
+        const auto st = g_hub->hand_over(req.get_header_value("Authorization"), body, out);
+        if (st.ok()) changed("role");
+        answer(res, st, 200, out);
+    });
+    server.Post("/hub/report", [gate, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!gate(req, res) || !parse(req, res, body)) return;
+        bool news = false;
+        const auto st = g_hub->report(req.get_header_value("Authorization"), body, news);
+        if (st.ok() && news) changed("accounts");
+        answer(res, st, 200, json::object());
+    });
+    server.Get("/hub/candidates", [gate](const httplib::Request& req, httplib::Response& res) {
+        if (!gate(req, res)) return;
+        json out;
+        const auto st = g_hub->candidates(req.get_header_value("Authorization"), out);
+        answer(res, st, 200, out);
+    });
+
+    // --- the same for an MCP client ---
+
+    server.Post("/mcp", [gate, changed, version](const httplib::Request& req, httplib::Response& res) {
+        if (!gate(req, res) || !is_json(req, res)) return;
+        const mcp::Reply reply = mcp::handle(*g_hub,
+                                             {req.get_header_value("Authorization"),
+                                              req.get_header_value("MCP-Protocol-Version"),
+                                              req.get_header_value("Mcp-Method"), req.get_header_value("Mcp-Name"), req.body},
+                                             version);
+        if (reply.changed) changed("message");
+        res.set_header("Cache-Control", "no-store");
+        res.status = reply.http;
+        if (!reply.body.is_null()) api::send_json(res, reply.http, reply.body);
+    });
+    // There is no stream to open and no session to end; an older client asks for both and goes on without them.
+    const auto post_only = [](const httplib::Request&, httplib::Response& res) {
+        res.set_header("Allow", "POST");
+        api::send_error(res, 405, "only POST");
+    };
+    server.Get("/mcp", post_only);
+    server.Delete("/mcp", post_only);
+}
+
 void register_routes(httplib::Server& server, Hooks hooks) {
     g_hub = new hub::Hub(std::filesystem::u8path(config::directory()) / "hub-log", hub::system_clock());
     const int port = hooks.port;
@@ -95,7 +224,7 @@ void register_routes(httplib::Server& server, Hooks hooks) {
 
     // --- the person ---
 
-    server.Get("/hub", [](const httplib::Request&, httplib::Response& res) { answer(res, {}, 200, g_hub->overview()); });
+    server.Get("/hub", [](const httplib::Request&, httplib::Response& res) { answer(res, {}, 200, overview()); });
 
     // With the texts of the messages, so not for the control secret, which every app of the family holds.
     server.Get("/hub/recent", [port](const httplib::Request& req, httplib::Response& res) {
@@ -105,22 +234,39 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         json body;
         if (!person(req, res, port) || !parse(req, res, body)) return;
         const auto st = g_hub->configure(body);
-        if (st.ok()) changed("switches");
-        answer(res, st, 200, g_hub->overview());
+        if (st.ok()) {
+            follow_door();
+            changed("switches");
+        }
+        answer(res, st, 200, overview());
+    });
+    server.Put("/hub/remote", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!person(req, res, port) || !parse(req, res, body)) return;
+        if (const auto it = body.find("port"); it != body.end() && *it == port) {
+            answer(res, {400, "this port is the one of ai-desktop itself: the door needs its own"}, 0, {});
+            return;
+        }
+        const auto st = g_hub->set_remote(body);
+        if (st.ok()) {
+            follow_door();
+            changed("switches");
+        }
+        answer(res, st, 200, overview());
     });
     server.Put("/hub/orchestrator", [port, changed](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!person(req, res, port) || !parse(req, res, body)) return;
         const auto st = g_hub->assign(body);
         if (st.ok()) changed("role");
-        answer(res, st, 200, g_hub->overview());
+        answer(res, st, 200, overview());
     });
     server.Put("/hub/handover", [port, changed](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!person(req, res, port) || !parse(req, res, body)) return;
         const auto st = g_hub->ask_handover(body);
         if (st.ok()) changed("role");
-        answer(res, st, 200, g_hub->overview());
+        answer(res, st, 200, overview());
     });
     server.Post("/hub/participants", [port, changed](const httplib::Request& req, httplib::Response& res) {
         json body;
@@ -135,7 +281,7 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         if (!person(req, res, port) || !parse(req, res, body)) return;
         const auto st = g_hub->change(req.matches[1].str(), body);
         if (st.ok()) changed("participants");
-        answer(res, st, 200, g_hub->overview());
+        answer(res, st, 200, overview());
     });
     server.Post(std::string(kParticipant) + "/secret", [port, changed](const httplib::Request& req, httplib::Response& res) {
         if (!person(req, res, port)) return;
@@ -175,91 +321,19 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         answer(res, st, 200, g_hub->accounts());
     });
 
-    // --- a participant ---
+    participant_routes(server, [port](const httplib::Request& req, httplib::Response& res) { return program(req, res, port); },
+                       changed, hooks.version);
 
-    server.Get("/hub/me", [port](const httplib::Request& req, httplib::Response& res) {
-        if (!program(req, res, port)) return;
-        json out;
-        const auto st = g_hub->me(req.get_header_value("Authorization"), out);
-        answer(res, st, 200, out);
-    });
-    server.Get("/hub/messages", [port](const httplib::Request& req, httplib::Response& res) {
-        if (!program(req, res, port)) return;
-        json out;
-        const auto st = g_hub->inbox(req.get_header_value("Authorization"), out);
-        answer(res, st, 200, out);
-    });
-    server.Post("/hub/messages", [port, changed](const httplib::Request& req, httplib::Response& res) {
-        json body;
-        if (!program(req, res, port) || !parse(req, res, body)) return;
-        json out;
-        const auto st = g_hub->send(req.get_header_value("Authorization"), body, out);
-        if (st.ok()) changed("message");
-        answer(res, st, 201, out);
-    });
-    server.Post("/hub/messages/ack", [port, changed](const httplib::Request& req, httplib::Response& res) {
-        json body;
-        if (!program(req, res, port) || !parse(req, res, body)) return;
-        json out;
-        const auto st = g_hub->acknowledge(req.get_header_value("Authorization"), body, out);
-        if (st.ok()) changed("message");
-        answer(res, st, 200, out);
-    });
-
-    server.Post("/hub/wait", [port, changed](const httplib::Request& req, httplib::Response& res) {
-        json body;
-        if (!program(req, res, port) || !parse(req, res, body)) return;
-        json out;
-        const auto st = g_hub->wait(req.get_header_value("Authorization"), body, out);
-        // Not every second: only when a session starts or stops to listen.
-        if (st.ok() && (body.value("start", false) || out["state"] == "mail" || out["state"] == "role")) changed("participants");
-        answer(res, st, 200, out);
-    });
-
-    server.Post("/hub/handover", [port, changed](const httplib::Request& req, httplib::Response& res) {
-        json body;
-        if (!program(req, res, port) || !parse(req, res, body)) return;
-        json out;
-        const auto st = g_hub->hand_over(req.get_header_value("Authorization"), body, out);
-        if (st.ok()) changed("role");
-        answer(res, st, 200, out);
-    });
-    server.Post("/hub/report", [port, changed](const httplib::Request& req, httplib::Response& res) {
-        json body;
-        if (!program(req, res, port) || !parse(req, res, body)) return;
-        bool news = false;
-        const auto st = g_hub->report(req.get_header_value("Authorization"), body, news);
-        if (st.ok() && news) changed("accounts");
-        answer(res, st, 200, json::object());
-    });
-    server.Get("/hub/candidates", [port](const httplib::Request& req, httplib::Response& res) {
-        if (!program(req, res, port)) return;
-        json out;
-        const auto st = g_hub->candidates(req.get_header_value("Authorization"), out);
-        answer(res, st, 200, out);
-    });
-
-    // --- the same for an MCP client ---
-
-    server.Post("/mcp", [port, changed, version = hooks.version](const httplib::Request& req, httplib::Response& res) {
-        if (!program(req, res, port) || !is_json(req, res)) return;
-        const mcp::Reply reply = mcp::handle(*g_hub,
-                                             {req.get_header_value("Authorization"),
-                                              req.get_header_value("MCP-Protocol-Version"),
-                                              req.get_header_value("Mcp-Method"), req.get_header_value("Mcp-Name"), req.body},
-                                             version);
-        if (reply.changed) changed("message");
-        res.set_header("Cache-Control", "no-store");
-        res.status = reply.http;
-        if (!reply.body.is_null()) api::send_json(res, reply.http, reply.body);
-    });
-    // There is no stream to open and no session to end; an older client asks for both and goes on without them.
-    const auto post_only = [](const httplib::Request&, httplib::Response& res) {
-        res.set_header("Allow", "POST");
-        api::send_error(res, 405, "only POST");
+    g_open_door = [changed, version = hooks.version](httplib::Server& door) {
+        participant_routes(door, remote_program, changed, version);
     };
-    server.Get("/mcp", post_only);
-    server.Delete("/mcp", post_only);
+}
+
+void start() { follow_door(); }
+
+void stop() {
+    std::lock_guard<std::mutex> lock(g_door_mutex);
+    g_door.close();
 }
 
 }  // namespace ai_desktop::hub_api

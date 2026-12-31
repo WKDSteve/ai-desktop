@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -30,6 +31,7 @@
 #include "control_secret.hpp"
 #include "family.hpp"
 #include "process.hpp"
+#include "resolve.hpp"
 #include "tray_text.hpp"
 
 namespace ai_desktop::cli {
@@ -452,6 +454,20 @@ bool typed_in_terminal() {
 #endif
 }
 
+// Where the hub is that a session belongs to.
+struct HubPlace {
+    std::string address;  // of another computer; "" = the ai-desktop of this one
+    bool wrong = false;   // named, but no address the secret may go to
+};
+HubPlace hub_place() {
+    const char* given = std::getenv("AI_DESKTOP_HUB_URL");
+    HubPlace place;
+    if (!given || !*given) return place;
+    place.address = hub_address(given);
+    place.wrong = place.address.empty();
+    return place;
+}
+
 // The hook of a session (docs/HUB.md): asks the hub every second and ends with kExitWake when there is a message. It
 // starts nothing and passes no text on. A session without a secret takes no part: the hook may stand in the settings of
 // all of them.
@@ -463,6 +479,12 @@ int do_hub_wait() {
         std::cerr << "ai-desktop: AI_DESKTOP_HUB_SECRET is not a secret of the hub\n";
         return kExitFailed;
     }
+    const HubPlace place = hub_place();
+    if (place.wrong) {
+        std::cerr << "ai-desktop: AI_DESKTOP_HUB_URL must be the https:// address of the hub, without a path\n";
+        return kExitFailed;
+    }
+    const bool remote = !place.address.empty();
     const Parent parent;
     bool all = false;
     std::optional<bool> reached;
@@ -479,19 +501,35 @@ int do_hub_wait() {
     }
     json body = {{"waiter", control_secret::generate()}, {"start", true}, {"all", all}};
     if (reached) body["reached"] = *reached;
-    int port = 0;
+    // Kept while it works: over HTTPS every new connection is a handshake.
+    std::unique_ptr<httplib::Client> client;
     while (!parent.gone()) {
-        family::HubRecord record;
-        // Asked again after every failure: only an ai-desktop that says who it is gets the secret.
-        if (port == 0 && find_running(family::config_dir(), &record)) port = record.port;
+        // Asked again after every failure: only an ai-desktop that says who it is gets the secret; on another computer
+        // its certificate says so.
+        if (!client) {
+            family::HubRecord record;
+            if (remote) {
+                if (resolve::failure(place.address, "hub", 5000).empty()) client = std::make_unique<httplib::Client>(place.address);
+            } else if (find_running(family::config_dir(), &record)) {
+                client = std::make_unique<httplib::Client>("127.0.0.1", record.port);
+            }
+            if (client) {
+                client->set_keep_alive(remote);
+                client->set_connection_timeout(remote ? 5 : 2, 0);
+                client->set_read_timeout(5, 0);
+            }
+        }
         auto pause = 5s;
-        if (port != 0) {
-            httplib::Client client("127.0.0.1", port);
-            client.set_connection_timeout(2, 0);
-            client.set_read_timeout(5, 0);
-            const auto res = client.Post("/hub/wait", {{"Authorization", "Bearer " + secret}}, body.dump(), "application/json");
+        if (client) {
+            const auto res = client->Post("/hub/wait", {{"Authorization", "Bearer " + secret}}, body.dump(), "application/json");
             if (!res) {
-                port = 0;
+                client.reset();
+            } else if (remote && res->status == 403) {
+                const json answer = json::parse(res->body, nullptr, false);
+                const auto error = answer.is_object() ? answer.find("error") : answer.end();
+                std::cerr << "ai-desktop: the hub does not let this session in: "
+                          << (error != answer.end() && error->is_object() ? error->value("message", "") : "") << "\n";
+                return kExitFailed;
             } else if (res->status == 401) {
                 std::cerr << "ai-desktop: the hub does not know the secret in AI_DESKTOP_HUB_SECRET (renewed or removed?)\n";
                 return kExitFailed;
@@ -509,7 +547,7 @@ int do_hub_wait() {
                     return kExitWake;
                 }
                 body = {{"waiter", body["waiter"]}};
-                pause = 1s;
+                pause = remote ? 3s : 1s;
             }
             // Anything else is a hub that is turned off: it may be turned on again.
         }
@@ -531,10 +569,15 @@ int do_hub_limits(const Parsed& parsed) {
     if (!parsed.quiet) std::cout << hub_limits_line(limits) << std::endl;
     const char* given = std::getenv("AI_DESKTOP_HUB_SECRET");
     const std::string secret = given ? given : "";
+    const HubPlace place = hub_place();
     family::HubRecord record;
-    if (secret.empty() || secret.find_first_not_of("0123456789abcdef") != std::string::npos) return kExitOk;
-    if (!find_running(family::config_dir(), &record)) return kExitOk;
-    httplib::Client client("127.0.0.1", record.port);
+    if (place.wrong || secret.empty() || secret.find_first_not_of("0123456789abcdef") != std::string::npos) return kExitOk;
+    if (!place.address.empty()) {
+        if (!resolve::failure(place.address, "hub", 1000).empty()) return kExitOk;
+    } else if (!find_running(family::config_dir(), &record)) {
+        return kExitOk;
+    }
+    httplib::Client client(place.address.empty() ? "http://127.0.0.1:" + std::to_string(record.port) : place.address);
     client.set_connection_timeout(1, 0);
     client.set_read_timeout(2, 0);
     client.Post("/hub/report", {{"Authorization", "Bearer " + secret}}, limits.dump(), "application/json");

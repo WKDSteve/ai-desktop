@@ -6,7 +6,7 @@ reports. The hub carries the messages, keeps the list of the participants and kn
 `hub.json` of the app family.
 
 You set it up on the page *Hub* of the dashboard, a session connects over MCP, and a hook of Claude Code wakes it when
-a message comes. Everything stays on this computer.
+a message comes. Everything stays on this computer, unless you let your other computers in.
 
 ## Set it up
 
@@ -92,6 +92,35 @@ its own participant: two sessions with the same one are one participant and take
 The rules are those of the routes; a refusal comes back as an error of the tool with its reason. The protocol versions are
 `2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
 `DELETE` answer `405`) and no session of the protocol: the secret comes with every request.
+
+## Sessions on other computers
+
+A session on another computer of your tailnet can take part. Closed until you open it, on the page *Hub*, "Other
+computers"; the hub must be turned on. [Tailscale](https://tailscale.com) must run on both computers.
+
+1. On this computer, run once what the page shows: `tailscale serve --bg --https=8444 8091`. Tailscale may ask you to allow
+   HTTPS certificates for your tailnet, and Linux may want `sudo`. It stays after a restart.
+2. Enter the address it names, such as `https://my-computer.my-tailnet.ts.net:8444`, and choose "Let other computers in".
+3. Allow "May connect from another computer" for the participant, a new one or one you have.
+4. On the other computer, give the session its secret in `AI_DESKTOP_HUB_SECRET` as always, and the entry for `.mcp.json`
+   that the page shows with the secret: it leads to the address.
+
+For a message to wake a session there, and for its limits, install ai-desktop there too (it need not run), print the hooks
+and the status line on that computer, and set `AI_DESKTOP_HUB_URL` to the address, for that session. `hub-wait` then asks
+every three seconds, not every second. Without ai-desktop there, the session takes part, but looks into its inbox itself.
+
+The certificate of the address is checked, and the secret goes nowhere without encryption: `AI_DESKTOP_HUB_URL` takes only
+`https://`, or `http://` to the computer itself (an SSH tunnel to the port of ai-desktop). When the other computer does not
+get in, look here first: is the hub on, does the address on the page match, may this participant come from there?
+
+To close it, choose "Let no other computer in". `tailscale serve --https=8444 off` takes the way there away as well. Is a
+computer lost, renew or remove the secret of its participants, and remove it from the tailnet.
+
+**What can be reached.** ai-desktop still listens on `127.0.0.1` only. The door is a second port there (8091 unless you
+change it) that knows the routes for a participant and `/mcp`, nothing else: no dashboard, no jobs, no models, no settings.
+Each request needs the secret of a participant that may come from another computer, and must name exactly the address you
+entered. The ports 443, 8443 and 10000 are refused for the address: Tailscale Funnel can make those public, no other.
+What Tailscale says about the sender in a header is not believed.
 
 ## Wake a session
 
@@ -213,7 +242,7 @@ The hub cannot see whether a text really is private: a sender that marks a priva
 ## The log
 
 `hub-log/<year>-<month>.jsonl` in the configuration folder (beside `config.json`) gets one line for every message and every
-change of the switches, the participants, the role, the strategy and the rules (not the numbers of the limits). A message that cannot be written down is not sent.
+change of the switches, the door, the participants, the role, the strategy and the rules (not the numbers of the limits). A message that cannot be written down is not sent.
 
 The whole text is in it. `{"log_text": false}` turns that off; sender, receiver, kind, time and size are still kept, and
 what was written before stays. No secret is ever in it. On Linux and macOS only you can open the folder; on Windows it has
@@ -228,17 +257,18 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 | `GET /hub` | the switches, the role with its `term`, the participants, how many messages wait; no text |
 | `GET /hub/recent` | the last 50 messages since ai-desktop started, the newest first, with whether each was `read` or is still `waiting` (neither: it went with its receiver); the `text` is `null` when texts are not logged |
 | `PUT /hub` | `{"enabled"?, "log_text"?}` |
+| `PUT /hub/remote` | `{"open"?, "address"?, "port"?}`: the door for other computers; `remote` of `GET /hub` also has `listening` and `error` |
 | `PUT /hub/orchestrator` | `{"participant": "<id>" or null, "if_term": n}` |
 | `GET /hub/accounts` | the strategy and the accounts, the next one first, with labels and rules |
 | `PUT /hub/accounts` | `{"strategy"}`; answers as `GET` |
 | `PUT /hub/participants/<id>/rule` | `{"threshold"?, "order"?, "times"?: [{"days", "from", "to"}]}` for the account of this participant; answers as `GET /hub/accounts` |
 | `PUT /hub/handover` | the same fields: ask the orchestrator to hand over to this one, `null` takes that back |
-| `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?}`; answers `{"id", "secret"}` |
-| `PUT /hub/participants/<id>` | `{"name"?, "account"?, "private_ok"?}` |
+| `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?, "remote_ok"?}`; answers `{"id", "secret"}` |
+| `PUT /hub/participants/<id>` | `{"name"?, "account"?, "private_ok"?, "remote_ok"?}` |
 | `POST /hub/participants/<id>/secret` | a new secret; answers `{"id", "secret"}` |
 | `DELETE /hub/participants/<id>` | put it away, with its unread messages |
 
-With the secret of a participant (`Authorization: Bearer <secret>`), never from a web page (`403`):
+With the secret of a participant (`Authorization: Bearer <secret>`), never from a web page (`403`); these also through the door for other computers:
 
 | Route | What |
 |---|---|
@@ -269,4 +299,7 @@ most 30 messages in a minute (`429`).
   cannot change the hub with the control secret alone guards against a mistake, not against an attack.
 - **A web page** reaches nothing: a foreign `Host` or `Origin` is refused, and the routes of the participants refuse every
   request a browser sends, the dashboard's included.
-- **The network** is not involved: the server listens on `127.0.0.1` only.
+- **The network** is not involved until you open the door for other computers; the server listens on `127.0.0.1` only even
+  then. After that, whoever is in your tailnet and may reach this computer there can knock, but needs a secret (see
+  "Sessions on other computers"). Texts of messages then go to the computers whose participants you allowed: a private one
+  only to a participant with `private_ok`, wherever it runs.

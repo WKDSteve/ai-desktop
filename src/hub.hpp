@@ -28,6 +28,7 @@
 //   role (and does not know it yet) is refused;
 // - that the role changes hands once: only the person says to whom, and the one that holds it gives it away with its
 //   report, or the person takes it away at once; every change counts the term up, in one write of the config;
+// - who may come from another computer: only a participant the person allowed that, and only while the door is open;
 // - what is private: a message counts as private unless its sender says otherwise, and is given only to a participant the
 //   person allowed that;
 // - that it starts nothing: no message makes ai-desktop run anything.
@@ -76,6 +77,18 @@ struct Clock {
 };
 Clock system_clock();
 
+// The door for sessions on other computers of the tailnet (docs/HUB.md): closed until the person opens it.
+struct Remote {
+    bool open = false;
+    // "https://<name>.<tailnet>.ts.net:<port>", as Tailscale Serve names it; "" = none yet.
+    std::string address;
+    int port = 8091;  // on 127.0.0.1, where Tailscale Serve hands the requests on
+    // The Host header of a request that came through it.
+    std::string host() const;
+};
+// What the person pasted, as an address of Remote; "" with the reason in `why`.
+std::string tailnet_address(const std::string& text, std::string& why);
+
 // SHA-256 as 64 lower-case hex digits.
 std::string sha256_hex(const std::string& bytes);
 
@@ -94,9 +107,13 @@ public:
     nlohmann::json recent();
     // {"enabled"?: bool, "log_text"?: bool}
     config::Status configure(const nlohmann::json& body);
-    // {"id", "name"?, "provider", "account"?, "private_ok"?}; `secret` gets the secret, which is shown this once.
+    // {"open"?, "address"?, "port"?}
+    config::Status set_remote(const nlohmann::json& body);
+    // The door as it should be now: closed too while the hub is turned off.
+    Remote remote();
+    // {"id", "name"?, "provider", "account"?, "private_ok"?, "remote_ok"?}; `secret` gets the secret, which is shown this once.
     config::Status add(const nlohmann::json& body, std::string& secret);
-    // {"name"?, "account"?, "private_ok"?}
+    // {"name"?, "account"?, "private_ok"?, "remote_ok"?}
     config::Status change(const std::string& id, const nlohmann::json& body);
     // A new secret; the old one stops working at once.
     config::Status renew(const std::string& id, std::string& secret);
@@ -117,6 +134,9 @@ public:
     config::Status rule(const std::string& id, const nlohmann::json& body);
 
     // --- a participant (its secret, as "Bearer <hex>") ---
+
+    // Whether the one with this secret may come through the door. Asked before anything else it wants there.
+    config::Status may_be_remote(const std::string& authorization);
 
     // `looked`: false when the session does not see the answer, so what changed about its role is still news to it.
     config::Status me(const std::string& authorization, nlohmann::json& out, bool looked = true);
@@ -147,10 +167,12 @@ private:
         std::string secret_sha256;
         std::string created;
         bool private_ok = false;
+        bool remote_ok = false;  // may come from another computer
     };
     struct State {
         bool enabled = false;
         bool log_text = true;
+        Remote remote;
         std::string orchestrator;  // "" = nobody
         std::uint64_t term = 0;    // counts every change of the role
         std::string handover;      // to whom the orchestrator is asked to hand over; "" = it is not
@@ -160,6 +182,8 @@ private:
         std::string strategy = limits::kDefaultStrategy;
         std::map<std::string, limits::Rule> rules;  // by the key of the account
         const Participant* find(const std::string& id) const;
+        // The one whose secret this is; null for anybody else.
+        const Participant* known(const std::string& authorization) const;
     };
     struct Message {
         std::uint64_t seq = 0;

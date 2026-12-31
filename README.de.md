@@ -226,7 +226,8 @@ auf der ai-desktop nie installiert wird.
 ```
 
 Der Server bindet auf `127.0.0.1:8080` (bewusst nicht `0.0.0.0` — kein
-Editor-Companion-Prozess soll versehentlich im LAN erreichbar sein).
+Editor-Companion-Prozess soll versehentlich im LAN erreichbar sein). Der Hub kann einen zweiten Port öffnen, auch
+auf `127.0.0.1`, für Sitzungen auf deinen anderen Rechnern ([docs/HUB.md](docs/HUB.md)); ab Werk aus.
 
 `/ask`/`/ask/stream` routen per Modellname-Präfix an eines von vier Backends
 (siehe "ModelRouter" unten) -- ohne passenden Präfix (oder ganz ohne `model`)
@@ -325,7 +326,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Einen Auftrag ausführen oder wegräumen (das Dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Zeitgesteuerte Läufe, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | Die Vorgabe zu den KI-Modellen, eine Zeile normaler Text (ändern nur mit einer Sitzung des Dashboards; siehe [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
-| `/hub`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | Der Hub zwischen Sitzungen verschiedener Konten, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/HUB.md](docs/HUB.md)) |
+| `/hub`, `/hub/remote`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | Der Hub zwischen Sitzungen verschiedener Konten, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/HUB.md](docs/HUB.md)) |
 | `/hub/accounts`, `/hub/participants/<id>/rule` | GET/PUT | Die Limits der Konten hinter den Teilnehmern, die Strategie und die Regeln (nur mit einer Sitzung des Dashboards) |
 | `/hub/me`, `/hub/messages`, `/hub/messages/ack`, `/hub/wait`, `/hub/report`, `/hub/candidates`, `/hub/handover` | GET/POST | Ein Teilnehmer des Hubs liest und schickt Nachrichten (nur mit seinem eigenen Geheimnis, nie aus einer Webseite) |
 | `/mcp` | POST | Dasselbe als MCP-Server: Eine Sitzung von Claude Code oder ein anderer Client verbindet sich mit dem Hub (siehe [docs/HUB.md](docs/HUB.md)) |
@@ -597,5 +598,5 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
 - Der Hub: Sitzungen verschiedener Konten und Provider schicken sich Nachrichten, eine hat die Rolle, die die Arbeit
-  verteilt. Ab Werk aus, nur auf diesem Rechner; eingerichtet wird er auf einer Seite des Dashboards, eine Sitzung verbindet sich über MCP, und eine Nachricht weckt sie.
+  verteilt. Ab Werk aus, nur auf diesem Rechner, außer du lässt deine anderen Rechner über Tailscale zu; eingerichtet wird er auf einer Seite des Dashboards, eine Sitzung verbindet sich über MCP, und eine Nachricht weckt sie.
   Er zeigt die Limits der Konten und empfiehlt, welches die nächste Arbeit bekommt, und die Rolle wird mit einem Bericht übergeben: [docs/HUB.md](docs/HUB.md).

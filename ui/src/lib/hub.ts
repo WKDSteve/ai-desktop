@@ -3,6 +3,21 @@
 /** The name of the environment variable a session keeps its secret in (docs/HUB.md). */
 export const SECRET_ENV = 'AI_DESKTOP_HUB_SECRET';
 
+/** Names the hub on another computer to `ai-desktop hub-wait` and `hub-limits`. */
+export const URL_ENV = 'AI_DESKTOP_HUB_URL';
+
+/** The door for sessions on other computers. */
+export interface Door {
+  open: boolean;
+  address: string;
+  port: number;
+  /** It really stands open; else `error` may say why not. */
+  listening: boolean;
+  error: string;
+}
+/** What the person runs once: Tailscale takes 8444 in the tailnet, a port that its Funnel cannot make public. */
+export const serveCommand = (port: number): string => `tailscale serve --bg --https=8444 ${port}`;
+
 /** The entry of the hub for `.mcp.json` or `--mcp-config`: it names the variable, never the secret. */
 export const mcpConfig = (origin: string): string =>
   JSON.stringify(
@@ -17,6 +32,7 @@ export interface Participant {
   provider: string;
   account: string;
   private_ok: boolean;
+  remote_ok: boolean;
   created: string;
   last_seen: string;
   wakeable: boolean;
