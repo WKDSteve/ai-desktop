@@ -741,7 +741,9 @@ int main(int argc, char** argv) {
         // `ai-desktop start|stop|status|open|--version|--help ...` (src/cli.hpp); no command or only --port is the server.
         const ai_desktop::cli::Parsed parsed = ai_desktop::cli::parse(args);
         if (parsed.command == ai_desktop::cli::Command::Invalid) {
-            return fail(parsed.error + " (ai-desktop --help)", ai_desktop::cli::kExitUsage);
+            // As a hook, 2 wakes the session: a misspelt argument in its settings would do that after every turn.
+            const bool hook = args[0] == "hub-wait";
+            return fail(parsed.error + " (ai-desktop --help)", hook ? ai_desktop::cli::kExitFailed : ai_desktop::cli::kExitUsage);
         }
         if (parsed.command != ai_desktop::cli::Command::Serve) {
             if (kTray) {

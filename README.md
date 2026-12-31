@@ -226,6 +226,8 @@ ai-desktop start [--open] [--port <n>]
 ai-desktop stop               end the running server (also: quit)
 ai-desktop status [--json]    is it running? port, pid, version; exit 0 running, 1 not running
 ai-desktop open [--port <n>]  open the dashboard in the browser, starting the server when needed
+ai-desktop hub-wait [--settings]
+                              a hook of Claude Code: wakes the session when a message comes in the hub (docs/HUB.md)
 ai-desktop --version | --help
 ```
 
@@ -616,7 +618,7 @@ before the push has to start with `G`; run the tests of the repository between t
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
 - The hub: sessions of different accounts and providers pass messages to each other, one of them holds the role that hands
-  out the work. Off by default, on this computer only; you set it up on a page of the dashboard, a session connects over MCP:
+  out the work. Off by default, on this computer only; you set it up on a page of the dashboard, a session connects over MCP, and a message wakes it:
   [docs/HUB.md](docs/HUB.md).
 
 <!-- connections:begin (written by the app-icons tool of the workshop; change integrations.json there, not this block) -->

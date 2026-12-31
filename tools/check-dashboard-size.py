@@ -24,7 +24,7 @@ import os
 import sys
 
 # Bytes of all files (LF), and of all files gzipped one by one (level 9).
-BUDGET_RAW = 240000
+BUDGET_RAW = 248000
 BUDGET_GZIP = 78000
 
 

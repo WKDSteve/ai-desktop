@@ -180,6 +180,16 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         answer(res, st, 200, out);
     });
 
+    server.Post("/hub/wait", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!program(req, res, port) || !parse(req, res, body)) return;
+        json out;
+        const auto st = g_hub->wait(req.get_header_value("Authorization"), body, out);
+        // Not every second: only when a session starts or stops to listen.
+        if (st.ok() && (body.value("start", false) || out["state"] == "mail")) changed("participants");
+        answer(res, st, 200, out);
+    });
+
     // --- the same for an MCP client ---
 
     server.Post("/mcp", [port, changed, version = hooks.version](const httplib::Request& req, httplib::Response& res) {

@@ -141,7 +141,8 @@ bool needs_proof(const std::string& method, const std::string& path) {
         // A participant sends its own secret, which the route checks itself (src/hub_api.cpp). Exactly these routes:
         // anything else below /hub is the person's.
         const bool of_participant = (method == "GET" && (path == "/hub/me" || path == "/hub/messages")) ||
-                                    (method == "POST" && (path == "/hub/messages" || path == "/hub/messages/ack"));
+                                    (method == "POST" && (path == "/hub/messages" || path == "/hub/messages/ack" ||
+                                                          path == "/hub/wait"));
         return !of_participant;
     }
     if (under(path, "/usage")) {

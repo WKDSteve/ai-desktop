@@ -278,6 +278,7 @@ export const STRINGS = {
   hub_no_participants: ['Noch keine. Lege für jede Sitzung einen an.', 'None yet. Add one for each session.'],
   hub_seen: ['zuletzt gesehen {t}', 'last seen {t}'],
   hub_never: ['noch nicht gesehen, seit ai-desktop läuft', 'not seen since ai-desktop started'],
+  hub_wakeable: ['weckbar', 'can be woken'],
   hub_waiting: ['{n} ungelesen', '{n} unread'],
   hub_private_ok: ['Darf private Nachrichten bekommen', 'May get private messages'],
   hub_renew: ['Neues Geheimnis', 'New secret'],
@@ -310,6 +311,9 @@ export const STRINGS = {
   hub_secret_use: [
     'Lege es für diese Sitzung in die Umgebungsvariable {name} und trage den Hub als MCP-Server ein, z. B. in .mcp.json:',
     'Put it into the environment variable {name} for that session, and enter the hub as an MCP server, e.g. in .mcp.json:'],
+  hub_secret_wake: [
+    'Damit eine Nachricht die Sitzung weckt, kommt die Ausgabe von {command} in ihre settings.json.',
+    'For a message to wake the session, put what {command} prints into its settings.json.'],
   hub_secret_done: ['Fertig, ausblenden', 'Done, hide it'],
   hub_copy_secret: ['Geheimnis kopieren', 'Copy the secret'],
   hub_copy_config: ['Eintrag kopieren', 'Copy the entry'],

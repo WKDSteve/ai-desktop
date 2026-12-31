@@ -179,6 +179,22 @@ TEST(a_file_of_that_name_that_is_no_starter_is_never_overwritten_or_removed) {
     minitest::remove_tree(dir.parent_path());
 }
 
+TEST(hub_wait_prints_hooks_that_need_no_shell_and_tells_no_text) {
+    CHECK(cli::parse({"hub-wait"}).command == cli::Command::HubWait);
+    CHECK(cli::parse({"hub-wait", "--settings"}).settings);
+    CHECK(cli::parse({"hub-wait", "--port", "1"}).command == cli::Command::Invalid);
+    const auto hooks = nlohmann::json::parse(cli::hub_hooks_json("C:\\Program Files\\x\\ai-desktop.exe"))["hooks"];
+    CHECK_EQ(hooks.size(), static_cast<std::size_t>(3));
+    for (const char* event : {"SessionStart", "Stop", "StopFailure"}) {
+        const auto& hook = hooks[event][0]["hooks"][0];
+        CHECK_EQ(hook["command"], "C:\\Program Files\\x\\ai-desktop.exe");
+        CHECK_EQ(hook["args"], nlohmann::json::array({"hub-wait"}));
+        CHECK_EQ(hook["asyncRewake"], true);
+    }
+    CHECK(cli::hub_notice(1, {"a"}).find("1 unread message for you, from: a.") != std::string::npos);
+    CHECK(cli::hub_notice(3, {"a", "b"}).find("3 unread messages for you, from: a, b.") != std::string::npos);
+}
+
 TEST(the_starter_folder_follows_APPKIT_FAMILY_DIR) {
     minitest::set_env("APPKIT_FAMILY_DIR", "C:/fam");
     CHECK(cli::starter_dir() == fs::path("C:/fam") / "bin");

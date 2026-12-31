@@ -19,6 +19,7 @@ export interface Participant {
   private_ok: boolean;
   created: string;
   last_seen: string;
+  wakeable: boolean;
   waiting: number;
 }
 export interface Message {

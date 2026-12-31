@@ -69,6 +69,10 @@ test('a person sets the hub up, and two sessions talk', async ({ page }) => {
 
   await give(page, 'boss');
   await expect(person(page, 'boss')).toContainText('Orchestrator');
+  // The hook of the session asks: the page says that it can be woken, by itself.
+  await expect(person(page, 'boss')).not.toContainText('can be woken');
+  await server.post('/hub/wait', { waiter: 'w', start: true }, as(boss));
+  await expect(person(page, 'boss')).toContainText('can be woken');
   // It comes in by itself, as text.
   await server.post('/hub/messages', { to: 'orchestrator', kind: 'report', text: EVIL }, as(worker));
   const line = page.locator('#hub-messages li').first();

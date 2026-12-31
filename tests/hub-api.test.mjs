@@ -139,6 +139,7 @@ describe("the hub", () => {
       const res = await server.post("/hub/messages", { to: "orchestrator", kind: "note", text: "x" }, { ...bearer(secrets.first), ...headers });
       assert.equal(res.status, 403, JSON.stringify(headers));
       assert.equal((await server.get("/hub/messages", { ...bearer(secrets.first), ...headers })).status, 403);
+      assert.equal((await server.post("/hub/wait", { waiter: "page", start: true }, { ...bearer(secrets.first), ...headers })).status, 403);
     }
   });
 

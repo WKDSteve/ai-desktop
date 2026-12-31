@@ -86,6 +86,7 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"POST", "/hub/me"},
              {"GET", "/hub/messages/"},
              {"GET", "/hub/recent"},
+             {"GET", "/hub/wait"},
          }) {
         if (!session::needs_proof(method, path)) {
             minitest::fail(__FILE__, __LINE__, std::string(method) + " " + path + " should want a proof");
@@ -108,6 +109,7 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"GET", "/hub/messages"},
              {"POST", "/hub/messages"},
              {"POST", "/hub/messages/ack"},
+             {"POST", "/hub/wait"},
              {"POST", "/mcp"},
          }) {
         if (session::needs_proof(method, path)) {

@@ -207,6 +207,8 @@ ai-desktop start [--open] [--port <n>]
 ai-desktop stop               den laufenden Server beenden (auch: quit)
 ai-desktop status [--json]    läuft er? Port, PID, Version; Exit 0 läuft, 1 läuft nicht
 ai-desktop open [--port <n>]  das Dashboard im Browser öffnen, den Server bei Bedarf starten
+ai-desktop hub-wait [--settings]
+                              ein Hook von Claude Code: weckt die Sitzung, wenn im Hub eine Nachricht kommt (docs/HUB.md)
 ai-desktop --version | --help
 ```
 
@@ -592,4 +594,4 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
 - Der Hub: Sitzungen verschiedener Konten und Provider schicken sich Nachrichten, eine hat die Rolle, die die Arbeit
-  verteilt. Ab Werk aus, nur auf diesem Rechner; eingerichtet wird er auf einer Seite des Dashboards, eine Sitzung verbindet sich über MCP: [docs/HUB.md](docs/HUB.md).
+  verteilt. Ab Werk aus, nur auf diesem Rechner; eingerichtet wird er auf einer Seite des Dashboards, eine Sitzung verbindet sich über MCP, und eine Nachricht weckt sie: [docs/HUB.md](docs/HUB.md).

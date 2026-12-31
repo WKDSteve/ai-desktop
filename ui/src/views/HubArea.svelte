@@ -2,6 +2,7 @@
   // The hub: whether it is on, who takes part, who holds the role, and the last messages (docs/HUB.md).
   import { tick, untrack } from 'svelte';
   import { shellOf } from 'appkit-ui/shell';
+  import { everyWhileVisible } from 'appkit-ui/visible';
   import CopyButton from '../lib/CopyButton.svelte';
   import { formatInt, formatTs } from '../lib/format.ts';
   import { mcpConfig, SECRET_ENV, waitingFor } from '../lib/hub.ts';
@@ -12,6 +13,8 @@
   const shell = shellOf();
   $effect(() => shell?.show({ id: 'hub', label: t('hub') }));
   $effect(() => untrack(() => hub.show()));
+  // A session that stops listening says nothing: it is seen by looking again.
+  $effect(() => everyWhileVisible(30_000, () => hub.changed()));
 
   const PROVIDERS = ['claude', 'openai', 'gemini', 'local', 'other'];
   const data = $derived(hub.data);
@@ -104,6 +107,7 @@
         <CopyButton text={hub.secret.value} label="hub_copy_secret" />
         <p class="after"><Words text="hub_secret_use" values={{ name: SECRET_ENV }} /></p>
         <pre class="foreign" translate="no">{config}</pre>
+        <p><Words text="hub_secret_wake" values={{ command: 'ai-desktop hub-wait --settings' }} /></p>
         <div class="actions">
           <CopyButton text={config} label="hub_copy_config" />
           <button type="button" class="btn main" onclick={() => void done()}>{t('hub_secret_done')}</button>
@@ -137,6 +141,7 @@
           <p class="small muted">
             <span translate="no">{[one.id, one.provider, one.account].filter(Boolean).join(' · ')}</span> ·
             {one.last_seen ? t('hub_seen', { t: formatTs(one.last_seen) }) : t('hub_never')} ·
+            {#if one.wakeable}{t('hub_wakeable')} ·{/if}
             {t('hub_waiting', { n: formatInt(waitingFor(one, data.orchestrator, data.waiting_for_orchestrator)) })}
           </p>
           <label class="check">

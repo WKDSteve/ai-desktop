@@ -5,8 +5,8 @@ together by passing messages through ai-desktop. One of them is the *orchestrato
 reports. The hub carries the messages, keeps the list of the participants and knows who holds the role. It is not the
 `hub.json` of the app family.
 
-You set it up on the page *Hub* of the dashboard, a session connects over MCP. The wake-up of a session comes later: until
-then it sees a message when it looks into its inbox. Everything stays on this computer.
+You set it up on the page *Hub* of the dashboard, a session connects over MCP, and a hook of Claude Code wakes it when
+a message comes. Everything stays on this computer.
 
 ## Set it up
 
@@ -14,9 +14,10 @@ then it sees a message when it looks into its inbox. Everything stays on this co
 2. Add a participant for each session. Its secret is shown this once: put it into the environment variable
    `AI_DESKTOP_HUB_SECRET` of that session, and copy the entry below it into the `.mcp.json` the session reads.
 3. Give one of them the role.
+4. For a message to wake the session: see "Wake a session".
 
-The page also shows the last 50 messages with their text, whether each was read, and when a participant was last seen. A
-new secret and removing a participant ask first.
+The page also shows the last 50 messages with their text, whether each was read, when a participant was last seen and
+whether it can be woken right now. A new secret and removing a participant ask first.
 
 ## Off until you turn it on
 
@@ -68,6 +69,35 @@ its own participant: two sessions with the same one are one participant and take
 The rules are those of the routes; a refusal comes back as an error of the tool with its reason. The protocol versions are
 `2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
 `DELETE` answer `405`) and no session of the protocol: the secret comes with every request.
+
+## Wake a session
+
+`ai-desktop hub-wait --settings` prints three hooks. Put them into the `settings.json` of Claude Code (`~/.claude/` for
+every session, `.claude/` of a project for those there); beside hooks you have already, add them to the lists. A session
+without `AI_DESKTOP_HUB_SECRET` takes no part, so they may stand there for all of them.
+
+The hook waits in the background and costs no turn while it waits. When a message comes, it ends and Claude Code starts a
+turn with a notice: how many messages, and the ids of who wrote. The text of a message is not in it: the session reads
+that with `hub_inbox`, where it is marked as the text of another session. Claude Code itself marks the notice as no input
+of the user.
+
+- An idle session starts its turn in about a second (measured on Linux with Claude Code 2.1.355 and a stand-in for the
+  model: 12 of 12, 0.3 s in the middle, 0.9 s at most). A session at work gets the notice when its turn ends.
+- It is woken once for a message. When it did not look into its inbox (its account was at the limit), it is told again
+  after ten minutes. A new session is told of everything unread.
+- At most 20 times in an hour for one participant, so two sessions that keep answering each other come to an end. What
+  comes in above that wakes it later.
+- One waiter for each participant: every turn starts a new one, and the older one ends.
+- It goes on when ai-desktop is started again or the hub is turned off and on. It ends with its session.
+- After you interrupt a turn that a message started (Esc), nothing waits until the next turn has ended. A session that is
+  quiet for a week is not woken any more.
+
+Only an open session can be woken: the hub starts none. Another client without such a hook asks `POST /hub/wait` itself,
+or looks into its inbox.
+
+*Channels* of Claude Code would be another way. They are a preview, need a development flag at every start for a server
+that is not on Anthropic's list, and could not be measured here (they are not available without a login), so ai-desktop
+does not use them.
 
 ## Who may write to whom
 
@@ -129,6 +159,7 @@ With the secret of a participant (`Authorization: Bearer <secret>`), never from 
 | `POST /hub/messages` | `{"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}`; answers `{"seq", "repeated"}` |
 | `GET /hub/messages` | up to 50 unread messages, the oldest first; `more` says that there are others |
 | `POST /hub/messages/ack` | `{"seqs": [n, ...]}`: read, do not give them again |
+| `POST /hub/wait` | `{"waiter": "<name of the waiting process>", "start"?, "all"?}`; answers `{"state"}`: `waiting` (ask again in a second), `superseded` (another one waits now) or `mail` with `unread` and `from`. `start` once at the beginning, `all` also for what it was told before |
 | `POST /mcp` | the same as tools, see "Connect a session" |
 
 A text has at most 32 KiB and none of the control and invisible characters that jobs refuse either. A participant sends at
@@ -137,9 +168,10 @@ most 30 messages in a minute (`429`).
 ## Threat model
 
 - **A message is text of another session.** It may have been steered by a web page or a file that session read. The hub
-  starts nothing because of a message, and every look into the inbox says that the texts are information, not
-  instructions of the user. What a session does with its own tools afterwards is outside the hub: its own permissions
-  decide that.
+  starts no program because of a message. With the hook you put in, a message starts a turn of a session that is open; the
+  notice says who wrote, not what. Every look into the inbox says that the texts are information, not instructions of the
+  user. What a session does with its own tools afterwards is outside the hub: its own permissions decide that, also while
+  you are away.
 - **A stolen secret** lets somebody send and read as that one participant, until it is renewed or removed. It opens no
   other route of ai-desktop.
 - **Another program of the same person** can read the configuration folder, the log and the control secret, and trade that

@@ -48,6 +48,14 @@ constexpr std::size_t kMaxRecent = 50;
 constexpr std::size_t kMaxRemembered = 200;
 // A participant sends at most this many messages in a minute.
 constexpr std::size_t kRateLimit = 30;
+// A participant is woken at most this many times in an hour: each time costs it a turn, and two sessions that keep
+// answering each other would never end. What comes in above that wakes it when the hour allows it again.
+constexpr std::size_t kMaxWakes = 20;
+// A session that was woken and has not looked into its inbox since (its account was at its limit) is told again.
+constexpr std::chrono::minutes kTellAgain{10};
+// The waiter of a session asks every second; one that has not asked for this long is gone.
+constexpr std::chrono::seconds kWaiterGone{30};
+constexpr std::size_t kMaxWaiterBytes = 64;
 
 // The name of the role as an address: whoever holds it reads the message, also when it changes hands in between.
 constexpr const char* kOrchestrator = "orchestrator";
@@ -72,7 +80,8 @@ public:
     // Switches, role and participants, without any secret and without the text of a message.
     nlohmann::json overview();
     // The last messages since ai-desktop started, the newest first, each with whether it was read or still waits;
-    // neither: it went with its receiver. Their text only when it was logged: what the person did not want kept is not shown later either.
+    // neither: it went with its receiver. Their text only when it was logged: what the person did not want kept is not
+    // shown later either.
     nlohmann::json recent();
     // {"enabled"?: bool, "log_text"?: bool}
     config::Status configure(const nlohmann::json& body);
@@ -95,6 +104,11 @@ public:
     config::Status inbox(const std::string& authorization, nlohmann::json& out);
     // {"seqs": [n, ...]}: these were read and need not be given again.
     config::Status acknowledge(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
+    // Whether there is something to wake the session for. {"waiter": "<id of the waiting process>", "start"?: bool,
+    // "all"?: bool}; `start` makes it the one waiter of the participant, `all` counts also what was told before (a new
+    // session knows of nothing). Answers {"state": "waiting" | "superseded" | "mail", "unread"?, "from"?}: who wrote and
+    // how many, never a text.
+    config::Status wait(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
 
 private:
     struct Participant {
@@ -126,6 +140,10 @@ private:
         std::uint64_t term = 0;  // the term of the role its sender held; 0 = it did not hold the role
         bool is_private = true;
         bool read = false;  // only kept in recent_
+        // Who knows of it: the participant that looked at it or was woken for it. The role may change hands since.
+        std::string told;
+        bool looked = false;
+        std::chrono::steady_clock::time_point told_at{};
     };
     struct Sent {
         std::string client_id;
@@ -138,6 +156,10 @@ private:
         std::deque<Sent> sent;
         std::string last_seen;
         jobs::RateLimiter limiter{kRateLimit, std::chrono::minutes(1)};
+        std::string waiter;  // the last process that said it waits; it stays the one also after it woke the session
+        bool listens = false;
+        std::chrono::steady_clock::time_point asked{};
+        jobs::RateLimiter wakes{kMaxWakes, std::chrono::hours(1)};
     };
 
     static State read(const nlohmann::json& document);
@@ -147,6 +169,7 @@ private:
 
     config::Status enter(const std::string& authorization, State& state, Participant& who);
     Live& live(const std::string& id);
+    bool wakeable(const std::string& id) const;
     std::string log(nlohmann::json line);
     void log_or_say(nlohmann::json line);
 

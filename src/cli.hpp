@@ -29,6 +29,7 @@ enum class Command {
     Help,
     CliInstall,    // write the starters (called by the setup)
     CliUninstall,  // take them away again
+    HubWait,       // the hook of a session: wait for a message in the hub and wake the session (docs/HUB.md)
     Invalid,       // `error` says why; exit 2
 };
 
@@ -38,6 +39,7 @@ struct Parsed {
     bool json = false;      // status --json
     std::string port;       // start --port N (as typed; the server checks it)
     std::string program;    // cli-install --program <exe> (empty: this executable)
+    bool settings = false;  // hub-wait --settings: print the hooks instead of waiting
     std::string error;
 };
 
@@ -50,7 +52,14 @@ inline constexpr int kExitUsage = 2;
 // A starter whose program is gone ends with this (as the starters of appkit).
 inline constexpr int kExitProgramGone = 3;
 
+// What `hub-wait` ends with when there is a message: Claude Code wakes a session on it (`asyncRewake`).
+inline constexpr int kExitWake = 2;
+
 std::string usage_text();
+// The hooks that start `hub-wait` of `program`, for the settings.json of Claude Code.
+std::string hub_hooks_json(const std::string& program);
+// What a woken session is told: who wrote and how many, never a text of theirs. `from` holds ids of the hub.
+std::string hub_notice(std::size_t unread, const std::vector<std::string>& from);
 std::string version_text(const std::string& version);
 
 // `status`: what it says for the running (`running` and the record) or the stopped server.

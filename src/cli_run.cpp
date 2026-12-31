@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <thread>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #else
 #include <fcntl.h>
 #include <signal.h>
@@ -404,6 +406,106 @@ int do_cli_uninstall() {
     return kExitOk;
 }
 
+// Whether the process that started this one has ended (it was killed, and could not end its hooks).
+class Parent {
+public:
+#ifdef _WIN32
+    Parent() {
+        const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (all == INVALID_HANDLE_VALUE) return;
+        PROCESSENTRY32W entry{};
+        entry.dwSize = sizeof(entry);
+        for (BOOL more = Process32FirstW(all, &entry); more; more = Process32NextW(all, &entry)) {
+            if (entry.th32ProcessID != GetCurrentProcessId()) continue;
+            handle_ = OpenProcess(SYNCHRONIZE, FALSE, entry.th32ParentProcessID);
+            break;
+        }
+        CloseHandle(all);
+    }
+    ~Parent() {
+        if (handle_) CloseHandle(handle_);
+    }
+    bool gone() const { return handle_ && WaitForSingleObject(handle_, 0) == WAIT_OBJECT_0; }
+
+private:
+    HANDLE handle_ = nullptr;
+#else
+    bool gone() const { return getppid() != pid_; }
+
+private:
+    const pid_t pid_ = getppid();
+#endif
+public:
+    Parent(const Parent&) = delete;
+    Parent& operator=(const Parent&) = delete;
+#ifndef _WIN32
+    Parent() = default;
+#endif
+};
+
+bool typed_in_terminal() {
+#ifdef _WIN32
+    return GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_CHAR;
+#else
+    return isatty(STDIN_FILENO) != 0;
+#endif
+}
+
+// The hook of a session (docs/HUB.md): asks the hub every second and ends with kExitWake when there is a message. It
+// starts nothing and passes no text on. A session without a secret takes no part: the hook may stand in the settings of
+// all of them.
+int do_hub_wait() {
+    const char* given = std::getenv("AI_DESKTOP_HUB_SECRET");
+    const std::string secret = given ? given : "";
+    if (secret.empty()) return kExitOk;
+    if (secret.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        std::cerr << "ai-desktop: AI_DESKTOP_HUB_SECRET is not a secret of the hub\n";
+        return kExitFailed;
+    }
+    const Parent parent;
+    bool all = false;
+    if (!typed_in_terminal()) {
+        const std::string input{std::istreambuf_iterator<char>(std::cin), {}};
+        const json event = json::parse(input, nullptr, false);
+        const auto name = event.is_object() ? event.find("hook_event_name") : event.end();
+        all = event.is_object() && name != event.end() && *name == "SessionStart";
+    }
+    json body = {{"waiter", control_secret::generate()}, {"start", true}, {"all", all}};
+    int port = 0;
+    while (!parent.gone()) {
+        family::HubRecord record;
+        // Asked again after every failure: only an ai-desktop that says who it is gets the secret.
+        if (port == 0 && find_running(family::config_dir(), &record)) port = record.port;
+        auto pause = 5s;
+        if (port != 0) {
+            httplib::Client client("127.0.0.1", port);
+            client.set_connection_timeout(2, 0);
+            client.set_read_timeout(5, 0);
+            const auto res = client.Post("/hub/wait", {{"Authorization", "Bearer " + secret}}, body.dump(), "application/json");
+            if (!res) {
+                port = 0;
+            } else if (res->status == 401) {
+                std::cerr << "ai-desktop: the hub does not know the secret in AI_DESKTOP_HUB_SECRET (renewed or removed?)\n";
+                return kExitFailed;
+            } else if (res->status == 200) {
+                const json answer = json::parse(res->body, nullptr, false);
+                const std::string state = answer.is_object() ? answer.value("state", "") : "";
+                if (state == "superseded") return kExitOk;
+                if (state == "mail") {
+                    std::cerr << hub_notice(answer.value("unread", std::size_t{0}),
+                                            answer.value("from", std::vector<std::string>{}));
+                    return kExitWake;
+                }
+                body = {{"waiter", body["waiter"]}};
+                pause = 1s;
+            }
+            // Anything else is a hub that is turned off: it may be turned on again.
+        }
+        for (auto left = pause; left > 0s && !parent.gone(); left -= 1s) std::this_thread::sleep_for(1s);
+    }
+    return kExitOk;
+}
+
 }  // namespace
 
 int open_if_running(bool open, int wanted_port) {
@@ -449,6 +551,10 @@ int run(const Parsed& parsed, const std::string& self_exe, const std::string& ve
             return do_cli_install(parsed, self_exe);
         case Command::CliUninstall:
             return do_cli_uninstall();
+        case Command::HubWait:
+            if (!parsed.settings) return do_hub_wait();
+            std::cout << hub_hooks_json(fs::path(self_exe).u8string());  // JSON is UTF-8, a path on Windows is not
+            return kExitOk;
         case Command::Serve:
         case Command::Invalid:
             break;

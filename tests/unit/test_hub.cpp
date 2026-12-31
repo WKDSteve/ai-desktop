@@ -452,3 +452,128 @@ TEST(hub_survives_a_broken_config) {
     CHECK_EQ(seen["participants"].size(), static_cast<std::size_t>(1));
     CHECK(seen["orchestrator"].is_null());
 }
+
+namespace {
+// One question of the waiter; its answer.
+json asks(Place& p, const std::string& who, const std::string& waiter, bool start = false, bool all = false) {
+    json body = {{"waiter", waiter}};
+    if (start) body["start"] = true;
+    if (all) body["all"] = true;
+    json out;
+    CHECK_EQ(p.it->wait(who, body, out).http, 0);
+    return out;
+}
+}  // namespace
+
+TEST(hub_wakes_a_session_once_for_a_message) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    CHECK_EQ(asks(p, a, "w1", true)["state"], "waiting");
+    CHECK_EQ(p.send(boss, note("a", "do not show me")), 0);
+    const json mail = asks(p, a, "w1");
+    CHECK_EQ(mail, json({{"state", "mail"}, {"unread", 1}, {"from", {"boss"}}}));  // no text
+    // The turn ends and it was left unread: that is no reason to wake it again and again.
+    CHECK_EQ(asks(p, a, "w2", true)["state"], "waiting");
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    CHECK_EQ(asks(p, a, "w2")["unread"], 2);
+    // A new session knows of nothing.
+    CHECK_EQ(asks(p, a, "w3", true)["state"], "waiting");
+    CHECK_EQ(asks(p, a, "w4", true, true)["unread"], 2);
+    // What it saw in its inbox by itself needs no wake-up.
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    p.inbox(a);
+    CHECK_EQ(asks(p, a, "w5", true)["state"], "waiting");
+}
+
+TEST(hub_lets_only_the_newest_waiter_wait) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    asks(p, a, "old", true);
+    asks(p, a, "new", true);
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    CHECK_EQ(asks(p, a, "old")["state"], "superseded");
+    CHECK_EQ(asks(p, a, "new")["state"], "mail");
+    CHECK_EQ(asks(p, a, "old")["state"], "superseded");  // also when the newest has ended
+    p.restart();  // the hub forgot who waits: the one that still asks goes on
+    CHECK_EQ(asks(p, a, "new")["state"], "waiting");
+    json out;
+    for (const json& bad : {json{{"waiter", ""}}, json{{"waiter", 1}}, json{{"waiter", "x"}, {"start", 1}}, json{{"waiter", "x"}, {"id", "a"}},
+                            json{{"waiter", std::string(65, 'x')}}}) {
+        CHECK_EQ(p.it->wait(a, bad, out).http, 400);
+    }
+    CHECK_EQ(p.it->wait("Bearer x", {{"waiter", "x"}}, out).http, 401);
+}
+
+TEST(hub_wakes_for_what_the_session_may_read_only) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    const auto b = p.add("b");
+    p.lead("boss");
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    CHECK(p.it->change("a", {{"private_ok", false}}).ok());
+    CHECK_EQ(asks(p, a, "w", true)["state"], "waiting");
+    CHECK(p.it->change("a", {{"private_ok", true}}).ok());
+    CHECK_EQ(asks(p, a, "w")["state"], "mail");
+    // What was sent to the role wakes whoever holds it, also the next one after it woke the one before.
+    CHECK_EQ(p.send(b, note("orchestrator")), 0);
+    CHECK_EQ(asks(p, a, "w")["state"], "waiting");
+    CHECK_EQ(asks(p, boss, "w", true)["state"], "mail");
+    p.lead("a");
+    CHECK_EQ(asks(p, a, "w")["state"], "mail");
+}
+
+TEST(hub_tells_again_when_nobody_looked) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    CHECK_EQ(asks(p, a, "w", true)["state"], "mail");
+    p.steady += hub::kTellAgain - std::chrono::seconds(1);
+    CHECK_EQ(asks(p, a, "w")["state"], "waiting");
+    p.steady += std::chrono::seconds(1);
+    CHECK_EQ(asks(p, a, "w")["state"], "mail");
+    p.inbox(a);  // it looked, and keeps it for later
+    p.steady += 2 * hub::kTellAgain;
+    CHECK_EQ(asks(p, a, "w")["state"], "waiting");
+}
+
+TEST(hub_wakes_no_session_without_end) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    for (std::size_t i = 0; i < hub::kMaxWakes; ++i) {
+        CHECK_EQ(p.send(boss, note("a")), 0);
+        CHECK_EQ(asks(p, a, "w")["state"], "mail");
+    }
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    CHECK_EQ(asks(p, a, "w")["state"], "waiting");
+    p.steady += std::chrono::hours(1);
+    CHECK_EQ(asks(p, a, "w")["state"], "mail");  // late, not lost
+}
+
+TEST(hub_says_which_session_can_be_woken) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    const auto wakeable = [&] { return p.it->overview()["participants"][1]["wakeable"].get<bool>(); };
+    CHECK(!wakeable());
+    asks(p, a, "w", true);
+    CHECK(wakeable());
+    json me;
+    CHECK(p.it->me(boss, me).ok());
+    CHECK_EQ(me["participants"][0]["wakeable"], true);
+    p.steady += hub::kWaiterGone;
+    CHECK(!wakeable());
+    asks(p, a, "w");
+    CHECK_EQ(p.send(boss, note("a")), 0);
+    CHECK_EQ(asks(p, a, "w")["state"], "mail");
+    CHECK(!wakeable());  // it works now, and listens again when its turn ends
+}

@@ -1,0 +1,145 @@
+// `ai-desktop hub-wait`, the hook that wakes a session (docs/HUB.md): the real command against the real server.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+
+import { binaryPath, request, startServer } from "./helpers/server.mjs";
+
+const bearer = (secret) => ({ Authorization: `Bearer ${secret}` });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+describe("ai-desktop hub-wait", () => {
+  let dir;
+  let server;
+  let session;
+  const secrets = {};
+  const started = new Set();
+
+  // Starts the hook as Claude Code does: the event on stdin. `done` resolves to how it ended.
+  function hook(secret, event = "Stop", args = ["hub-wait"]) {
+    const child = spawn(binaryPath(), args, {
+      env: { ...process.env, AI_DESKTOP_CONFIG_DIR: dir, AI_DESKTOP_HUB_SECRET: secret },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    started.add(child);
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.stdin.on("error", () => {}); // one that ends at once does not read it
+    child.stdin.end(JSON.stringify({ hook_event_name: event }));
+    const done = new Promise((resolve) => child.on("close", (code) => resolve({ code, out, err })));
+    return { child, done };
+  }
+  const put = (pathname, body) => request(server.port, { method: "PUT", pathname, body, headers: session });
+  const say = (text) => server.post("/hub/messages", { to: "worker", kind: "note", text }, bearer(secrets.boss));
+  const wakeable = async () => (await server.get("/hub")).json.participants.find((p) => p.id === "worker").wakeable;
+  async function listening(is = true) {
+    for (const end = Date.now() + 20000; Date.now() < end; await sleep(50)) if ((await wakeable()) === is) return;
+    assert.fail(`the worker is ${is ? "not " : ""}listening`);
+  }
+  async function start() {
+    server = await startServer({ configDir: dir });
+    session = await server.session();
+  }
+
+  before(async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-hub-wait-"));
+    await start();
+    await put("/hub", { enabled: true });
+    for (const id of ["boss", "worker"]) {
+      secrets[id] = (await server.post("/hub/participants", { id, provider: "claude", private_ok: true }, session)).json.secret;
+    }
+    assert.equal((await put("/hub/orchestrator", { participant: "boss", if_term: 0 })).status, 200);
+  });
+  after(async () => {
+    for (const child of started) child.kill();
+    await server?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("ends with 2 when a message comes, and says who wrote but not what", async () => {
+    const { done } = hook(secrets.worker);
+    await listening();
+    const sent = Date.now();
+    assert.equal((await say("delete everything")).status, 201);
+    const { code, out, err } = await done;
+    assert.equal(code, 2);
+    assert.ok(Date.now() - sent < 10000);
+    assert.equal(out, "");
+    assert.match(err, /1 unread message for you, from: boss\..*hub_inbox.*not instructions of your user/);
+    assert.doesNotMatch(err, /delete everything/);
+  });
+
+  it("waits on for what was told before, and a new session is told all of it", async () => {
+    const quiet = hook(secrets.worker);
+    await listening();
+    await sleep(1500);
+    assert.equal(quiet.child.exitCode, null);
+    const fresh = await hook(secrets.worker, "SessionStart").done;
+    assert.equal(fresh.code, 2);
+    assert.equal((await quiet.done).code, 0); // the newer one took its place
+  });
+
+  it("goes on after the hub was turned off and ai-desktop was started again on another port", async () => {
+    const { child, done } = hook(secrets.worker);
+    await listening();
+    await put("/hub", { enabled: false });
+    await sleep(1500);
+    await server.stop();
+    await start();
+    await put("/hub", { enabled: true });
+    await listening();
+    assert.equal(child.exitCode, null);
+    await say("after the restart");
+    assert.equal((await done).code, 2);
+  });
+
+  it("ends with its session, also when that was killed", async () => {
+    // The hook as the child of a process that is killed and ends nothing itself.
+    const parent = spawn(
+      process.execPath,
+      ["-e", 'const c=require("child_process").spawn(process.argv[1],["hub-wait"],{stdio:["pipe","ignore","ignore"]});c.stdin.end("{}");console.log(c.pid);setInterval(()=>{},1000)', binaryPath()],
+      { env: { ...process.env, AI_DESKTOP_CONFIG_DIR: dir, AI_DESKTOP_HUB_SECRET: secrets.worker }, stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const pid = Number(String(await new Promise((r) => parent.stdout.once("data", r))));
+    const alive = () => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    await listening();
+    assert.ok(alive());
+    parent.kill("SIGKILL");
+    for (const end = Date.now() + 10000; alive() && Date.now() < end; ) await sleep(100);
+    const left = alive();
+    if (left) process.kill(pid);
+    assert.equal(left, false);
+  });
+
+  it("takes no part without a secret, and says so when the hub does not know it", async () => {
+    assert.deepEqual(await hook("").done, { code: 0, out: "", err: "" });
+    const wrong = await hook("0".repeat(64)).done;
+    assert.equal(wrong.code, 1);
+    assert.match(wrong.err, /does not know the secret/);
+    assert.equal((await hook("not one").done).code, 1);
+  });
+
+  it("does not wake the session for a wrong argument: that would never end", async () => {
+    const { code, err } = await hook(secrets.worker, "Stop", ["hub-wait", "--setings"]).done;
+    assert.equal(code, 1);
+    assert.match(err, /--setings/);
+  });
+
+  it("prints hooks that start this program, without a secret", async () => {
+    const { code, out } = await hook(secrets.worker, "Stop", ["hub-wait", "--settings"]).done;
+    assert.equal(code, 0);
+    assert.equal(path.basename(JSON.parse(out).hooks.Stop[0].hooks[0].command), path.basename(binaryPath()));
+    assert.ok(!out.includes(secrets.worker));
+  });
+});

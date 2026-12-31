@@ -22,6 +22,7 @@
 //   POST   /hub/messages                   send
 //   GET    /hub/messages                   what waits for me
 //   POST   /hub/messages/ack               {"seqs": [n, ...]}
+//   POST   /hub/wait                       is there something to wake the session for; `ai-desktop hub-wait` asks
 //   POST   /mcp                            the same as tools of an MCP server (src/mcp.hpp)
 namespace ai_desktop::hub_api {
 
