@@ -44,6 +44,7 @@
 #include "family.hpp"
 #include "foreground.hpp"
 #include "gemini_client.hpp"
+#include "hub_api.hpp"
 #include "jobs_api.hpp"
 #include "legacy.hpp"
 #include "model_choice.hpp"
@@ -980,6 +981,12 @@ int main(int argc, char** argv) {
                                             result.completion_tokens};
     };
     ai_desktop::schedule_api::register_routes(svr, std::move(schedule_hooks));
+
+    // The hub between sessions of different accounts (docs/HUB.md): off until the person turns it on.
+    ai_desktop::hub_api::Hooks hub_hooks;
+    hub_hooks.port = g_port;
+    hub_hooks.event = push_event;
+    ai_desktop::hub_api::register_routes(svr, std::move(hub_hooks));
 
     // The login of the dashboard (src/session.hpp). {ticket} -> {token}: the page trades the ticket of its address
     // for a session token. Without a ticket, the control secret gets a token too (a program of the person, the tests).

@@ -69,6 +69,8 @@ add_library(ai_desktop_server STATIC
     src/catalog.cpp
     src/cli_run.cpp
     src/foreground.cpp
+    src/hub.cpp        # hashes with OpenSSL, so not in the core
+    src/hub_api.cpp
     src/jobs_api.cpp
     src/ollama_client.cpp
     src/openai_client.cpp
@@ -137,6 +139,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_fallback.cpp
         tests/unit/test_family.cpp
         tests/unit/test_http_pool.cpp
+        tests/unit/test_hub.cpp
         tests/unit/test_jobs.cpp
         tests/unit/test_model_choice.cpp
         tests/unit/test_model_rule.cpp

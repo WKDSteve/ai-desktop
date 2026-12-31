@@ -1,0 +1,156 @@
+// The hub: sessions of different accounts and providers pass messages to each other through ai-desktop.
+
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "config.hpp"
+#include "jobs.hpp"
+#include "nlohmann/json.hpp"
+
+// Pure logic, no HTTP (the routes are in hub_api.cpp, the contract and the threat model in docs/HUB.md).
+//
+// What the hub itself enforces, whatever a message says:
+// - who sent it: the sender is the participant whose secret came with the request, never a field of the message;
+// - who may send to whom: a participant writes to the orchestrator only, the orchestrator to every participant;
+// - who may hand out work: a message of the kind "task" needs the role and its current term, so a session that lost the
+//   role (and does not know it yet) is refused;
+// - what is private: a message counts as private unless its sender says otherwise, and is given only to a participant the
+//   person allowed that;
+// - that it starts nothing: no message makes ai-desktop run anything.
+//
+// Participants, the role and the switches are kept in config.json (of a secret only its SHA-256). Messages wait in memory
+// until they are acknowledged and are gone when ai-desktop ends.
+namespace ai_desktop::hub {
+
+constexpr std::size_t kMaxParticipants = 32;
+constexpr std::size_t kMaxIdBytes = 40;
+constexpr std::size_t kMaxNameBytes = 80;
+constexpr std::size_t kMaxTextBytes = 32 * 1024;
+constexpr std::size_t kMaxClientIdBytes = 64;
+// Unread messages of one box; the sender is refused when it is full, nothing is ever dropped for a newer one.
+constexpr std::size_t kMaxWaiting = 200;
+// How many messages one look into the inbox gives.
+constexpr std::size_t kMaxInbox = 50;
+// How many of a sender's own message ids are remembered, for a send that is tried again.
+constexpr std::size_t kMaxRemembered = 200;
+// A participant sends at most this many messages in a minute.
+constexpr std::size_t kRateLimit = 30;
+
+// The name of the role as an address: whoever holds it reads the message, also when it changes hands in between.
+constexpr const char* kOrchestrator = "orchestrator";
+
+struct Clock {
+    std::function<std::string()> iso;          // UTC, YYYY-MM-DDTHH:MM:SSZ
+    std::function<std::int64_t()> epoch_ms;
+    std::function<std::chrono::steady_clock::time_point()> steady;
+};
+Clock system_clock();
+
+// SHA-256 as 64 lower-case hex digits.
+std::string sha256_hex(const std::string& bytes);
+
+class Hub {
+public:
+    // The log lies in `log_dir`, one file a month.
+    Hub(std::filesystem::path log_dir, Clock clock);
+
+    // --- the person (the dashboard) ---
+
+    // Switches, role and participants, without any secret and without the text of a message.
+    nlohmann::json overview();
+    // {"enabled"?: bool, "log_text"?: bool}
+    config::Status configure(const nlohmann::json& body);
+    // {"id", "name"?, "provider", "account"?, "private_ok"?}; `secret` gets the secret, which is shown this once.
+    config::Status add(const nlohmann::json& body, std::string& secret);
+    // {"name"?, "account"?, "private_ok"?}
+    config::Status change(const std::string& id, const nlohmann::json& body);
+    // A new secret; the old one stops working at once.
+    config::Status renew(const std::string& id, std::string& secret);
+    // Its unread messages go with it; those sent to the role stay for the next one that holds it.
+    config::Status remove(const std::string& id);
+    // {"participant": "<id>" | null, "if_term": n}: 409 when the role changed since the person looked.
+    config::Status assign(const nlohmann::json& body);
+
+    // --- a participant (its secret, as "Bearer <hex>") ---
+
+    config::Status me(const std::string& authorization, nlohmann::json& out);
+    // {"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}
+    config::Status send(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
+    config::Status inbox(const std::string& authorization, nlohmann::json& out);
+    // {"seqs": [n, ...]}: these were read and need not be given again.
+    config::Status acknowledge(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
+
+private:
+    struct Participant {
+        std::string id;
+        std::string name;
+        std::string provider;
+        std::string account;
+        std::string secret_sha256;
+        std::string created;
+        bool private_ok = false;
+    };
+    struct State {
+        bool enabled = false;
+        bool log_text = true;
+        std::string orchestrator;  // "" = nobody
+        std::uint64_t term = 0;    // counts every change of the role
+        std::vector<Participant> participants;
+        const Participant* find(const std::string& id) const;
+    };
+    struct Message {
+        std::uint64_t seq = 0;
+        std::string from;
+        std::string provider;
+        std::string to;  // an id, or kOrchestrator
+        std::string kind;
+        std::string text;
+        std::string created;
+        std::uint64_t reply_to = 0;
+        std::uint64_t term = 0;  // the term of the role its sender held; 0 = it did not hold the role
+        bool is_private = true;
+    };
+    struct Sent {
+        std::string client_id;
+        std::string fingerprint;
+        std::uint64_t seq = 0;
+    };
+    // What is known of a participant while ai-desktop runs.
+    struct Live {
+        std::deque<Message> box;
+        std::deque<Sent> sent;
+        std::string last_seen;
+        jobs::RateLimiter limiter{kRateLimit, std::chrono::minutes(1)};
+    };
+
+    static State read(const nlohmann::json& document);
+    static State load();
+    static config::Status store(const std::function<config::Status(State&)>& edit);
+    static nlohmann::json message_json(const Message& message);
+
+    config::Status enter(const std::string& authorization, State& state, Participant& who);
+    Live& live(const std::string& id);
+    std::string log(nlohmann::json line);
+    void log_or_say(nlohmann::json line);
+
+    const std::filesystem::path log_dir_;
+    const Clock clock_;
+    std::mutex mutex_;  // taken before the lock of the config, never the other way round
+    std::map<std::string, std::unique_ptr<Live>> live_;
+    std::deque<Message> role_box_;  // what was sent to the role, whoever holds it
+    std::uint64_t last_seq_ = 0;
+    std::string log_error_;
+};
+
+}  // namespace ai_desktop::hub

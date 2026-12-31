@@ -350,6 +350,8 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Run a job or put it away (the dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Scheduled runs, off by default (changed with a session of the dashboard only; see [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | The rule about AI models, a line of plain text (changed with a session of the dashboard only; see [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
+| `/hub`, `/hub/participants`, `/hub/orchestrator` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
+| `/hub/me`, `/hub/messages`, `/hub/messages/ack` | GET/POST | A participant of the hub reads and sends messages (its own secret only, never from a web page) |
 | `/session` | POST | The dashboard trades the ticket of its address for a session token |
 | `/session/ticket` | POST | A one-time ticket for a program with the control secret that opens the dashboard |
 | `/shutdown` | POST | Ends the server (`ai-desktop stop`); the control secret only |
@@ -360,7 +362,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/jobs/branches`, `/jobs/branches/discard` | GET/POST | The branches jobs left behind, and putting one away |
 
 The routes with an effect, and those that read jobs or settings (`/events`, `/usage`, `/settings`,
-`/keys`, `/models/custom`, `/schedule`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
+`/keys`, `/models/custom`, `/schedule`, `/hub`, `/jobs` but `POST /jobs`), want `Authorization: Bearer` with the
 control secret or a session token of the dashboard. `/ask`, `/ask/stream` and `/usage/events` want it with the setting
 `ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); the default `warn` answers a request without it and names the route once
 in the log. ai.nvim sends the control secret. The dashboard logs in with the link ai-desktop opens from its
@@ -612,6 +614,9 @@ before the push has to start with `G`; run the tests of the repository between t
 - Scheduled runs: a prompt (with the open tasks, if wanted) that a model answers at set times while ai-desktop runs. Off
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
+- The hub: sessions of different accounts and providers pass messages to each other, one of them holds the role that hands
+  out the work. Off by default, on this computer only, so far the routes without a page in the dashboard:
+  [docs/HUB.md](docs/HUB.md).
 
 <!-- connections:begin (written by the app-icons tool of the workshop; change integrations.json there, not this block) -->
 ## Connections

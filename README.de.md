@@ -321,6 +321,8 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Einen Auftrag ausführen oder wegräumen (das Dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Zeitgesteuerte Läufe, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | Die Vorgabe zu den KI-Modellen, eine Zeile normaler Text (ändern nur mit einer Sitzung des Dashboards; siehe [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
+| `/hub`, `/hub/participants`, `/hub/orchestrator` | GET/PUT/POST/DELETE | Der Hub zwischen Sitzungen verschiedener Konten, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/HUB.md](docs/HUB.md)) |
+| `/hub/me`, `/hub/messages`, `/hub/messages/ack` | GET/POST | Ein Teilnehmer des Hubs liest und schickt Nachrichten (nur mit seinem eigenen Geheimnis, nie aus einer Webseite) |
 | `/session` | POST | Das Dashboard tauscht das Ticket seiner Adresse gegen ein Sitzungs-Token |
 | `/session/ticket` | POST | Ein Einmal-Ticket für ein Programm mit dem Kontroll-Geheimnis, das das Dashboard öffnet |
 | `/shutdown` | POST | Beendet den Server (`ai-desktop stop`); nur mit dem Kontroll-Geheimnis |
@@ -331,7 +333,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/jobs/branches`, `/jobs/branches/discard` | GET/POST | Die Zweige, die Aufträge hinterlassen haben, und einen wegräumen |
 
 Die Routen mit Wirkung und die, die Aufträge oder Einstellungen lesen (`/events`, `/usage`, `/settings`,
-`/keys`, `/models/custom`, `/jobs` außer `POST /jobs`), verlangen `Authorization: Bearer` mit dem
+`/keys`, `/models/custom`, `/schedule`, `/hub`, `/jobs` außer `POST /jobs`), verlangen `Authorization: Bearer` mit dem
 Kontroll-Geheimnis oder einem Sitzungs-Token des Dashboards. `/ask`, `/ask/stream` und `/usage/events` verlangen es mit der
 Einstellung `ask_proof` = `require` (`AI_DESKTOP_ASK_PROOF`); die Vorgabe `warn` beantwortet einen Request ohne Nachweis und
 nennt die Route einmal im Log. ai.nvim schickt das Kontroll-Geheimnis. Das Dashboard meldet sich über den Link an, den ai-desktop
@@ -588,3 +590,5 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   bekommt die Bytes) oder ablehnt (die Datei wird gelöscht).
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
+- Der Hub: Sitzungen verschiedener Konten und Provider schicken sich Nachrichten, eine hat die Rolle, die die Arbeit
+  verteilt. Ab Werk aus, nur auf diesem Rechner, bisher nur die Routen ohne Seite im Dashboard: [docs/HUB.md](docs/HUB.md).

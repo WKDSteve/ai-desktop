@@ -77,6 +77,14 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"GET", "/usage"},
              {"GET", "/usage/events"},
              {"GET", "/events"},
+             {"GET", "/hub"},
+             {"PUT", "/hub"},
+             {"PUT", "/hub/orchestrator"},
+             {"POST", "/hub/participants"},
+             {"DELETE", "/hub/participants/a"},
+             {"DELETE", "/hub/messages"},
+             {"POST", "/hub/me"},
+             {"GET", "/hub/messages/"},
          }) {
         if (!session::needs_proof(method, path)) {
             minitest::fail(__FILE__, __LINE__, std::string(method) + " " + path + " should want a proof");
@@ -95,6 +103,10 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"POST", "/session/ticket"},
              {"POST", "/jobs"},
              {"GET", "/jobsx"},
+             {"GET", "/hub/me"},
+             {"GET", "/hub/messages"},
+             {"POST", "/hub/messages"},
+             {"POST", "/hub/messages/ack"},
          }) {
         if (session::needs_proof(method, path)) {
             minitest::fail(__FILE__, __LINE__, std::string(method) + " " + path + " should be open");

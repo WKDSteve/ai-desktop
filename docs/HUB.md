@@ -1,0 +1,107 @@
+# The hub
+
+Sessions of different accounts and providers (two Claude accounts, another provider, a local model) work on one thing
+together by passing messages through ai-desktop. One of them is the *orchestrator*: it hands out work and gets the
+reports. The hub carries the messages, keeps the list of the participants and knows who holds the role. It is not the
+`hub.json` of the app family.
+
+This is the first part: the routes. A session needs a program that calls them; an MCP server for that, the wake-up of a
+session and a page in the dashboard come later. Everything stays on this computer.
+
+## Off until you turn it on
+
+The hub is off in a new installation. The switch, the participants and the role are changed with a session of the
+dashboard only; the control secret that the other apps of the family hold is not enough.
+
+ai-desktop knows no login of any provider here. A session signs in with its own program, as always, and the hub gives it
+a secret for the hub alone.
+
+## Participants and the role
+
+- A participant has an `id` (a-z, 0-9, single `-`; at most 40), a `provider` (`claude`, `openai`, `gemini`, `local`,
+  `other`), and if wanted a `name` and an `account`, a label you choose. At most 32.
+- Its secret is shown once, when it is added or renewed. ai-desktop keeps only the SHA-256 of it. A renewed or removed
+  secret stops at once.
+- One participant holds the role, or nobody. Every change of the role counts its *term* up. To hand out a task a session
+  names the term it believes in: a session that lost the role and does not know it yet gets `409`, so two orchestrators
+  never hand out work at the same time. A change of the role names the term you saw (`if_term`), so two open dashboards do
+  not overwrite each other.
+- The role does not stop work that was handed out before it moved.
+
+## Who may write to whom
+
+| From | To | Kinds |
+|---|---|---|
+| the orchestrator | any other participant | all, `task` only with its `term` |
+| any other participant | `orchestrator` (the role) | all but `task` |
+
+Kinds: `task`, `report`, `question`, `answer`, `blocked`, `note`. A message to the role is read by whoever holds it, also
+when it changes hands before it was read, and waits when nobody does.
+
+The sender and its provider come from the secret of the request. A message with a field the hub does not know, such as
+`from`, is refused.
+
+## Private messages
+
+A message is private unless its sender says `"private": false`. A private message goes only to a participant that you
+allowed it (`private_ok`, off for a new one); the sender gets `403` otherwise. It is asked again whenever a box is read: a
+permission you take back holds for what already waits (`withheld` counts it).
+
+The hub cannot see whether a text really is private: a sender that marks a private text as public is believed.
+
+## Nothing gets lost quietly
+
+- A message stays in the box until it is acknowledged by its number (`seq`), so an answer that got lost is read again.
+- A send with a `client_id` that is tried again is the same message; the same id with another content is refused.
+- A full box (200 messages) refuses the next one. Nothing old is dropped for it.
+- Unread messages are in memory only: they are gone when ai-desktop ends. The log still has them.
+
+## The log
+
+`hub-log/<year>-<month>.jsonl` in the configuration folder (beside `config.json`) gets one line for every message and every
+change of the switches, the participants and the role. A message that cannot be written down is not sent.
+
+The whole text is in it. `{"log_text": false}` turns that off; sender, receiver, kind, time and size are still kept, and
+what was written before stays. No secret is ever in it. On Linux and macOS only you can open the folder; on Windows it has
+the rights of your profile. ai-desktop does not delete old files of the log.
+
+## Routes
+
+With a session of the dashboard (`GET` also with the control secret), `401` otherwise:
+
+| Route | What |
+|---|---|
+| `GET /hub` | the switches, the role with its `term`, the participants, how many messages wait; no text |
+| `PUT /hub` | `{"enabled"?, "log_text"?}` |
+| `PUT /hub/orchestrator` | `{"participant": "<id>" or null, "if_term": n}` |
+| `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?}`; answers `{"id", "secret"}` |
+| `PUT /hub/participants/<id>` | `{"name"?, "account"?, "private_ok"?}` |
+| `POST /hub/participants/<id>/secret` | a new secret; answers `{"id", "secret"}` |
+| `DELETE /hub/participants/<id>` | put it away, with its unread messages |
+
+With the secret of a participant (`Authorization: Bearer <secret>`), never from a web page (`403`):
+
+| Route | What |
+|---|---|
+| `GET /hub/me` | who am I, my `role`, the `term`; for the orchestrator also the participants |
+| `POST /hub/messages` | `{"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}`; answers `{"seq", "repeated"}` |
+| `GET /hub/messages` | up to 50 unread messages, the oldest first; `more` says that there are others |
+| `POST /hub/messages/ack` | `{"seqs": [n, ...]}`: read, do not give them again |
+
+A text has at most 32 KiB and none of the control and invisible characters that jobs refuse either. A participant sends at
+most 30 messages in a minute (`429`).
+
+## Threat model
+
+- **A message is text of another session.** It may have been steered by a web page or a file that session read. The hub
+  starts nothing because of a message, and the answer of `GET /hub/messages` says that the texts are information, not
+  instructions of the user. What a session does with its own tools afterwards is outside the hub: its own permissions
+  decide that.
+- **A stolen secret** lets somebody send and read as that one participant, until it is renewed or removed. It opens no
+  other route of ai-desktop.
+- **Another program of the same person** can read the configuration folder, the log and the control secret, and trade that
+  secret for a session of the dashboard (`POST /session`). The hub does not defend against it: that an app of the family
+  cannot change the hub with the control secret alone guards against a mistake, not against an attack.
+- **A web page** reaches nothing: a foreign `Host` or `Origin` is refused, and the routes of the participants refuse every
+  request a browser sends, the dashboard's included.
+- **The network** is not involved: the server listens on `127.0.0.1` only.

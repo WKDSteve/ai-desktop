@@ -1,0 +1,34 @@
+// The HTTP routes of the hub: those of the person at the dashboard, and those of a participant with its secret.
+
+#pragma once
+
+#include <functional>
+#include <string>
+
+#include "httplib.h"
+
+// The routes (docs/HUB.md). Reading the hub takes the session of the dashboard or the control secret, changing it only
+// the session: no app of the family adds a participant or gives the role away.
+//   GET    /hub                            switches, role and participants; no secret, no text of a message
+//   PUT    /hub                            {"enabled"?, "log_text"?}
+//   PUT    /hub/orchestrator               {"participant": id | null, "if_term": n}
+//   POST   /hub/participants               a new one; the answer holds its secret, this once
+//   PUT    /hub/participants/<id>          {"name"?, "account"?, "private_ok"?}
+//   POST   /hub/participants/<id>/secret   a new secret, the old one stops at once
+//   DELETE /hub/participants/<id>          put it away
+// With the secret of a participant, never from a web page:
+//   GET    /hub/me                         who am I, do I hold the role, in which term
+//   POST   /hub/messages                   send
+//   GET    /hub/messages                   what waits for me
+//   POST   /hub/messages/ack               {"seqs": [n, ...]}
+namespace ai_desktop::hub_api {
+
+struct Hooks {
+    int port = 0;
+    // An event for the dashboard (the event queue of /events); it names no text of a message.
+    std::function<void(const std::string& type, const std::string& agent, const std::string& message)> event;
+};
+
+void register_routes(httplib::Server& server, Hooks hooks);
+
+}  // namespace ai_desktop::hub_api
