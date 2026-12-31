@@ -38,3 +38,52 @@ export interface Message {
 /** What waits for a participant: its own box, and that of the role while it holds it. */
 export const waitingFor = (one: Participant, orchestrator: string | null, forRole: number): number =>
   one.waiting + (one.id === orchestrator ? forRole : 0);
+
+export interface Window {
+  used_percentage: number;
+  resets_at: string | null;
+}
+/** When an account may be used: the days (1 = Monday), and from when to when. An end not after the start is the next day's. */
+export interface Time {
+  days: number[];
+  from: string;
+  to: string;
+}
+export interface Rule {
+  threshold: number;
+  order: number;
+  times: Time[];
+}
+export interface Account {
+  provider: string;
+  account: string;
+  participants: { id: string; wakeable: boolean }[];
+  orchestrates: boolean;
+  state: string;
+  usable: boolean;
+  used_percentage: number | null;
+  five_hour: Window | null;
+  seven_day: Window | null;
+  reported: string | null;
+  free_again: string | null;
+  rule: Rule;
+}
+
+export const STRATEGIES = ['most-free-first', 'fill-first', 'mixed'];
+export const DAYS = [1, 2, 3, 4, 5, 6, 7];
+
+/** A rule as the form holds it, apart from the one on the server. */
+export const copyOf = (rule: Rule): Rule => ({ ...rule, times: rule.times.map((time) => ({ ...time, days: [...time.days] })) });
+
+/** The days as text, neighbours together: "Mon–Wed, Sat". `name` gives the short name of a day. */
+export function daysText(days: readonly number[], name: (day: number) => string): string {
+  const parts: string[] = [];
+  for (let at = 0; at < days.length; ) {
+    let end = at;
+    while (end + 1 < days.length && days[end + 1] === days[end]! + 1) end++;
+    if (end - at < 2) for (let i = at; i <= end; i++) parts.push(name(days[i]!));
+    else parts.push(`${name(days[at]!)}–${name(days[end]!)}`);
+    at = end + 1;
+  }
+  return parts.join(', ');
+}

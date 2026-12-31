@@ -1,6 +1,6 @@
 import { expect, test } from './load-guard.mjs';
 import { sideways, violations } from './places.mjs';
-import { startServer } from '../tests/helpers/server.mjs';
+import { request, startServer } from '../tests/helpers/server.mjs';
 
 // The page of the hub against the real server: a person sets it up without a line of code, and nothing a session writes
 // is more than text. The rules themselves are tested in tests/hub-api.test.mjs.
@@ -180,5 +180,96 @@ for (const scheme of ['light', 'dark']) {
     expect(past).toEqual([]);
     await page.getByRole('button', { name: /^Remove/ }).click();
     expect(await violations(page)).toEqual([]);
+  });
+}
+
+// --- the accounts ---
+
+const inHours = (hours) => Math.floor(Date.now() / 1000) + hours * 3600;
+async function accounts(page) {
+  const session = await server.session();
+  const send = (method, pathname, body) => request(server.port, { method, pathname, body, headers: session });
+  await send('PUT', '/hub', { enabled: true });
+  const secrets = {};
+  for (const [id, account] of [['one', 'first label'], ['two', '']]) {
+    secrets[id] = (await send('POST', '/hub/participants', { id, provider: 'claude', account, private_ok: true })).json.secret;
+  }
+  const used = (id, five, week) =>
+    server.post('/hub/report', { five_hour: { used_percentage: five, resets_at: inHours(2) }, seven_day: { used_percentage: week, resets_at: inHours(70) } }, as(secrets[id]));
+  await used('one', 10, 80);
+  await used('two', 30, 40);
+  await page.goto(await server.dashboardUrl('view=accounts'));
+  await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible();
+  return used;
+}
+const account = (page, id) => page.locator(`#account-list > [data-id="${id}"]`);
+const inOrder = (page) => page.locator('#account-list > li').evaluateAll((all) => all.map((one) => one.dataset.id));
+
+test('the accounts stand in the order the strategy gives, and follow what is reported', async ({ page }) => {
+  const used = await accounts(page);
+  await expect(account(page, 'two').getByText('next', { exact: true })).toBeVisible();
+  expect(await inOrder(page)).toEqual(['two', 'one']);
+  await expect(account(page, 'one').getByRole('heading')).toHaveText('first label');
+  await expect(account(page, 'one').getByRole('meter', { name: '7 days' })).toHaveAttribute('value', '80');
+  await expect(account(page, 'one')).toContainText('80 % used, starts anew');
+
+  await page.getByLabel('Strategy').selectOption({ label: 'Fill one up, then the next' });
+  expect(await inOrder(page)).toEqual(['two', 'one']); // nothing before it is saved
+  await page.getByRole('button', { name: 'Save the strategy' }).click();
+  await expect.poll(() => inOrder(page)).toEqual(['one', 'two']);
+  await used('one', 100, 80);
+  await expect(account(page, 'one')).toContainText(/limit reached, until/);
+  await expect.poll(() => inOrder(page)).toEqual(['two', 'one']);
+});
+
+test('a rule is set with the keyboard, and is not overwritten while it is typed', async ({ page }) => {
+  const used = await accounts(page);
+  const one = account(page, 'one');
+  await one.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  const form = page.getByRole('form', { name: 'Rule: first label' });
+  await form.getByLabel(/From this many percent/).fill('75');
+  await used('two', 31, 41); // the page loads anew meanwhile
+  await expect(account(page, 'two')).toContainText('41 % used');
+  await expect(form.getByLabel(/From this many percent/)).toHaveValue('75');
+
+  await form.getByRole('button', { name: 'Add a time' }).click();
+  await expect(form.getByLabel('Mon')).toBeFocused();
+  for (let day = 0; day < 7; day++) {
+    await page.keyboard.press('Space'); // none left
+    await page.keyboard.press('Tab');
+  }
+  await form.getByRole('button', { name: 'Save the rule' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Pick a day at least.');
+  await expect(form.getByLabel('Mon')).toBeFocused();
+  await form.getByLabel('Mon').check();
+  await form.getByLabel('Tue').check();
+  await form.getByLabel('Wed').check();
+  await form.getByRole('button', { name: 'Save the rule' }).click();
+  await expect(page.locator('#accounts-status')).toHaveText('Saved.');
+  await expect(one.locator('summary')).toContainText('Rule: 75 % · Mon–Wed 00:00–00:00');
+
+  await form.getByRole('button', { name: 'Remove time 1' }).click();
+  await expect(form.getByRole('button', { name: 'Add a time' })).toBeFocused();
+  await form.getByRole('button', { name: 'Save the rule' }).click();
+  await expect(one).toContainText('waits until others have caught up'); // 80 % of 75, always in its time
+});
+
+for (const scheme of ['light', 'dark']) {
+  test(`the accounts: axe and the width of a phone, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    await accounts(page);
+    await account(page, 'one').locator('summary').click();
+    await page.getByRole('button', { name: 'Add a time' }).click();
+    expect(await violations(page)).toEqual([]);
+    await page.setViewportSize({ width: 360, height: 800 });
+    const { extra, past } = await sideways(page);
+    expect(extra, past.join(' ')).toBeLessThanOrEqual(0);
+    expect(past).toEqual([]);
+    if (process.env.HUB_SHOTS) {
+      await page.screenshot({ path: `${process.env.HUB_SHOTS}/acc-phone-${scheme}.png`, fullPage: true });
+      await page.setViewportSize({ width: 1100, height: 1150 });
+      await page.screenshot({ path: `${process.env.HUB_SHOTS}/acc-${scheme}.png` });
+    }
   });
 }

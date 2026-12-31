@@ -62,6 +62,7 @@ its own participant: two sessions with the same one are one participant and take
 | Tool | What |
 |---|---|
 | `hub_me` | who am I, do I hold the role, its `term`; for the orchestrator also the participants |
+| `hub_accounts` | for the orchestrator: which account should get the next work, see "Limits of the accounts" |
 | `hub_inbox` | the unread messages; reading does not remove them |
 | `hub_send` | send one, with the fields of `POST /hub/messages` |
 | `hub_ack` | remove the ones that are dealt with |
@@ -99,6 +100,65 @@ or looks into its inbox.
 that is not on Anthropic's list, and could not be measured here (they are not available without a login), so ai-desktop
 does not use them.
 
+## Limits of the accounts
+
+The page *Accounts* (beside *Hub*) shows how much of its limits each account has used and which one should get the next
+work. The orchestrator gets the same with `hub_accounts`. **The hub only recommends**: it starts no session, moves none and
+refuses no message because of a limit.
+
+Participants with the same provider and the same account label are one account and share its numbers and its rule; one
+without a label is an account of its own. The orchestrator sees ids, numbers and states, never a label.
+
+### Where the numbers come from
+
+ai-desktop has no login and asks no provider. A session of Claude Code tells what it is told itself:
+
+- **In a terminal**, with a Claude subscription: `ai-desktop hub-limits --settings` prints a status line for the
+  `settings.json`. It shows `5h 23% | 7d 41%` and gives these numbers, with the time each window starts anew, to the hub,
+  nothing else of the session. Do you have a status line of your own? Let its script pass its input on to
+  `ai-desktop hub-limits --quiet`, which prints nothing.
+- **Without a terminal** (`claude -p`, an app) Claude Code runs no status line. The hook of "Wake a session" then tells one
+  thing only: that a turn ended because the limit was reached, and when one worked again.
+
+An account that never told a number is *unknown*, not free. Numbers are in memory only: after a start of ai-desktop they
+come with the next answer in a session. A window whose time is over counts as empty.
+
+On Windows, Claude Code runs the status line in Git Bash, or in PowerShell when there is none. PowerShell needs an `& ` in
+front of the quoted path. Neither was tried on Windows, and the numbers of a real subscription were not seen yet: the
+form of the data is that of the documentation of Claude Code.
+
+### Strategy
+
+Of the two windows of an account the fuller one counts.
+
+| Strategy | Next is |
+|---|---|
+| `most-free-first` (at first) | the account with the least used |
+| `fill-first` | the lowest `order`, then the one with the most used: fill one up, then the next |
+| `mixed` | the one that would lose the most for every hour until its week starts anew |
+
+### Rule of an account
+
+- **Threshold**: from this many percent on the account waits until the others have caught up. "No new work from 75 % on"
+  is `75`. Once no other limited account is free it may be used again. `100` (at first) is no threshold.
+- **Order**: 1 to 99 for `fill-first`, 50 at first.
+- **Times**: when it may be used, at most 14, in the time of this computer; none is always. A time has its days (1 is
+  Monday) and `from` and `to`. An end that is not after the start is on the next day, so `00:00` to `00:00` is the whole
+  day. Three accounts: one on Mondays (`[1]`, `00:00`–`00:00`), one on Tuesdays from 12 to 13 (`[2]`, `12:00`–`13:00`),
+  one every night but Sunday's (`[1,2,3,4,5,6]`, `00:00`–`05:00`).
+
+### States
+
+| State | Usable | What |
+|---|---|---|
+| `free` | yes | below its threshold |
+| `unknown` | yes, after the free ones | it told no numbers |
+| `unlimited` | yes, after the unknown ones | a local model |
+| `over` | yes, last | at its threshold, but so are all the others |
+| `held` | no | at its threshold, others are not |
+| `outside` | no | not at this time |
+| `full` | no | its limit is reached, `free_again` when that is known; otherwise tried again after five hours |
+
 ## Who may write to whom
 
 | From | To | Kinds |
@@ -130,7 +190,7 @@ The hub cannot see whether a text really is private: a sender that marks a priva
 ## The log
 
 `hub-log/<year>-<month>.jsonl` in the configuration folder (beside `config.json`) gets one line for every message and every
-change of the switches, the participants and the role. A message that cannot be written down is not sent.
+change of the switches, the participants, the role, the strategy and the rules (not the numbers of the limits). A message that cannot be written down is not sent.
 
 The whole text is in it. `{"log_text": false}` turns that off; sender, receiver, kind, time and size are still kept, and
 what was written before stays. No secret is ever in it. On Linux and macOS only you can open the folder; on Windows it has
@@ -146,6 +206,9 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 | `GET /hub/recent` | the last 50 messages since ai-desktop started, the newest first, with whether each was `read` or is still `waiting` (neither: it went with its receiver); the `text` is `null` when texts are not logged |
 | `PUT /hub` | `{"enabled"?, "log_text"?}` |
 | `PUT /hub/orchestrator` | `{"participant": "<id>" or null, "if_term": n}` |
+| `GET /hub/accounts` | the strategy and the accounts, the next one first, with labels and rules |
+| `PUT /hub/accounts` | `{"strategy"}`; answers as `GET` |
+| `PUT /hub/participants/<id>/rule` | `{"threshold"?, "order"?, "times"?: [{"days", "from", "to"}]}` for the account of this participant; answers as `GET /hub/accounts` |
 | `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?}`; answers `{"id", "secret"}` |
 | `PUT /hub/participants/<id>` | `{"name"?, "account"?, "private_ok"?}` |
 | `POST /hub/participants/<id>/secret` | a new secret; answers `{"id", "secret"}` |
@@ -159,7 +222,9 @@ With the secret of a participant (`Authorization: Bearer <secret>`), never from 
 | `POST /hub/messages` | `{"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}`; answers `{"seq", "repeated"}` |
 | `GET /hub/messages` | up to 50 unread messages, the oldest first; `more` says that there are others |
 | `POST /hub/messages/ack` | `{"seqs": [n, ...]}`: read, do not give them again |
-| `POST /hub/wait` | `{"waiter": "<name of the waiting process>", "start"?, "all"?}`; answers `{"state"}`: `waiting` (ask again in a second), `superseded` (another one waits now) or `mail` with `unread` and `from`. `start` once at the beginning, `all` also for what it was told before |
+| `POST /hub/wait` | `{"waiter": "<name of the waiting process>", "start"?, "all"?, "reached"?}`; answers `{"state"}`: `waiting` (ask again in a second), `superseded` (another one waits now) or `mail` with `unread` and `from`. `start` once at the beginning, `all` also for what it was told before; `reached`: the last turn ended at the limit of the account, or did not |
+| `POST /hub/report` | `{"five_hour"?, "seven_day"?, "reached"?}`, a window as `{"used_percentage", "resets_at"}` (Unix seconds), for its own account |
+| `GET /hub/candidates` | for the orchestrator (`403` otherwise): the strategy and the accounts, the next one first, without labels and rules |
 | `POST /mcp` | the same as tools, see "Connect a session" |
 
 A text has at most 32 KiB and none of the control and invisible characters that jobs refuse either. A participant sends at
@@ -172,8 +237,8 @@ most 30 messages in a minute (`429`).
   notice says who wrote, not what. Every look into the inbox says that the texts are information, not instructions of the
   user. What a session does with its own tools afterwards is outside the hub: its own permissions decide that, also while
   you are away.
-- **A stolen secret** lets somebody send and read as that one participant, until it is renewed or removed. It opens no
-  other route of ai-desktop.
+- **A stolen secret** lets somebody send and read as that one participant, until it is renewed or removed, and tell wrong
+  numbers for its account. It opens no other route of ai-desktop.
 - **Another program of the same person** can read the configuration folder, the log and the control secret, and trade that
   secret for a session of the dashboard (`POST /session`). The hub does not defend against it: that an app of the family
   cannot change the hub with the control secret alone guards against a mistake, not against an attack.

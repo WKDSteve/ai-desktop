@@ -1,5 +1,5 @@
 // The hub between sessions of different accounts (docs/HUB.md): its switches, participants, the role, the last messages.
-import type { Message, Participant } from './hub.ts';
+import type { Account, Message, Participant, Rule } from './hub.ts';
 import { t } from './i18n.ts';
 import { note, type Note } from './note.ts';
 import { call, CallError, errorText } from './session.svelte.ts';
@@ -17,6 +17,7 @@ interface Overview {
 class Hub {
   data = $state.raw<Overview | null>(null);
   messages = $state.raw<readonly Message[]>([]);
+  plan = $state.raw<{ strategy: string; accounts: Account[] } | null>(null);
   status = $state.raw<Note>(note(''));
   /** A secret just made: shown until the person is done with it, kept nowhere else. */
   secret = $state.raw<{ id: string; value: string } | null>(null);
@@ -41,12 +42,14 @@ class Hub {
   }
   async #read(): Promise<void> {
     try {
-      const [data, recent] = await Promise.all([
+      const [data, recent, plan] = await Promise.all([
         call<Overview>('GET', '/hub'),
         call<{ messages: Message[] }>('GET', '/hub/recent'),
+        call<{ strategy: string; accounts: Account[] }>('GET', '/hub/accounts'),
       ]);
       this.data = data;
       this.messages = recent.messages;
+      this.plan = plan;
     } catch (err) {
       this.status = note(t('error') + errorText(err), 'bad');
     }
@@ -71,6 +74,13 @@ class Hub {
   }
   async allowPrivate(id: string, private_ok: boolean): Promise<void> {
     await this.#change('PUT', '/participants/' + id, { private_ok }, t('job_settings_saved'));
+  }
+  async setStrategy(strategy: string): Promise<void> {
+    await this.#change('PUT', '/accounts', { strategy }, t('job_settings_saved'));
+  }
+  /** Resolves to whether it was saved. */
+  async setRule(id: string, rule: Rule): Promise<boolean> {
+    return (await this.#change('PUT', `/participants/${id}/rule`, rule, t('job_settings_saved'))) !== null;
   }
   async assign(id: string): Promise<void> {
     const body = { participant: id || null, if_term: this.data?.term ?? 0 };

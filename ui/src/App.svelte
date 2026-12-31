@@ -45,7 +45,7 @@
   const jobOf = (id: string): Job | null => jobs.list.find((job) => job.id === id) ?? null;
   function nameOf(at: Place): string {
     if (at.area === 'usage') return t(at.kind === 'events' ? 'events' : 'overview');
-    if (at.area === 'hub') return t('hub');
+    if (at.area === 'hub') return t(at.kind === 'accounts' ? 'hub_accounts' : 'hub');
     if (at.area === 'system') return t('system');
     if (at.kind === 'ask') return t('new_question');
     if (at.kind === 'job') return (jobOf(at.id) ?? jobs.open(at.id).data)?.title ?? t('job');
@@ -72,7 +72,7 @@
   const strip: readonly Tab[] = $derived.by(() => {
     const tab = (at: Place): Tab => ({ id: tabOf(at), label: nameOf(at), href: hrefOf(at) });
     if (place.area === 'usage') return [tab({ area: 'usage', kind: 'overview' }), tab({ area: 'usage', kind: 'events' })];
-    if (place.area === 'hub') return [tab({ area: 'hub', kind: 'hub' })];
+    if (place.area === 'hub') return [tab({ area: 'hub', kind: 'hub' }), tab({ area: 'hub', kind: 'accounts' })];
     if (place.area === 'system') return [tab({ area: 'system', kind: 'system' })];
     return [tab(ASK), ...(passing ? [passing] : [])];
   });
@@ -323,7 +323,7 @@
     {:else if place.area === 'usage'}
       <UsageArea events={place.kind === 'events'} />
     {:else if place.area === 'hub'}
-      <HubArea />
+      <HubArea accounts={place.kind === 'accounts'} />
     {:else}
       <SystemArea />
     {/if}

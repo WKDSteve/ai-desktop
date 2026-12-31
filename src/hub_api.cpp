@@ -149,6 +149,25 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         res.status = 204;
     });
 
+    // With the labels of the accounts: for the person only.
+    server.Get("/hub/accounts", [port](const httplib::Request& req, httplib::Response& res) {
+        if (person(req, res, port)) answer(res, {}, 200, g_hub->accounts());
+    });
+    server.Put("/hub/accounts", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!person(req, res, port) || !parse(req, res, body)) return;
+        const auto st = g_hub->plan(body);
+        if (st.ok()) changed("accounts");
+        answer(res, st, 200, g_hub->accounts());
+    });
+    server.Put(std::string(kParticipant) + "/rule", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!person(req, res, port) || !parse(req, res, body)) return;
+        const auto st = g_hub->rule(req.matches[1].str(), body);
+        if (st.ok()) changed("accounts");
+        answer(res, st, 200, g_hub->accounts());
+    });
+
     // --- a participant ---
 
     server.Get("/hub/me", [port](const httplib::Request& req, httplib::Response& res) {
@@ -187,6 +206,21 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         const auto st = g_hub->wait(req.get_header_value("Authorization"), body, out);
         // Not every second: only when a session starts or stops to listen.
         if (st.ok() && (body.value("start", false) || out["state"] == "mail")) changed("participants");
+        answer(res, st, 200, out);
+    });
+
+    server.Post("/hub/report", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!program(req, res, port) || !parse(req, res, body)) return;
+        bool news = false;
+        const auto st = g_hub->report(req.get_header_value("Authorization"), body, news);
+        if (st.ok() && news) changed("accounts");
+        answer(res, st, 200, json::object());
+    });
+    server.Get("/hub/candidates", [port](const httplib::Request& req, httplib::Response& res) {
+        if (!program(req, res, port)) return;
+        json out;
+        const auto st = g_hub->candidates(req.get_header_value("Authorization"), out);
         answer(res, st, 200, out);
     });
 

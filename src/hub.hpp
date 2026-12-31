@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "config.hpp"
+#include "hub_limits.hpp"
 #include "jobs.hpp"
 #include "nlohmann/json.hpp"
 
@@ -64,6 +65,7 @@ struct Clock {
     std::function<std::string()> iso;          // UTC, YYYY-MM-DDTHH:MM:SSZ
     std::function<std::int64_t()> epoch_ms;
     std::function<std::chrono::steady_clock::time_point()> steady;
+    std::function<limits::Moment()> moment;    // now, with the local day and time of this computer
 };
 Clock system_clock();
 
@@ -96,6 +98,14 @@ public:
     // {"participant": "<id>" | null, "if_term": n}: 409 when the role changed since the person looked.
     config::Status assign(const nlohmann::json& body);
 
+    // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
+    // provider and account label share an account; one without a label is an account of its own.
+    nlohmann::json accounts();
+    // {"strategy": "most-free-first" | "fill-first" | "mixed"}
+    config::Status plan(const nlohmann::json& body);
+    // The rule of the account of this participant (limits::change).
+    config::Status rule(const std::string& id, const nlohmann::json& body);
+
     // --- a participant (its secret, as "Bearer <hex>") ---
 
     config::Status me(const std::string& authorization, nlohmann::json& out);
@@ -105,10 +115,14 @@ public:
     // {"seqs": [n, ...]}: these were read and need not be given again.
     config::Status acknowledge(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
     // Whether there is something to wake the session for. {"waiter": "<id of the waiting process>", "start"?: bool,
-    // "all"?: bool}; `start` makes it the one waiter of the participant, `all` counts also what was told before (a new
-    // session knows of nothing). Answers {"state": "waiting" | "superseded" | "mail", "unread"?, "from"?}: who wrote and
-    // how many, never a text.
+    // "all"?: bool, "reached"?: bool}; `start` makes it the one waiter of the participant, `all` counts also what was told
+    // before (a new session knows of nothing). Answers {"state": "waiting" | "superseded" | "mail", "unread"?, "from"?}: who wrote and
+    // how many, never a text. `reached`: how the last turn ended, at the limit of the account or not.
     config::Status wait(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
+    // The numbers of its own account (limits::report); `changed`: whether they differ from what was known.
+    config::Status report(const std::string& authorization, const nlohmann::json& body, bool& changed);
+    // For the orchestrator only: which participants should get the next work. Without the labels of the accounts.
+    config::Status candidates(const std::string& authorization, nlohmann::json& out);
 
 private:
     struct Participant {
@@ -126,6 +140,8 @@ private:
         std::string orchestrator;  // "" = nobody
         std::uint64_t term = 0;    // counts every change of the role
         std::vector<Participant> participants;
+        std::string strategy = limits::kDefaultStrategy;
+        std::map<std::string, limits::Rule> rules;  // by the key of the account
         const Participant* find(const std::string& id) const;
     };
     struct Message {
@@ -166,6 +182,9 @@ private:
     static State load();
     static config::Status store(const std::function<config::Status(State&)>& edit);
     static nlohmann::json message_json(const Message& message);
+    static std::string account_of(const Participant& participant);
+    // The accounts in the order they should be used, each with its participants; `person`: with labels and rules.
+    nlohmann::json ranked(const State& state, bool person) const;
 
     config::Status enter(const std::string& authorization, State& state, Participant& who);
     Live& live(const std::string& id);
@@ -177,6 +196,7 @@ private:
     const Clock clock_;
     std::mutex mutex_;  // taken before the lock of the config, never the other way round
     std::map<std::string, std::unique_ptr<Live>> live_;
+    std::map<std::string, limits::Numbers> numbers_;  // by the key of the account
     std::deque<Message> role_box_;  // what was sent to the role, whoever holds it
     std::deque<Message> recent_;
     std::uint64_t last_seq_ = 0;

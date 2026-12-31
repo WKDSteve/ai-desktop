@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "nlohmann/json.hpp"
+
 namespace ai_desktop::cli {
 
 enum class Command {
@@ -29,6 +31,7 @@ enum class Command {
     Help,
     CliInstall,    // write the starters (called by the setup)
     CliUninstall,  // take them away again
+    HubLimits,     // the status line of a session: tell the hub the limits of its account (docs/HUB.md)
     HubWait,       // the hook of a session: wait for a message in the hub and wake the session (docs/HUB.md)
     Invalid,       // `error` says why; exit 2
 };
@@ -39,7 +42,8 @@ struct Parsed {
     bool json = false;      // status --json
     std::string port;       // start --port N (as typed; the server checks it)
     std::string program;    // cli-install --program <exe> (empty: this executable)
-    bool settings = false;  // hub-wait --settings: print the hooks instead of waiting
+    bool settings = false;  // hub-wait and hub-limits --settings: print what goes into the settings of Claude Code
+    bool quiet = false;     // hub-limits --quiet: print no line (for a status line of one's own)
     std::string error;
 };
 
@@ -58,6 +62,11 @@ inline constexpr int kExitWake = 2;
 std::string usage_text();
 // The hooks that start `hub-wait` of `program`, for the settings.json of Claude Code.
 std::string hub_hooks_json(const std::string& program);
+// The status line that runs `hub-limits` of `program`, for the same file.
+std::string hub_status_line_json(const std::string& program);
+// What the hub gets of what Claude Code gives its status line (`null`: no limits in it), and the line it shows.
+nlohmann::json hub_limits_of(const nlohmann::json& status);
+std::string hub_limits_line(const nlohmann::json& limits);
 // What a woken session is told: who wrote and how many, never a text of theirs. `from` holds ids of the hub.
 std::string hub_notice(std::size_t unread, const std::vector<std::string>& from);
 std::string version_text(const std::string& version);

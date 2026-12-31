@@ -19,7 +19,7 @@ describe("ai-desktop hub-wait", () => {
   const started = new Set();
 
   // Starts the hook as Claude Code does: the event on stdin. `done` resolves to how it ended.
-  function hook(secret, event = "Stop", args = ["hub-wait"]) {
+  function hook(secret, event = "Stop", args = ["hub-wait"], input = {}) {
     const child = spawn(binaryPath(), args, {
       env: { ...process.env, AI_DESKTOP_CONFIG_DIR: dir, AI_DESKTOP_HUB_SECRET: secret },
       stdio: ["pipe", "pipe", "pipe"],
@@ -30,7 +30,7 @@ describe("ai-desktop hub-wait", () => {
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.stdin.on("error", () => {}); // one that ends at once does not read it
-    child.stdin.end(JSON.stringify({ hook_event_name: event }));
+    child.stdin.end(JSON.stringify({ hook_event_name: event, ...input }));
     const done = new Promise((resolve) => child.on("close", (code) => resolve({ code, out, err })));
     return { child, done };
   }
@@ -128,6 +128,37 @@ describe("ai-desktop hub-wait", () => {
     assert.equal(wrong.code, 1);
     assert.match(wrong.err, /does not know the secret/);
     assert.equal((await hook("not one").done).code, 1);
+  });
+
+  it("tells the hub when a turn ended at the limit, and when one worked again", async () => {
+    const state = async () => (await server.get("/hub/accounts", session)).json.accounts.find((a) => a.participants[0].id === "worker").state;
+    const failed = hook(secrets.worker, "StopFailure", ["hub-wait"], { error: "rate_limit" });
+    const becomes = async (wanted) => {
+      for (const end = Date.now() + 10000; Date.now() < end && (await state()) !== wanted; ) await sleep(50);
+      assert.equal(await state(), wanted);
+    };
+    await becomes("full");
+    // Another error says nothing about the limit.
+    const other = hook(secrets.worker, "StopFailure", ["hub-wait"], { error: "server_error" });
+    assert.equal((await failed.done).code, 0);
+    assert.equal(await state(), "full");
+    const worked = hook(secrets.worker);
+    assert.equal((await other.done).code, 0);
+    await becomes("unknown");
+    worked.child.kill();
+  });
+
+  it("hub-limits shows the limits as a status line and tells the hub, nothing else of the session", async () => {
+    const at = Math.floor(Date.now() / 1000) + 3600;
+    const status = { cwd: "/secret/place", rate_limits: { five_hour: { used_percentage: 23.5, resets_at: at }, seven_day: { used_percentage: 41.2, resets_at: at } } };
+    assert.deepEqual(await hook(secrets.worker, undefined, ["hub-limits"], status).done, { code: 0, out: "5h 23% | 7d 41%\n".replace("\n", os.EOL), err: "" });
+    const { accounts } = (await server.get("/hub/accounts", session)).json;
+    assert.equal(accounts.find((a) => a.participants[0].id === "worker").used_percentage, 41.2);
+    assert.equal((await hook(secrets.worker, undefined, ["hub-limits", "--quiet"], status).done).out, "");
+    // Without limits, without a secret, with a wrong one: still a status line that works.
+    assert.deepEqual(await hook(secrets.worker, undefined, ["hub-limits"]).done, { code: 0, out: "", err: "" });
+    assert.equal((await hook("", undefined, ["hub-limits"], status).done).code, 0);
+    assert.equal((await hook("0".repeat(64), undefined, ["hub-limits"], status).done).code, 0);
   });
 
   it("does not wake the session for a wrong argument: that would never end", async () => {

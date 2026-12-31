@@ -5,6 +5,7 @@
 #include <openssl/evp.h>
 
 #include <algorithm>
+#include <ctime>
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
@@ -119,6 +120,17 @@ Clock system_clock() {
                                              .count());
     };
     clock.steady = [] { return std::chrono::steady_clock::now(); };
+    clock.moment = [] {
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        return limits::Moment{static_cast<std::int64_t>(now), local.tm_wday == 0 ? 7 : local.tm_wday,
+                              local.tm_hour * 60 + local.tm_min};
+    };
     return clock;
 }
 
@@ -170,6 +182,13 @@ Hub::State Hub::read(const json& document) {
             state.participants.push_back(std::move(p));
         }
     }
+    if (const std::string strategy = text_of(doc, "strategy"); one_of(limits::kStrategies, strategy)) state.strategy = strategy;
+    if (const auto rules = doc.find("rules"); rules != doc.end() && rules->is_object()) {
+        for (const auto& item : rules->items()) {
+            limits::Rule rule;
+            if (limits::change(item.value(), rule).ok()) state.rules[item.key()] = std::move(rule);
+        }
+    }
     const std::string holder = text_of(doc, "orchestrator");
     if (state.find(holder)) state.orchestrator = holder;
     return state;
@@ -195,10 +214,18 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
                             {"created", p.created},
                             {"private_ok", p.private_ok}});
         }
+        // The rule of an account nobody uses any more goes with its last participant.
+        json rules = json::object();
+        for (const auto& p : state.participants) {
+            const std::string key = account_of(p);
+            if (const auto it = state.rules.find(key); it != state.rules.end()) rules[key] = limits::to_json(it->second);
+        }
         document["hub"] = {{"enabled", state.enabled},
                            {"log_text", state.log_text},
                            {"orchestrator", state.orchestrator},
                            {"term", state.term},
+                           {"strategy", state.strategy},
+                           {"rules", std::move(rules)},
                            {"participants", std::move(list)}};
         return {};
     });
@@ -262,6 +289,66 @@ json Hub::overview() {
             {"term", state.term},
             {"waiting_for_orchestrator", role_box_.size()},
             {"participants", std::move(list)}};
+}
+
+// An id has no '/', so a label never meets the key of a participant without one.
+std::string Hub::account_of(const Participant& participant) {
+    return participant.account.empty() ? participant.id : participant.provider + "/" + participant.account;
+}
+
+json Hub::ranked(const State& state, bool person) const {
+    std::vector<limits::Account> accounts;
+    std::vector<std::vector<const Participant*>> members;
+    for (const auto& p : state.participants) {
+        const std::string key = account_of(p);
+        std::size_t at = 0;
+        while (at < accounts.size() && accounts[at].key != key) ++at;
+        if (at == accounts.size()) {
+            limits::Account account;
+            account.key = key;
+            account.limited = p.provider != "local";
+            if (const auto it = numbers_.find(key); it != numbers_.end()) account.numbers = it->second;
+            if (const auto it = state.rules.find(key); it != state.rules.end()) account.rule = it->second;
+            accounts.push_back(std::move(account));
+            members.emplace_back();
+        }
+        members[at].push_back(&p);
+    }
+    const limits::Moment now = clock_.moment();
+    json list = json::array();
+    for (const auto& verdict : limits::rank(state.strategy, accounts, now)) {
+        const auto& account = accounts[verdict.account];
+        const auto& people = members[verdict.account];
+        json ids = json::array();
+        bool leads = false;
+        for (const Participant* p : people) {
+            leads = leads || p->id == state.orchestrator;
+            // The orchestrator hands out work: it is no receiver of its own.
+            if (person || p->id != state.orchestrator) ids.push_back({{"id", p->id}, {"wakeable", wakeable(p->id)}});
+        }
+        json one = {{"provider", people.front()->provider},
+                    {"participants", std::move(ids)},
+                    {"orchestrates", leads},
+                    {"state", verdict.state},
+                    {"usable", verdict.usable},
+                    {"used_percentage", verdict.used ? json(*verdict.used) : json(nullptr)},
+                    {"five_hour", limits::to_json(limits::now_of(account.numbers.five_hour, now.epoch))},
+                    {"seven_day", limits::to_json(limits::now_of(account.numbers.seven_day, now.epoch))},
+                    {"reported", account.numbers.reported ? json(limits::iso(account.numbers.reported)) : json(nullptr)},
+                    {"free_again", verdict.until ? json(limits::iso(verdict.until)) : json(nullptr)}};
+        if (person) {
+            one["account"] = people.front()->account;
+            one["rule"] = limits::to_json(account.rule);
+        }
+        list.push_back(std::move(one));
+    }
+    return list;
+}
+
+json Hub::accounts() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    return {{"strategy", state.strategy}, {"accounts", ranked(state, true)}};
 }
 
 json Hub::recent() {
@@ -341,14 +428,45 @@ Status Hub::change(const std::string& id, const json& body) {
     const auto st = store([&](State& state) -> Status {
         auto* p = const_cast<Participant*>(state.find(id));
         if (!p) return unknown(id);
+        const std::string account = account_of(*p);
         if (const auto bad = take_line(body, "name", p->name); !bad.ok()) return bad;
         if (const auto bad = take_line(body, "account", p->account); !bad.ok()) return bad;
         if (const auto bad = take_bool(body, "private_ok", p->private_ok); !bad.ok()) return bad;
         if (p->name.empty()) p->name = p->id;
         private_ok = p->private_ok;
+        // Another label for it: its rule goes along, unless the account it joins has one.
+        if (const auto it = state.rules.find(account); it != state.rules.end()) state.rules.emplace(account_of(*p), it->second);
         return {};
     });
     if (st.ok()) log_or_say({{"event", "participant_changed"}, {"id", id}, {"private_ok", private_ok}});
+    return st;
+}
+
+Status Hub::plan(const json& body) {
+    if (const auto st = only(body, {"strategy"}); !st.ok()) return st;
+    const std::string strategy = text_of(body, "strategy");
+    if (!one_of(limits::kStrategies, strategy)) return {400, "'strategy' must be one of " + names(limits::kStrategies)};
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto st = store([&](State& state) -> Status {
+        state.strategy = strategy;
+        return {};
+    });
+    if (st.ok()) log_or_say({{"event", "strategy"}, {"strategy", strategy}});
+    return st;
+}
+
+Status Hub::rule(const std::string& id, const json& body) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    json after;
+    const auto st = store([&](State& state) -> Status {
+        const auto* p = state.find(id);
+        if (!p) return unknown(id);
+        limits::Rule& rule = state.rules[account_of(*p)];
+        const auto bad = limits::change(body, rule);
+        after = limits::to_json(rule);
+        return bad;
+    });
+    if (st.ok()) log_or_say({{"event", "account_rule"}, {"id", id}, {"rule", after}});
     return st;
 }
 
@@ -390,6 +508,7 @@ Status Hub::remove(const std::string& id) {
         unread = it->second->box.size();
         live_.erase(it);
     }
+    numbers_.erase(id);  // another one of this id is another account
     log_or_say({{"event", "participant_removed"}, {"id", id}, {"unread", unread}, {"term", term}});
     return {};
 }
@@ -646,14 +765,17 @@ Status Hub::wait(const std::string& authorization, const json& body, json& out) 
     State state;
     Participant who;
     if (const auto st = enter(authorization, state, who); !st.ok()) return st;
-    if (const auto st = only(body, {"waiter", "start", "all"}); !st.ok()) return st;
+    if (const auto st = only(body, {"waiter", "start", "all", "reached"}); !st.ok()) return st;
     const std::string waiter = text_of(body, "waiter");
     if (waiter.empty() || waiter.size() > kMaxWaiterBytes) {
         return {400, "'waiter' must be a string of 1 to " + std::to_string(kMaxWaiterBytes) + " bytes"};
     }
-    for (const char* field : {"start", "all"}) {
+    for (const char* field : {"start", "all", "reached"}) {
         const auto it = body.find(field);
         if (it != body.end() && !it->is_boolean()) return {400, std::string("'") + field + "' must be true or false"};
+    }
+    if (body.contains("reached")) {
+        numbers_[account_of(who)].reached_at = body["reached"].get<bool>() ? clock_.moment().epoch : 0;
     }
     const bool all = body.value("all", false);
     Live& mine = live(who.id);
@@ -690,6 +812,31 @@ Status Hub::wait(const std::string& authorization, const json& body, json& out) 
     }
     mine.listens = false;  // it ends now; the end of the turn starts the next one
     out = {{"state", "mail"}, {"unread", unread.size()}, {"from", from}};
+    return {};
+}
+
+Status Hub::report(const std::string& authorization, const json& body, bool& changed) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    State state;
+    Participant who;
+    if (const auto st = enter(authorization, state, who); !st.ok()) return st;
+    limits::Numbers after = numbers_[account_of(who)];
+    const limits::Numbers before = after;
+    if (const auto st = limits::report(body, clock_.moment().epoch, after); !st.ok()) return st;
+    changed = limits::to_json(before.five_hour) != limits::to_json(after.five_hour) ||
+              limits::to_json(before.seven_day) != limits::to_json(after.seven_day) ||
+              (before.reached_at > 0) != (after.reached_at > 0);
+    numbers_[account_of(who)] = after;
+    return {};
+}
+
+Status Hub::candidates(const std::string& authorization, json& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    State state;
+    Participant who;
+    if (const auto st = enter(authorization, state, who); !st.ok()) return st;
+    if (state.orchestrator != who.id) return {403, "only the orchestrator hands out work"};
+    out = {{"strategy", state.strategy}, {"accounts", ranked(state, false)}};
     return {};
 }
 

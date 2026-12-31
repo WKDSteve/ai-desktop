@@ -56,6 +56,18 @@ json tools() {
                      "orchestrator also gets the list of the other participants and when each was last seen."},
                     {"inputSchema", no_arguments},
                     {"annotations", {{"readOnlyHint", true}, {"openWorldHint", false}}}});
+    list.push_back({{"name", "hub_accounts"},
+                    {"title", "Who should get the next work"},
+                    {"description",
+                     "For the orchestrator, before it hands out a task: the accounts behind the participants, the one to "
+                     "use next first, by the strategy and the rules of the user. Give new work only to participants of an "
+                     "account with 'usable' true, and rather to one that is 'wakeable'. 'state': free; unknown (it told no "
+                     "numbers); unlimited (a local model); over (at its threshold, as all the others); held (at its "
+                     "threshold, others are not); outside (not at this time); full (its limit is reached, 'free_again' if "
+                     "known). 'orchestrates' marks your own account: without another participant in it the work is yours, and when it is "
+                     "not usable, tell the user."},
+                    {"inputSchema", no_arguments},
+                    {"annotations", {{"readOnlyHint", true}, {"openWorldHint", false}}}});
     list.push_back({{"name", "hub_inbox"},
                     {"title", "Read the messages that wait for me"},
                     {"description",
@@ -233,6 +245,10 @@ Reply handle(hub::Hub& hub, const Request& request, const std::string& version) 
 
     json out;
     if (name == "hub_me") return answer(tool_result({}, std::move(me)));
+    if (name == "hub_accounts") {
+        const auto st = hub.candidates(request.authorization, out);
+        return answer(tool_result(st, std::move(out)));
+    }
     if (name == "hub_inbox") {
         const auto st = hub.inbox(request.authorization, out);
         return answer(tool_result(st, std::move(out)));

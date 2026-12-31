@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <system_error>
+#include <utility>
 
 #include "nlohmann/json.hpp"
 #include "replace_file.hpp"
@@ -112,6 +113,8 @@ Parsed parse(const std::vector<std::string>& args) {
         parsed.command = Command::CliInstall;
     } else if (first == "cli-uninstall") {
         parsed.command = Command::CliUninstall;
+    } else if (first == "hub-limits") {
+        parsed.command = Command::HubLimits;
     } else if (first == "hub-wait") {
         parsed.command = Command::HubWait;
     } else {
@@ -136,8 +139,10 @@ Parsed parse(const std::vector<std::string>& args) {
         } else if ((parsed.command == Command::Start || parsed.command == Command::Open) &&
                    starts_with(arg, "--port=")) {
             parsed.port = arg.substr(7);
-        } else if (parsed.command == Command::HubWait && arg == "--settings") {
+        } else if ((parsed.command == Command::HubWait || parsed.command == Command::HubLimits) && arg == "--settings") {
             parsed.settings = true;
+        } else if (parsed.command == Command::HubLimits && arg == "--quiet") {
+            parsed.quiet = true;
         } else if (parsed.command == Command::CliInstall && arg == "--program") {
             if (i + 1 >= args.size()) return invalid("--program needs a value");
             parsed.program = args[++i];
@@ -163,6 +168,8 @@ std::string usage_text() {
            "  ai-desktop hub-wait [--settings]\n"
            "                                a hook of Claude Code: wait for a message in the hub, then wake the session;\n"
            "                                --settings prints the hooks for its settings.json (docs/HUB.md)\n"
+           "  ai-desktop hub-limits [--quiet] [--settings]\n"
+           "                                the status line of Claude Code: tell the hub the limits of the account\n"
            "  ai-desktop --version          the version\n"
            "  ai-desktop --help             this text\n"
            "\n"
@@ -184,6 +191,47 @@ std::string hub_hooks_json(const std::string& program) {
         hooks[event] = json::array({{{"hooks", json::array({hook})}}});
     }
     return json{{"hooks", hooks}}.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+}
+
+std::string hub_status_line_json(const std::string& program) {
+    using json = nlohmann::ordered_json;
+    // A status line has no list of arguments, a shell runs it: also Git Bash on Windows, so '/' and quotes.
+    std::string path = program;
+#ifdef _WIN32
+    std::replace(path.begin(), path.end(), '\\', '/');
+#endif
+    std::string quoted = "\"";
+    for (const char c : path) quoted += (c == '"' || c == '$' || c == '`' || c == '\\' ? std::string("\\") : "") + c;
+    const json line = {{"type", "command"}, {"command", quoted + "\" hub-limits"}};
+    return json{{"statusLine", line}}.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+}
+
+nlohmann::json hub_limits_of(const nlohmann::json& status) {
+    using json = nlohmann::json;
+    if (!status.is_object()) return nullptr;
+    const auto limits = status.find("rate_limits");
+    if (limits == status.end() || !limits->is_object()) return nullptr;
+    json out = json::object();
+    for (const char* name : {"five_hour", "seven_day"}) {
+        const auto window = limits->find(name);
+        if (window == limits->end() || !window->is_object()) continue;
+        const auto used = window->find("used_percentage");
+        const auto resets = window->find("resets_at");
+        if (used == window->end() || resets == window->end() || !used->is_number() || !resets->is_number()) continue;
+        out[name] = {{"used_percentage", *used}, {"resets_at", *resets}};
+    }
+    if (out.empty()) return nullptr;
+    return out;
+}
+
+std::string hub_limits_line(const nlohmann::json& limits) {
+    std::string line;
+    for (const auto& [name, label] : {std::pair{"five_hour", "5h "}, std::pair{"seven_day", "7d "}}) {
+        if (!limits.is_object() || !limits.contains(name)) continue;
+        const double used = std::min(std::max(limits[name]["used_percentage"].get<double>(), 0.0), 100.0);
+        line += (line.empty() ? "" : " | ") + std::string(label) + std::to_string(static_cast<int>(used)) + "%";
+    }
+    return line;
 }
 
 std::string hub_notice(std::size_t unread, const std::vector<std::string>& from) {

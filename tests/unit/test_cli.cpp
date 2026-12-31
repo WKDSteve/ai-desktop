@@ -195,6 +195,26 @@ TEST(hub_wait_prints_hooks_that_need_no_shell_and_tells_no_text) {
     CHECK(cli::hub_notice(3, {"a", "b"}).find("3 unread messages for you, from: a, b.") != std::string::npos);
 }
 
+TEST(hub_limits_takes_the_two_windows_and_nothing_else_of_the_status_line) {
+    using json = nlohmann::json;
+    CHECK(cli::parse({"hub-limits"}).command == cli::Command::HubLimits);
+    CHECK(cli::parse({"hub-limits", "--quiet"}).quiet);
+    CHECK(cli::parse({"hub-wait", "--quiet"}).command == cli::Command::Invalid);
+    const json five = {{"used_percentage", 23.5}, {"resets_at", 1738425600}};
+    const json status = {{"session_id", "s"}, {"cwd", "/home/x"}, {"rate_limits", {{"five_hour", five}, {"spend_limit", five}}}};
+    CHECK_EQ(cli::hub_limits_of(status), json({{"five_hour", five}}));
+    CHECK_EQ(cli::hub_limits_line(cli::hub_limits_of(status)), std::string("5h 23%"));
+    CHECK_EQ(cli::hub_limits_line({{"five_hour", five}, {"seven_day", {{"used_percentage", 1e300}, {"resets_at", 1}}}}),
+             std::string("5h 23% | 7d 100%"));
+    // An API key has no limits of this kind, and a damaged one is none.
+    for (const json& none : {json(nullptr), json{{"cwd", "x"}}, json{{"rate_limits", 1}}, json{{"rate_limits", json::object()}},
+                             json{{"rate_limits", {{"five_hour", {{"used_percentage", "9"}, {"resets_at", 1}}}}}}}) {
+        CHECK(cli::hub_limits_of(none).is_null());
+    }
+    const std::string command = json::parse(cli::hub_status_line_json("/opt/a $b/ai-desktop"))["statusLine"]["command"];
+    CHECK_EQ(command, std::string("\"/opt/a \\$b/ai-desktop\" hub-limits"));
+}
+
 TEST(the_starter_folder_follows_APPKIT_FAMILY_DIR) {
     minitest::set_env("APPKIT_FAMILY_DIR", "C:/fam");
     CHECK(cli::starter_dir() == fs::path("C:/fam") / "bin");

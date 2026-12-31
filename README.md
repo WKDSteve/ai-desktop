@@ -228,6 +228,8 @@ ai-desktop status [--json]    is it running? port, pid, version; exit 0 running,
 ai-desktop open [--port <n>]  open the dashboard in the browser, starting the server when needed
 ai-desktop hub-wait [--settings]
                               a hook of Claude Code: wakes the session when a message comes in the hub (docs/HUB.md)
+ai-desktop hub-limits [--quiet] [--settings]
+                              a status line of Claude Code: tells the hub the limits of the account (docs/HUB.md)
 ai-desktop --version | --help
 ```
 
@@ -353,7 +355,8 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Scheduled runs, off by default (changed with a session of the dashboard only; see [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | The rule about AI models, a line of plain text (changed with a session of the dashboard only; see [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
 | `/hub`, `/hub/participants`, `/hub/orchestrator` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
-| `/hub/me`, `/hub/messages`, `/hub/messages/ack` | GET/POST | A participant of the hub reads and sends messages (its own secret only, never from a web page) |
+| `/hub/accounts`, `/hub/participants/<id>/rule` | GET/PUT | The limits of the accounts behind the participants, the strategy and the rules (a session of the dashboard only) |
+| `/hub/me`, `/hub/messages`, `/hub/messages/ack`, `/hub/wait`, `/hub/report`, `/hub/candidates` | GET/POST | A participant of the hub reads and sends messages (its own secret only, never from a web page) |
 | `/mcp` | POST | The same as an MCP server: a session of Claude Code or another client connects to the hub (see [docs/HUB.md](docs/HUB.md)) |
 | `/session` | POST | The dashboard trades the ticket of its address for a session token |
 | `/session/ticket` | POST | A one-time ticket for a program with the control secret that opens the dashboard |
@@ -618,7 +621,8 @@ before the push has to start with `G`; run the tests of the repository between t
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
 - The hub: sessions of different accounts and providers pass messages to each other, one of them holds the role that hands
-  out the work. Off by default, on this computer only; you set it up on a page of the dashboard, a session connects over MCP, and a message wakes it:
+  out the work. Off by default, on this computer only; you set it up on a page of the dashboard, a session connects over MCP, and a message wakes it. It shows the
+  limits of the accounts and recommends which one gets the next work:
   [docs/HUB.md](docs/HUB.md).
 
 <!-- connections:begin (written by the app-icons tool of the workshop; change integrations.json there, not this block) -->

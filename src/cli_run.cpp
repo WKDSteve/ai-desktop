@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -464,13 +465,20 @@ int do_hub_wait() {
     }
     const Parent parent;
     bool all = false;
+    std::optional<bool> reached;
     if (!typed_in_terminal()) {
         const std::string input{std::istreambuf_iterator<char>(std::cin), {}};
         const json event = json::parse(input, nullptr, false);
         const auto name = event.is_object() ? event.find("hook_event_name") : event.end();
         all = event.is_object() && name != event.end() && *name == "SessionStart";
+        // How the turn ended: the only word about a limit where Claude Code shows no status line.
+        if (event.is_object() && name != event.end()) {
+            if (*name == "Stop") reached = false;
+            if (*name == "StopFailure" && event.contains("error") && event["error"] == "rate_limit") reached = true;
+        }
     }
     json body = {{"waiter", control_secret::generate()}, {"start", true}, {"all", all}};
+    if (reached) body["reached"] = *reached;
     int port = 0;
     while (!parent.gone()) {
         family::HubRecord record;
@@ -503,6 +511,29 @@ int do_hub_wait() {
         }
         for (auto left = pause; left > 0s && !parent.gone(); left -= 1s) std::this_thread::sleep_for(1s);
     }
+    return kExitOk;
+}
+
+// The status line of a session. It ends with 0 whatever happens: Claude Code shows an empty line otherwise. A session
+// without a secret has a line, the hub hears nothing of it.
+int do_hub_limits(const Parsed& parsed) {
+    if (typed_in_terminal()) {
+        std::cerr << "ai-desktop: hub-limits is the status line of Claude Code (hub-limits --settings, docs/HUB.md)\n";
+        return kExitUsage;
+    }
+    const std::string input{std::istreambuf_iterator<char>(std::cin), {}};
+    const json limits = hub_limits_of(json::parse(input, nullptr, false));
+    if (limits.is_null()) return kExitOk;
+    if (!parsed.quiet) std::cout << hub_limits_line(limits) << std::endl;
+    const char* given = std::getenv("AI_DESKTOP_HUB_SECRET");
+    const std::string secret = given ? given : "";
+    family::HubRecord record;
+    if (secret.empty() || secret.find_first_not_of("0123456789abcdef") != std::string::npos) return kExitOk;
+    if (!find_running(family::config_dir(), &record)) return kExitOk;
+    httplib::Client client("127.0.0.1", record.port);
+    client.set_connection_timeout(1, 0);
+    client.set_read_timeout(2, 0);
+    client.Post("/hub/report", {{"Authorization", "Bearer " + secret}}, limits.dump(), "application/json");
     return kExitOk;
 }
 
@@ -551,6 +582,10 @@ int run(const Parsed& parsed, const std::string& self_exe, const std::string& ve
             return do_cli_install(parsed, self_exe);
         case Command::CliUninstall:
             return do_cli_uninstall();
+        case Command::HubLimits:
+            if (!parsed.settings) return do_hub_limits(parsed);
+            std::cout << hub_status_line_json(fs::path(self_exe).u8string());
+            return kExitOk;
         case Command::HubWait:
             if (!parsed.settings) return do_hub_wait();
             std::cout << hub_hooks_json(fs::path(self_exe).u8string());  // JSON is UTF-8, a path on Windows is not

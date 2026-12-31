@@ -148,6 +148,32 @@ describe("the hub", () => {
     assert.equal(res.status, 200, await res.text());
   });
 
+  it("shows the limits of an account with its label to the person only", async () => {
+    await add("limited", { account: "my private label" });
+    const at = Math.floor(Date.now() / 1000) + 3600;
+    const sent = await server.post("/hub/report", { five_hour: { used_percentage: 42.5, resets_at: at } }, bearer(secrets.limited));
+    assert.equal(sent.status, 200, sent.text);
+    for (const headers of [NO_AUTH, {}, bearer(secrets.limited)]) {
+      assert.equal((await server.get("/hub/accounts", headers)).status, 401);
+      const auth = headers === NO_AUTH ? headers : { ...headers };
+      assert.equal((await server.put("/hub/accounts", { strategy: "mixed" }, auth)).status, 401);
+      assert.equal((await server.put("/hub/participants/limited/rule", { threshold: 75 }, auth)).status, 401);
+    }
+    assert.equal((await put("/hub/accounts", { strategy: "mixed" })).status, 200);
+    const all = (await put("/hub/participants/limited/rule", { threshold: 75, times: [{ days: [1, 2, 3, 4, 5, 6, 7], from: "00:00", to: "00:00" }] })).json;
+    const mine = all.accounts.find((one) => one.account === "my private label");
+    assert.deepEqual([all.strategy, mine.state, mine.used_percentage, mine.rule.threshold], ["mixed", "free", 42.5, 75]);
+    assert.equal(mine.five_hour.resets_at, new Date(at * 1000).toISOString().replace(".000", ""));
+    // Not even the orchestrator gets the label.
+    assert.equal((await server.get("/hub/candidates", bearer(secrets.limited))).status, 403);
+    await lead("limited");
+    const answer = await server.get("/hub/candidates", bearer(secrets.limited));
+    assert.equal(answer.status, 200);
+    assert.ok(!answer.text.includes("private label"));
+    assert.equal((await server.post("/hub/report", { five_hour: { used_percentage: 1, resets_at: at } }, { ...bearer(secrets.limited), Origin: "http://x" })).status, 403);
+    assert.equal((await request(server.port, { method: "DELETE", pathname: "/hub/participants/limited", headers: session })).status, 204);
+  });
+
   it("checks form and size", async () => {
     const auth = bearer(secrets.first);
     assert.equal((await server.post("/hub/messages", "{", auth)).status, 400);

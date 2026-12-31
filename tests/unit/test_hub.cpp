@@ -24,6 +24,7 @@ struct Place {
     std::string now = "2026-12-31T18:00:00Z";
     std::int64_t ms = 1000;
     std::chrono::steady_clock::time_point steady{};
+    hub::limits::Moment moment{1000000, 1, 12 * 60};
     std::unique_ptr<hub::Hub> it;
 
     Place() {
@@ -43,6 +44,7 @@ struct Place {
         clock.iso = [this] { return now; };
         clock.epoch_ms = [this] { return ms; };
         clock.steady = [this] { return steady; };
+        clock.moment = [this] { return moment; };
         it = std::make_unique<hub::Hub>(log_dir, clock);
     }
     // Adds a participant and gives its Authorization header.
@@ -576,4 +578,75 @@ TEST(hub_says_which_session_can_be_woken) {
     CHECK_EQ(p.send(boss, note("a")), 0);
     CHECK_EQ(asks(p, a, "w")["state"], "mail");
     CHECK(!wakeable());  // it works now, and listens again when its turn ends
+}
+
+TEST(hub_recommends_accounts_not_participants) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.add("b");
+    p.add("llama", false, "local");
+    p.lead("boss");
+    // Two sessions of one account: what one reports counts for both. Another one without a label is its own.
+    for (const char* id : {"boss", "a"}) CHECK(p.it->change(id, {{"account", "private label"}}).ok());
+    bool changed = false;
+    const auto window = [&](double used) { return json{{"used_percentage", used}, {"resets_at", p.moment.epoch + 3600}}; };
+    CHECK(p.it->report(a, {{"five_hour", window(80)}}, changed).ok());
+    CHECK(changed);
+    CHECK(p.it->report(a, {{"five_hour", window(80)}}, changed).ok());
+    CHECK(!changed);
+    CHECK(p.it->rule("boss", {{"threshold", 75}}).ok());
+
+    json out;
+    CHECK_EQ(p.it->candidates(a, out).http, 403);
+    CHECK(p.it->candidates(boss, out).ok());
+    const json& list = out["accounts"];
+    CHECK_EQ(list.size(), static_cast<std::size_t>(3));
+    CHECK_EQ(list[0]["participants"][0]["id"], "b");
+    CHECK_EQ(list[0]["state"], "unknown");
+    CHECK_EQ(list[1]["state"], "unlimited");
+    CHECK_EQ(list[2]["state"], "held");
+    CHECK_EQ(list[2]["orchestrates"], true);
+    CHECK_EQ(list[2]["participants"], json::array({{{"id", "a"}, {"wakeable", false}}}));  // not itself
+    CHECK(out.dump().find("private label") == std::string::npos);
+
+    // Strategy and rules are kept, the rule of an account without participants is not.
+    CHECK(p.it->plan({{"strategy", "fill-first"}}).ok());
+    CHECK_EQ(p.it->plan({{"strategy", "x"}}).http, 400);
+    CHECK_EQ(p.it->rule("nobody", {{"threshold", 75}}).http, 404);
+    p.restart();
+    json all = p.it->accounts();
+    CHECK_EQ(all["strategy"], "fill-first");
+    const auto rule_of = [&](const std::string& label) {
+        const json now = p.it->accounts();
+        for (const auto& one : now["accounts"]) {
+            if (one["account"] == label && one["provider"] == "claude") return one["rule"]["threshold"].get<int>();
+        }
+        return 0;
+    };
+    CHECK_EQ(rule_of("private label"), 75);
+    CHECK(p.it->remove("a").ok());
+    CHECK_EQ(rule_of("private label"), 75);
+    // Another label keeps the rule.
+    CHECK(p.it->change("boss", {{"account", "new label"}}).ok());
+    CHECK_EQ(rule_of("new label"), 75);
+    CHECK(p.it->change("boss", {{"account", "private label"}}).ok());
+    CHECK_EQ(rule_of("private label"), 75);
+    CHECK(p.it->remove("boss").ok());
+    p.add("boss");
+    CHECK(p.it->change("boss", {{"account", "private label"}}).ok());
+    CHECK_EQ(rule_of("private label"), 100);
+}
+
+TEST(hub_hears_from_the_waiter_how_the_turn_ended) {
+    Place p;
+    const auto a = p.add("a");
+    json out;
+    const auto state = [&] { return p.it->accounts()["accounts"][0]["state"].get<std::string>(); };
+    CHECK(p.it->wait(a, {{"waiter", "w"}, {"start", true}, {"reached", true}}, out).ok());
+    CHECK_EQ(state(), std::string("full"));
+    CHECK(p.it->wait(a, {{"waiter", "w"}}, out).ok());  // the questions after it say nothing about it
+    CHECK_EQ(state(), std::string("full"));
+    CHECK(p.it->wait(a, {{"waiter", "v"}, {"start", true}, {"reached", false}}, out).ok());
+    CHECK_EQ(state(), std::string("unknown"));
 }
