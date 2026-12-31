@@ -39,6 +39,27 @@ a secret for the hub alone.
   not overwrite each other.
 - The role does not stop work that was handed out before it moved.
 
+## Hand over the role
+
+On the page *Hub*, choose who gets the role next. There are two ways:
+
+- **Hand over**, when the orchestrator still answers. It keeps the role for now, but hands out no new task (`409`), and is
+  woken to look. It lets the running work end or describes it, and gives the role away with its report (`hub_handover`). In
+  one step the role moves, the term counts up and the report is the first message of the next one, which it wakes. You can
+  cancel until then.
+- **Give it at once**, when it does not answer any more or its account is at the limit. It loses the role now, without a
+  report. Both are told.
+
+There are never two: the role is one entry with one term in `config.json`, written in one go, also after a start of
+ai-desktop. A handover that was asked for survives a start too.
+
+So that no work goes out twice, the next one cannot hand out a task before it has read the report, and `hub_me` shows it
+`open_tasks`: what was handed out, to whom, with the beginning of the text, as long as the one that got it has sent no
+`report` with its number as `reply_to`. The last 100, in memory only: after a start of ai-desktop the report and the log
+are what is left. The hub knows nothing of task lists outside it: the tools tell the next one to look at the claims there.
+
+Only you say who gets the role. A session cannot give it to one you did not name, so no text of a stranger can move it.
+
 ## Connect a session
 
 `http://127.0.0.1:<port>/mcp` (port 8080 unless you changed it) is an MCP server over Streamable HTTP. Any client that can
@@ -61,11 +82,12 @@ its own participant: two sessions with the same one are one participant and take
 
 | Tool | What |
 |---|---|
-| `hub_me` | who am I, do I hold the role, its `term`; for the orchestrator also the participants |
+| `hub_me` | who am I, do I hold the role, its `term`; for the orchestrator also the participants, the open tasks and whether it is to hand over |
 | `hub_accounts` | for the orchestrator: which account should get the next work, see "Limits of the accounts" |
 | `hub_inbox` | the unread messages; reading does not remove them |
 | `hub_send` | send one, with the fields of `POST /hub/messages` |
 | `hub_ack` | remove the ones that are dealt with |
+| `hub_handover` | for the orchestrator you asked to: give the role away with a report, see "Hand over the role" |
 
 The rules are those of the routes; a refusal comes back as an error of the tool with its reason. The protocol versions are
 `2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
@@ -88,6 +110,7 @@ of the user.
   after ten minutes. A new session is told of everything unread.
 - At most 20 times in an hour for one participant, so two sessions that keep answering each other come to an end. What
   comes in above that wakes it later.
+- It is also woken, once, when you change something about its role: it gets it, loses it or is to hand it over.
 - One waiter for each participant: every turn starts a new one, and the older one ends.
 - It goes on when ai-desktop is started again or the hub is turned off and on. It ends with its session.
 - After you interrupt a turn that a message started (Esc), nothing waits until the next turn has ended. A session that is
@@ -209,6 +232,7 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 | `GET /hub/accounts` | the strategy and the accounts, the next one first, with labels and rules |
 | `PUT /hub/accounts` | `{"strategy"}`; answers as `GET` |
 | `PUT /hub/participants/<id>/rule` | `{"threshold"?, "order"?, "times"?: [{"days", "from", "to"}]}` for the account of this participant; answers as `GET /hub/accounts` |
+| `PUT /hub/handover` | the same fields: ask the orchestrator to hand over to this one, `null` takes that back |
 | `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?}`; answers `{"id", "secret"}` |
 | `PUT /hub/participants/<id>` | `{"name"?, "account"?, "private_ok"?}` |
 | `POST /hub/participants/<id>/secret` | a new secret; answers `{"id", "secret"}` |
@@ -218,11 +242,12 @@ With the secret of a participant (`Authorization: Bearer <secret>`), never from 
 
 | Route | What |
 |---|---|
-| `GET /hub/me` | who am I, my `role`, the `term`; for the orchestrator also the participants |
+| `GET /hub/me` | who am I, my `role`, the `term`; for the orchestrator also the `participants`, the `open_tasks` and `handover` |
 | `POST /hub/messages` | `{"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}`; answers `{"seq", "repeated"}` |
 | `GET /hub/messages` | up to 50 unread messages, the oldest first; `more` says that there are others |
 | `POST /hub/messages/ack` | `{"seqs": [n, ...]}`: read, do not give them again |
-| `POST /hub/wait` | `{"waiter": "<name of the waiting process>", "start"?, "all"?, "reached"?}`; answers `{"state"}`: `waiting` (ask again in a second), `superseded` (another one waits now) or `mail` with `unread` and `from`. `start` once at the beginning, `all` also for what it was told before; `reached`: the last turn ended at the limit of the account, or did not |
+| `POST /hub/wait` | `{"waiter": "<name of the waiting process>", "start"?, "all"?, "reached"?}`; answers `{"state"}`: `waiting` (ask again in a second), `superseded` (another one waits now), `role` (something about its role changed: `GET /hub/me`) or `mail` with `unread` and `from`. `start` once at the beginning, `all` also for what it was told before; `reached`: the last turn ended at the limit of the account, or did not |
+| `POST /hub/handover` | `{"term", "report", "private"?}`: give the role to the one you named; answers `{"to", "seq", "repeated"}`, also when it is tried again |
 | `POST /hub/report` | `{"five_hour"?, "seven_day"?, "reached"?}`, a window as `{"used_percentage", "resets_at"}` (Unix seconds), for its own account |
 | `GET /hub/candidates` | for the orchestrator (`403` otherwise): the strategy and the accounts, the next one first, without labels and rules |
 | `POST /mcp` | the same as tools, see "Connect a session" |

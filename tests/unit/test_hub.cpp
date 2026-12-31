@@ -526,6 +526,7 @@ TEST(hub_wakes_for_what_the_session_may_read_only) {
     CHECK_EQ(asks(p, a, "w")["state"], "waiting");
     CHECK_EQ(asks(p, boss, "w", true)["state"], "mail");
     p.lead("a");
+    CHECK_EQ(asks(p, a, "w")["state"], "role");  // first that it holds it now
     CHECK_EQ(asks(p, a, "w")["state"], "mail");
 }
 
@@ -649,4 +650,188 @@ TEST(hub_hears_from_the_waiter_how_the_turn_ended) {
     CHECK_EQ(state(), std::string("full"));
     CHECK(p.it->wait(a, {{"waiter", "v"}, {"start", true}, {"reached", false}}, out).ok());
     CHECK_EQ(state(), std::string("unknown"));
+}
+
+namespace {
+
+json task(const std::string& to, std::uint64_t term, const std::string& text = "do it") {
+    return {{"to", to}, {"kind", "task"}, {"text", text}, {"term", term}, {"private", false}};
+}
+
+}  // namespace
+
+TEST(hub_hands_the_role_over_with_a_report) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto next = p.add("next");
+    const auto worker = p.add("worker", false);
+    const auto ask = [&](const json& id, std::uint64_t term) { return p.it->ask_handover({{"participant", id}, {"if_term", term}}).http; };
+    json out;
+    CHECK_EQ(ask("next", p.term()), 409);  // nobody holds it
+    p.lead("boss");
+    const std::uint64_t term = p.term();
+    json first;
+    CHECK_EQ(p.send(boss, task("worker", term, "running work"), &first), 0);
+    CHECK_EQ(p.it->hand_over(boss, {{"term", term}, {"report", "r"}}, out).http, 409);  // the user did not ask
+
+    CHECK_EQ(ask("next", term - 1), 409);
+    CHECK_EQ(ask("boss", term), 400);
+    CHECK_EQ(ask("stranger", term), 404);
+    CHECK_EQ(ask("next", term), 0);
+    // The role stays until the report is there, but nothing new goes out, also after a restart.
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    CHECK_EQ(p.it->overview()["handover"]["to"], "next");
+    CHECK_EQ(p.send(boss, task("worker", term)), 409);
+    CHECK_EQ(p.send(boss, note("worker")), 403);  // private, as ever
+    CHECK_EQ(p.send(next, task("worker", term)), 409);
+    CHECK(p.it->me(boss, out).ok());
+    CHECK_EQ(out["handover"]["to"], "next");
+    CHECK_EQ(out["open_tasks"][0]["seq"], first["seq"]);
+
+    CHECK_EQ(p.it->hand_over(next, {{"term", term}, {"report", "r"}}, out).http, 409);
+    CHECK_EQ(p.it->hand_over(boss, {{"term", term - 1}, {"report", "r"}}, out).http, 409);
+    CHECK_EQ(p.it->hand_over(boss, {{"term", term}, {"report", ""}}, out).http, 400);
+    CHECK_EQ(p.it->hand_over(boss, {{"term", term}}, out).http, 400);
+    CHECK(p.it->hand_over(boss, {{"term", term}, {"report", "worker runs one thing"}}, out).ok());
+    const json seq = out["seq"];
+    CHECK_EQ(out["repeated"], false);
+    CHECK(p.it->hand_over(boss, {{"term", term}, {"report", "worker runs one thing"}}, out).ok());  // the answer got lost
+    CHECK_EQ(out["seq"], seq);
+    CHECK_EQ(out["repeated"], true);
+    CHECK_EQ(p.it->overview()["orchestrator"], "next");
+    CHECK_EQ(p.term(), term + 1);
+    CHECK_EQ(p.send(boss, task("worker", term)), 409);
+    CHECK_EQ(p.send(boss, task("worker", term + 1)), 409);
+
+    // The next one reads the report before it hands out anything, and sees what runs.
+    CHECK_EQ(p.send(next, task("worker", term + 1)), 409);
+    const json box = p.inbox(next);
+    CHECK_EQ(box["messages"].size(), static_cast<std::size_t>(1));
+    CHECK_EQ(box["messages"][0]["kind"], "handover");
+    CHECK_EQ(box["messages"][0]["text"], "worker runs one thing");
+    CHECK(p.it->me(next, out).ok());
+    CHECK_EQ(out["open_tasks"].size(), static_cast<std::size_t>(1));
+    CHECK_EQ(out["open_tasks"][0]["text"], "running work");
+    CHECK_EQ(p.send(next, task("worker", term + 1)), 0);
+    // Only the report of the one that got the task ends it.
+    json report = {{"to", "orchestrator"}, {"kind", "report"}, {"text", "done"}, {"reply_to", first["seq"]}};
+    CHECK_EQ(p.send(boss, report), 0);
+    CHECK(p.it->me(next, out).ok());
+    CHECK_EQ(out["open_tasks"].size(), static_cast<std::size_t>(2));
+    CHECK_EQ(p.send(worker, report), 0);
+    CHECK(p.it->me(next, out).ok());
+    CHECK_EQ(out["open_tasks"].size(), static_cast<std::size_t>(1));
+    CHECK(p.log().find("\"handover_asked\"") != std::string::npos);
+    CHECK_EQ(p.send(next, {{"to", "boss"}, {"kind", "handover"}, {"text", "x"}}), 400);  // no message like others
+}
+
+TEST(hub_handover_ends_with_every_other_change_of_the_role) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto next = p.add("next", false);
+    p.add("third");
+    p.lead("boss");
+    json out;
+    const auto ask = [&](const json& id) { CHECK(p.it->ask_handover({{"participant", id}, {"if_term", p.term()}}).ok()); };
+    const auto pending = [&] { return !p.it->overview()["handover"].is_null(); };
+    ask("next");
+    p.restart();
+    CHECK(pending());
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    // A private report does not go where private messages do not go; the role stays.
+    CHECK_EQ(p.it->hand_over(boss, {{"term", p.term()}, {"report", "r"}}, out).http, 403);
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    ask(nullptr);
+    CHECK(!pending());
+    CHECK_EQ(p.send(boss, task("next", p.term())), 0);
+    ask("third");
+    CHECK(p.it->remove("third").ok());
+    CHECK(!pending());
+    ask("next");
+    p.lead("next");  // at once: the old one does not answer
+    CHECK(!pending());
+    CHECK_EQ(p.send(next, task("boss", p.term())), 0);
+    ask("boss");
+    CHECK(p.it->remove("next").ok());
+    CHECK(!pending());
+    CHECK_EQ(p.it->overview()["orchestrator"], json(nullptr));
+}
+
+TEST(hub_the_role_does_not_move_when_the_report_cannot_be_written_down) {
+    Place p;
+    const auto boss = p.add("boss");
+    p.add("next");
+    p.lead("boss");
+    CHECK(p.it->ask_handover({{"participant", "next"}, {"if_term", p.term()}}).ok());
+    fs::remove_all(p.log_dir);
+    std::ofstream(p.log_dir) << "a file in its place";
+    json out;
+    CHECK_EQ(p.it->hand_over(boss, {{"term", p.term()}, {"report", "r"}}, out).http, 500);
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    CHECK(!p.it->overview()["handover"].is_null());
+}
+
+TEST(hub_a_report_that_was_not_sent_ends_no_task) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    json sent, out;
+    CHECK_EQ(p.send(boss, task("a", p.term()), &sent), 0);
+    fs::remove_all(p.log_dir);
+    std::ofstream(p.log_dir) << "a file in its place";
+    CHECK_EQ(p.send(a, {{"to", "orchestrator"}, {"kind", "report"}, {"text", "done"}, {"reply_to", sent["seq"]}}), 500);
+    CHECK(p.it->me(boss, out).ok());
+    CHECK_EQ(out["open_tasks"].size(), static_cast<std::size_t>(1));
+}
+
+TEST(hub_wakes_who_the_role_is_about) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto next = p.add("next");
+    p.lead("boss");
+    json out;
+    const auto state = [&](const std::string& who, bool all = false) {
+        CHECK(p.it->wait(who, {{"waiter", "w"}, {"start", true}, {"all", all}}, out).ok());
+        return out["state"].get<std::string>();
+    };
+    CHECK_EQ(state(boss), std::string("waiting"));  // nobody was there when it got the role: it looks itself
+    CHECK_EQ(state(next), std::string("waiting"));
+    CHECK(p.it->ask_handover({{"participant", "next"}, {"if_term", p.term()}}).ok());
+    CHECK_EQ(state(boss), std::string("role"));
+    CHECK_EQ(state(boss), std::string("waiting"));  // once
+    CHECK_EQ(state(boss, true), std::string("role"));  // a new session knows of nothing
+    p.steady += hub::kTellAgain;
+    CHECK_EQ(state(boss), std::string("role"));  // it never looked
+    CHECK(p.it->me(boss, out, false).ok());       // the MCP server asks for itself
+    p.steady += hub::kTellAgain;
+    CHECK_EQ(state(boss), std::string("role"));
+    CHECK(p.it->me(boss, out).ok());
+    p.steady += hub::kTellAgain;
+    CHECK_EQ(state(boss, true), std::string("waiting"));
+    CHECK_EQ(state(next), std::string("waiting"));
+    p.restart();  // it is still to hand over
+    CHECK_EQ(state(boss), std::string("role"));
+    CHECK_EQ(state(next), std::string("waiting"));
+    p.lead("next");
+    CHECK_EQ(state(boss), std::string("role"));
+    CHECK_EQ(state(next), std::string("role"));
+}
+
+TEST(hub_shows_the_beginning_of_an_open_task) {
+    Place p;
+    const auto boss = p.add("boss");
+    p.add("a");
+    p.lead("boss");
+    CHECK_EQ(p.send(boss, task("a", p.term(), std::string(hub::kTaskHeadBytes - 1, 'x') + "\u00e4 and more")), 0);
+    json secret = task("a", p.term(), "private one");
+    secret["private"] = true;
+    CHECK_EQ(p.send(boss, secret), 0);
+    json out;
+    CHECK(p.it->me(boss, out).ok());
+    CHECK_EQ(out["open_tasks"][0]["text"], std::string(hub::kTaskHeadBytes - 1, 'x') + "\u2026");
+    CHECK_EQ(out["open_tasks"][1]["text"], "private one");
+    CHECK(p.it->change("boss", {{"private_ok", false}}).ok());
+    CHECK(p.it->me(boss, out).ok());
+    CHECK_EQ(out["open_tasks"][1]["text"], json(nullptr));
 }

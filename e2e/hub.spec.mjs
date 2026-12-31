@@ -183,6 +183,46 @@ for (const scheme of ['light', 'dark']) {
   });
 }
 
+test('the role is handed over with a report, or taken away at once', async ({ page }) => {
+  await open(page);
+  await page.locator('#hub-enabled').check();
+  const a = await add(page, 'a');
+  await add(page, 'b');
+  await give(page, 'a');
+  const pick = page.getByLabel('Orchestrator', { exact: true });
+  const status = page.locator('#hub-status');
+  const pending = page.locator('#hub-handover');
+
+  await pick.selectOption('b');
+  await page.getByRole('button', { name: 'Hand over' }).click();
+  await expect(status).toHaveText('The handover to b is asked for.');
+  await expect(pending).toContainText(/Handover to b since .+: waits for the report of a\./);
+  await expect(pick).toHaveValue('a');
+  await pick.selectOption('b');
+  await expect(page.getByRole('button', { name: 'Hand over' })).toBeDisabled(); // asked for already
+  expect(await violations(page)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Cancel the handover' }).click();
+  await expect(status).toHaveText('No handover any more.');
+  await expect(status).toBeFocused();
+  await expect(pending).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Hand over' }).click();
+  await expect(pending).toBeVisible();
+  const { term } = await overview();
+  const sent = await server.post('/hub/handover', { term, report: EVIL, private: false }, as(a));
+  expect(sent.status, sent.text).toBe(200);
+  await expect(person(page, 'b').getByText('Orchestrator', { exact: true })).toBeVisible(); // without a reload
+  await expect(pending).toHaveCount(0);
+  await expect(page.locator('#hub-messages li').first()).toContainText('handover');
+  await expect(page.locator('#hub-messages .text').first()).toHaveText(EVIL);
+
+  await pick.selectOption('a');
+  await page.getByRole('button', { name: 'Give it at once' }).click();
+  await expect(status).toHaveText('a is the orchestrator now.');
+  await expect(status).toBeFocused();
+});
+
 // --- the accounts ---
 
 const inHours = (hours) => Math.floor(Date.now() / 1000) + hours * 3600;

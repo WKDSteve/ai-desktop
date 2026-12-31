@@ -89,6 +89,7 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"GET", "/hub/wait"},
              {"GET", "/hub/accounts"},
              {"PUT", "/hub/accounts"},
+             {"PUT", "/hub/handover"},
              {"PUT", "/hub/participants/a/rule"},
          }) {
         if (!session::needs_proof(method, path)) {
@@ -114,6 +115,7 @@ TEST(session_names_the_routes_that_want_a_proof) {
              {"POST", "/hub/messages/ack"},
              {"POST", "/hub/wait"},
              {"POST", "/hub/report"},
+             {"POST", "/hub/handover"},
              {"GET", "/hub/candidates"},
              {"POST", "/mcp"},
          }) {

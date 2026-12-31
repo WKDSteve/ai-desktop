@@ -36,10 +36,10 @@ describe("ai-desktop hub-wait", () => {
   }
   const put = (pathname, body) => request(server.port, { method: "PUT", pathname, body, headers: session });
   const say = (text) => server.post("/hub/messages", { to: "worker", kind: "note", text }, bearer(secrets.boss));
-  const wakeable = async () => (await server.get("/hub")).json.participants.find((p) => p.id === "worker").wakeable;
-  async function listening(is = true) {
-    for (const end = Date.now() + 20000; Date.now() < end; await sleep(50)) if ((await wakeable()) === is) return;
-    assert.fail(`the worker is ${is ? "not " : ""}listening`);
+  const wakeable = async (id) => (await server.get("/hub")).json.participants.find((p) => p.id === id).wakeable;
+  async function listening(is = true, id = "worker") {
+    for (const end = Date.now() + 20000; Date.now() < end; await sleep(50)) if ((await wakeable(id)) === is) return;
+    assert.fail(`${id} is ${is ? "not " : ""}listening`);
   }
   async function start() {
     server = await startServer({ configDir: dir });
@@ -128,6 +128,36 @@ describe("ai-desktop hub-wait", () => {
     assert.equal(wrong.code, 1);
     assert.match(wrong.err, /does not know the secret/);
     assert.equal((await hook("not one").done).code, 1);
+  });
+
+  it("wakes the orchestrator when the person asks it to hand over, and the next one with its report", async () => {
+    const role = async () => (await server.get("/hub", session)).json;
+    const put = (pathname, body) => request(server.port, { method: "PUT", pathname, body, headers: session });
+    const { orchestrator: before, term } = await role();
+    assert.equal((await put("/hub/orchestrator", { participant: "boss", if_term: term })).status, 200);
+    await server.get("/hub/me", bearer(secrets.boss)); // it knows of that
+    const boss = hook(secrets.boss);
+    await listening(true, "boss");
+    assert.equal((await put("/hub/handover", { participant: "worker", if_term: term + 1 })).status, 200);
+    const woken = await boss.done;
+    assert.equal(woken.code, 2);
+    assert.match(woken.err, /your role in the hub\. Look with the tool hub_me/);
+    const mine = (await server.get("/hub/me", bearer(secrets.boss))).json;
+    assert.equal(mine.handover.to, "worker");
+    const next = hook(secrets.worker);
+    await listening();
+    const given = await server.post("/hub/handover", { term: mine.term, report: "all quiet", private: false }, bearer(secrets.boss));
+    assert.equal(given.status, 200, given.text);
+    const told = await next.done;
+    assert.equal(told.code, 2);
+    assert.match(told.err, /unread messages? for you, from: boss/);
+    const after = await role();
+    assert.deepEqual([after.orchestrator, after.term, after.handover], ["worker", term + 2, null]);
+    const inbox = (await server.get("/hub/messages", bearer(secrets.worker))).json;
+    assert.equal(inbox.messages.at(-1).kind, "handover");
+    await server.post("/hub/messages/ack", { seqs: inbox.messages.map((m) => m.seq) }, bearer(secrets.worker));
+    await put("/hub/orchestrator", { participant: before, if_term: after.term });
+    for (const id of ["boss", "worker"]) await server.get("/hub/me", bearer(secrets[id]));
   });
 
   it("tells the hub when a turn ended at the limit, and when one worked again", async () => {

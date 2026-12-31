@@ -68,6 +68,8 @@ std::string hub_status_line_json(const std::string& program);
 nlohmann::json hub_limits_of(const nlohmann::json& status);
 std::string hub_limits_line(const nlohmann::json& limits);
 // What a woken session is told: who wrote and how many, never a text of theirs. `from` holds ids of the hub.
+// What it is told when the person changed something about its role.
+std::string hub_role_notice();
 std::string hub_notice(std::size_t unread, const std::vector<std::string>& from);
 std::string version_text(const std::string& version);
 

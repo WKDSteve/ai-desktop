@@ -499,6 +499,10 @@ int do_hub_wait() {
                 const json answer = json::parse(res->body, nullptr, false);
                 const std::string state = answer.is_object() ? answer.value("state", "") : "";
                 if (state == "superseded") return kExitOk;
+                if (state == "role") {
+                    std::cerr << hub_role_notice();
+                    return kExitWake;
+                }
                 if (state == "mail") {
                     std::cerr << hub_notice(answer.value("unread", std::size_t{0}),
                                             answer.value("from", std::vector<std::string>{}));

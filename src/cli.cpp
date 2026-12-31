@@ -234,6 +234,11 @@ std::string hub_limits_line(const nlohmann::json& limits) {
     return line;
 }
 
+std::string hub_role_notice() {
+    return "The user of ai-desktop changed something about your role in the hub. Look with the tool hub_me: whether you "
+           "are the orchestrator now, are not any more, or are asked to hand the role over.\n";
+}
+
 std::string hub_notice(std::size_t unread, const std::vector<std::string>& from) {
     std::string names;
     for (const auto& id : from) names += (names.empty() ? "" : ", ") + id;

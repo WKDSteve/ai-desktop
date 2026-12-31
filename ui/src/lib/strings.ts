@@ -268,6 +268,15 @@ export const STRINGS = {
   hub_role_give: ['Rolle vergeben', 'Give the role'],
   hub_role_given: ['{id} ist jetzt der Orchestrator.', '{id} is the orchestrator now.'],
   hub_role_taken: ['Niemand hat die Rolle.', 'Nobody holds the role.'],
+  hub_role_now: ['Sofort vergeben', 'Give it at once'],
+  hub_handover: ['Übergeben', 'Hand over'],
+  hub_handover_hint: [
+    'Übergeben: Der bisherige Orchestrator verteilt nichts Neues mehr und gibt die Rolle mit einem Bericht ab. Sofort vergeben: Er verliert sie jetzt, ohne Bericht, etwa wenn er nicht mehr antwortet.',
+    'Hand over: the orchestrator hands out nothing new and gives the role away with a report. Give it at once: it loses the role now, without a report, for example when it does not answer any more.'],
+  hub_handover_asked: ['Die Übergabe an {id} ist angefragt.', 'The handover to {id} is asked for.'],
+  hub_handover_off: ['Keine Übergabe mehr.', 'No handover any more.'],
+  hub_handover_waits: ['Übergabe an {to} seit {t}: wartet auf den Bericht von {from}.', 'Handover to {to} since {t}: waits for the report of {from}.'],
+  hub_handover_cancel: ['Übergabe abbrechen', 'Cancel the handover'],
   hub_role_stale: [
     'Die Rolle hat inzwischen gewechselt, nichts geändert. Sieh nach, wer sie hat.',
     'The role changed meanwhile, nothing was changed. Look who holds it.'],
@@ -371,6 +380,7 @@ export const STRINGS = {
   hub_k_answer: ['Antwort', 'answer'],
   hub_k_blocked: ['blockiert', 'blocked'],
   hub_k_note: ['Notiz', 'note'],
+  hub_k_handover: ['Übergabe', 'handover'],
   // the options
   o_jobs: ['Aufträge', 'Jobs'],
   o_schedule: ['Zeitplan', 'Schedule'],

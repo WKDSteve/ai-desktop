@@ -174,6 +174,32 @@ describe("the hub", () => {
     assert.equal((await request(server.port, { method: "DELETE", pathname: "/hub/participants/limited", headers: session })).status, 204);
   });
 
+  it("lets only the person ask for a handover, and only the orchestrator do it", async () => {
+    await add("old", { private_ok: true });
+    await add("new", { private_ok: true });
+    await lead("old");
+    const { term } = (await server.get("/hub", session)).json;
+    const wish = { participant: "new", if_term: term };
+    for (const headers of [NO_AUTH, {}, bearer(secrets.old)]) {
+      assert.equal((await server.put("/hub/handover", wish, headers)).status, 401);
+    }
+    const asked = await put("/hub/handover", wish);
+    assert.deepEqual([asked.status, asked.json.orchestrator, asked.json.handover.to], [200, "old", "new"]);
+    const report = { term, report: "what runs" };
+    assert.equal((await server.post("/hub/handover", report, NO_AUTH)).status, 401);
+    assert.equal((await server.post("/hub/handover", report, bearer(secrets.new))).status, 409);
+    assert.equal((await server.post("/hub/handover", report, { ...bearer(secrets.old), Origin: "http://x" })).status, 403);
+    // Two at the same time: the role moves once.
+    const both = await Promise.all([1, 2].map(() => server.post("/hub/handover", report, bearer(secrets.old))));
+    assert.deepEqual(both.map((one) => one.status), [200, 200]);
+    assert.deepEqual(both.map((one) => one.json.repeated).sort(), [false, true]);
+    const after = (await server.get("/hub", session)).json;
+    assert.deepEqual([after.orchestrator, after.term, after.handover], ["new", term + 1, null]);
+    for (const id of ["old", "new"]) {
+      assert.equal((await request(server.port, { method: "DELETE", pathname: `/hub/participants/${id}`, headers: session })).status, 204);
+    }
+  });
+
   it("checks form and size", async () => {
     const auth = bearer(secrets.first);
     assert.equal((await server.post("/hub/messages", "{", auth)).status, 400);

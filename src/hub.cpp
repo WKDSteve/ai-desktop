@@ -148,7 +148,17 @@ std::string sha256_hex(const std::string& bytes) {
     return hex;
 }
 
-Hub::Hub(fs::path log_dir, Clock clock) : log_dir_(std::move(log_dir)), clock_(std::move(clock)) {}
+Hub::Hub(fs::path log_dir, Clock clock) : log_dir_(std::move(log_dir)), clock_(std::move(clock)) {
+    // The session was told of it before the restart, if at all: once more.
+    if (const State state = load(); !state.handover.empty()) live(state.orchestrator).role_news = true;
+}
+
+void Hub::State::give(const std::string& id) {
+    orchestrator = id;
+    ++term;
+    handover.clear();
+    handover_since.clear();
+}
 
 const Hub::Participant* Hub::State::find(const std::string& id) const {
     const auto it = std::find_if(participants.begin(), participants.end(), [&](const Participant& p) { return p.id == id; });
@@ -191,6 +201,11 @@ Hub::State Hub::read(const json& document) {
     }
     const std::string holder = text_of(doc, "orchestrator");
     if (state.find(holder)) state.orchestrator = holder;
+    const std::string next = text_of(doc, "handover");
+    if (!state.orchestrator.empty() && next != holder && state.find(next)) {
+        state.handover = next;
+        state.handover_since = text_of(doc, "handover_since");
+    }
     return state;
 }
 
@@ -224,6 +239,8 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
                            {"log_text", state.log_text},
                            {"orchestrator", state.orchestrator},
                            {"term", state.term},
+                           {"handover", state.handover},
+                           {"handover_since", state.handover_since},
                            {"strategy", state.strategy},
                            {"rules", std::move(rules)},
                            {"participants", std::move(list)}};
@@ -240,6 +257,19 @@ Hub::Live& Hub::live(const std::string& id) {
 bool Hub::wakeable(const std::string& id) const {
     const auto it = live_.find(id);
     return it != live_.end() && it->second->listens && clock_.steady() - it->second->asked < kWaiterGone;
+}
+
+// A session that never asked looks by itself when it starts.
+void Hub::tell_role(const std::string& id) {
+    const auto it = live_.find(id);
+    if (it == live_.end() || it->second->last_seen.empty()) return;
+    it->second->role_news = true;
+    it->second->role_told = false;
+}
+
+json Hub::handover_json(const State& state) {
+    if (state.handover.empty()) return nullptr;
+    return {{"to", state.handover}, {"since", state.handover_since}};
 }
 
 // Appends one line to the log of this month. Returns "" or why it could not.
@@ -284,6 +314,7 @@ json Hub::overview() {
     }
     return {{"enabled", state.enabled},
             {"log_text", state.log_text},
+            {"handover", handover_json(state)},
             {"log_error", log_error_},
             {"orchestrator", state.orchestrator.empty() ? json(nullptr) : json(state.orchestrator)},
             {"term", state.term},
@@ -489,41 +520,52 @@ Status Hub::renew(const std::string& id, std::string& secret) {
 
 Status Hub::remove(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
+    std::string waits;
     std::uint64_t term = 0;
     const auto st = store([&](State& state) -> Status {
         const auto it = std::find_if(state.participants.begin(), state.participants.end(),
                                      [&](const Participant& p) { return p.id == id; });
         if (it == state.participants.end()) return unknown(id);
         state.participants.erase(it);
-        if (state.orchestrator == id) {
-            state.orchestrator.clear();
-            ++state.term;
+        if (state.orchestrator == id) state.give("");
+        if (state.handover == id) {
+            state.handover.clear();
+            state.handover_since.clear();
+            waits = state.orchestrator;  // for nobody any more
         }
         term = state.term;
         return {};
     });
     if (!st.ok()) return st;
+    tell_role(waits);
     std::size_t unread = 0;
     if (const auto it = live_.find(id); it != live_.end()) {
         unread = it->second->box.size();
         live_.erase(it);
     }
+    tasks_.erase(std::remove_if(tasks_.begin(), tasks_.end(), [&](const Task& t) { return t.to == id; }), tasks_.end());
     numbers_.erase(id);  // another one of this id is another account
     log_or_say({{"event", "participant_removed"}, {"id", id}, {"unread", unread}, {"term", term}});
     return {};
 }
 
-Status Hub::assign(const json& body) {
+// Whom, "" for nobody, and the term the person saw.
+static Status take_role(const json& body, std::string& id, std::uint64_t& if_term) {
     if (const auto st = only(body, {"participant", "if_term"}); !st.ok()) return st;
     const auto wanted = body.find("participant");
     if (wanted == body.end() || !(wanted->is_string() || wanted->is_null())) {
         return {400, "'participant' must be an id, or null for nobody"};
     }
     if (!body.contains("if_term")) return {400, "'if_term' is missing: the term the role had when you looked"};
-    std::uint64_t if_term = 0;
     if (const auto st = take_number(body, "if_term", if_term); !st.ok()) return st;
-    const std::string id = wanted->is_null() ? "" : wanted->get<std::string>();
+    id = wanted->is_null() ? "" : wanted->get<std::string>();
+    return {};
+}
 
+Status Hub::assign(const json& body) {
+    std::string id;
+    std::uint64_t if_term = 0;
+    if (const auto st = take_role(body, id, if_term); !st.ok()) return st;
     std::lock_guard<std::mutex> lock(mutex_);
     std::string before;
     std::uint64_t term = 0;
@@ -532,11 +574,36 @@ Status Hub::assign(const json& body) {
         if (!id.empty() && !state.find(id)) return unknown(id);
         before = state.orchestrator;
         // Also when the same participant gets it again: what it sent under the old term is over.
-        state.orchestrator = id;
-        term = ++state.term;
+        state.give(id);
+        term = state.term;
         return {};
     });
-    if (st.ok()) log_or_say({{"event", "role"}, {"from", before}, {"to", id}, {"term", term}});
+    if (!st.ok()) return st;
+    tell_role(before);
+    tell_role(id);
+    log_or_say({{"event", "role"}, {"from", before}, {"to", id}, {"term", term}});
+    return st;
+}
+
+Status Hub::ask_handover(const json& body) {
+    std::string id;
+    std::uint64_t if_term = 0;
+    if (const auto st = take_role(body, id, if_term); !st.ok()) return st;
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::string holder;
+    const auto st = store([&](State& state) -> Status {
+        if (state.term != if_term) return {409, "the role changed meanwhile; look again who holds it"};
+        if (!id.empty() && !state.find(id)) return unknown(id);
+        if (state.orchestrator.empty()) return {409, "nobody holds the role: give it instead"};
+        if (id == state.orchestrator) return {400, "'" + id + "' holds the role already"};
+        holder = state.orchestrator;
+        state.handover = id;
+        state.handover_since = id.empty() ? "" : clock_.iso();
+        return {};
+    });
+    if (!st.ok()) return st;
+    tell_role(holder);
+    log_or_say({{"event", "handover_asked"}, {"from", holder}, {"to", id}, {"term", if_term}});
     return st;
 }
 
@@ -559,7 +626,7 @@ Status Hub::enter(const std::string& authorization, State& state, Participant& w
     return {};
 }
 
-Status Hub::me(const std::string& authorization, json& out) {
+Status Hub::me(const std::string& authorization, json& out, bool looked) {
     std::lock_guard<std::mutex> lock(mutex_);
     State state;
     Participant who;
@@ -587,8 +654,35 @@ Status Hub::me(const std::string& authorization, json& out) {
            {"role", holds ? kOrchestrator : "participant"},
            {"term", state.term},
            {"orchestrator", state.orchestrator.empty() ? json(nullptr) : json(state.orchestrator)}};
-    if (holds) out["participants"] = std::move(others);
+    if (holds) {
+        json open = json::array();
+        for (const auto& t : tasks_) {
+            const bool hidden = t.is_private && !who.private_ok;
+            open.push_back({{"seq", t.seq}, {"to", t.to}, {"term", t.term}, {"created", t.created}, {"text", hidden ? json(nullptr) : json(t.head)}});
+        }
+        out["participants"] = std::move(others);
+        out["open_tasks"] = std::move(open);
+        out["handover"] = handover_json(state);
+    }
+    if (looked) live(who.id).role_news = false;
     return {};
+}
+
+static Status check_text(const std::string& field, const std::string& text) {
+    if (text.empty()) return {400, "'" + field + "' is missing"};
+    if (text.size() > kMaxTextBytes) {
+        return {413, "'" + field + "' is longer than " + std::to_string(kMaxTextBytes / 1024) + " KiB"};
+    }
+    if (const std::string why = jobs::text_error(text, true); !why.empty()) return {400, "'" + field + "' " + why};
+    return {};
+}
+
+// The beginning of a text, never half a character.
+static std::string head_of(const std::string& text) {
+    if (text.size() <= kTaskHeadBytes) return text;
+    std::size_t end = kTaskHeadBytes;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+    return text.substr(0, end) + "\u2026";
 }
 
 json Hub::message_json(const Message& m) {
@@ -622,11 +716,7 @@ Status Hub::send(const std::string& authorization, const json& body, json& out) 
     m.kind = text_of(body, "kind");
     m.text = text_of(body, "text");
     if (!one_of(kKinds, m.kind)) return {400, "'kind' must be one of " + names(kKinds)};
-    if (m.text.empty()) return {400, "'text' is missing"};
-    if (m.text.size() > kMaxTextBytes) {
-        return {413, "'text' is longer than " + std::to_string(kMaxTextBytes / 1024) + " KiB"};
-    }
-    if (const std::string why = jobs::text_error(m.text, true); !why.empty()) return {400, "'text' " + why};
+    if (const auto st = check_text("text", m.text); !st.ok()) return st;
     if (const auto st = take_bool(body, "private", m.is_private); !st.ok()) return st;
     if (const auto st = take_number(body, "reply_to", m.reply_to); !st.ok()) return st;
     std::uint64_t term = 0;
@@ -656,6 +746,17 @@ Status Hub::send(const std::string& authorization, const json& body, json& out) 
     if (m.kind == "task" && !body.contains("term")) {
         return {400, "a task names the 'term' in which you hold the role (GET /hub/me)"};
     }
+    if (m.kind == "task") {
+        if (!state.handover.empty()) {
+            return {409, "you are asked to hand over the role to '" + state.handover + "': no new tasks (hub_handover)"};
+        }
+        // The one before it said what runs already: without that the same work goes out twice.
+        for (const auto& first : mine.box) {
+            if (first.kind == kHandover && !first.looked && (who.private_ok || !first.is_private)) {
+                return {409, "read the report of the orchestrator before you first (hub_inbox)"};
+            }
+        }
+    }
     if (holds) m.term = state.term;
 
     const bool to_role = m.to == kOrchestrator;
@@ -670,6 +771,28 @@ Status Hub::send(const std::string& authorization, const json& body, json& out) 
     std::deque<Message>& box = to_role ? role_box_ : live(receiver->id).box;
     if (box.size() >= kMaxWaiting) return {429, "the box of the receiver is full; it has not read its messages"};
 
+    const bool task = m.kind == "task";
+    const std::uint64_t reported = m.kind == "report" ? m.reply_to : 0;
+    Task open{0, m.term, m.to, clock_.iso(), head_of(m.text), m.is_private};
+    std::uint64_t seq = 0;
+    if (const auto st = post(std::move(m), box, to_role ? &state.orchestrator : nullptr, state.log_text, seq); !st.ok()) return st;
+    if (task) {
+        open.seq = seq;
+        tasks_.push_back(std::move(open));
+        if (tasks_.size() > kMaxOpenTasks) tasks_.pop_front();
+    }
+    tasks_.erase(std::remove_if(tasks_.begin(), tasks_.end(),
+                                [&](const Task& t) { return t.seq == reported && t.to == who.id; }),
+                 tasks_.end());
+    if (!client_id.empty()) {
+        mine.sent.push_back({client_id, fingerprint, seq});
+        if (mine.sent.size() > kMaxRemembered) mine.sent.pop_front();
+    }
+    out = {{"seq", seq}, {"repeated", false}};
+    return {};
+}
+
+Status Hub::post(Message m, std::deque<Message>& box, const std::string* receiver, bool log_text, std::uint64_t& seq) {
     m.created = clock_.iso();
     m.seq = std::max<std::uint64_t>(last_seq_ + 1, static_cast<std::uint64_t>(std::max<std::int64_t>(clock_.epoch_ms(), 1)));
 
@@ -677,22 +800,77 @@ Status Hub::send(const std::string& authorization, const json& body, json& out) 
     json line = {{"event", "message"}, {"seq", m.seq},     {"from", m.from},          {"to", m.to},
                  {"kind", m.kind},     {"term", m.term},   {"private", m.is_private}, {"bytes", m.text.size()},
                  {"reply_to", m.reply_to}};
-    if (to_role) line["receiver"] = state.orchestrator;
-    if (state.log_text) line["text"] = m.text;
+    if (receiver) line["receiver"] = *receiver;
+    if (log_text) line["text"] = m.text;
     log_error_ = log(std::move(line));
     if (!log_error_.empty()) return {500, log_error_ + "; the message was not sent"};
 
-    last_seq_ = m.seq;
-    if (!client_id.empty()) {
-        mine.sent.push_back({client_id, fingerprint, m.seq});
-        if (mine.sent.size() > kMaxRemembered) mine.sent.pop_front();
-    }
-    out = {{"seq", m.seq}, {"repeated", false}};
+    seq = last_seq_ = m.seq;
     recent_.push_back(m);
-    if (!state.log_text) recent_.back().text.clear();
+    if (!log_text) recent_.back().text.clear();
     if (recent_.size() > kMaxRecent) recent_.pop_front();
     box.push_back(std::move(m));
     return {};
+}
+
+Status Hub::hand_over(const std::string& authorization, const json& body, json& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    State state;
+    Participant who;
+    if (const auto st = enter(authorization, state, who); !st.ok()) return st;
+    if (const auto st = only(body, {"term", "report", "private"}); !st.ok()) return st;
+    Message m;
+    m.from = who.id;
+    m.provider = who.provider;
+    m.kind = kHandover;
+    if (!body.contains("term")) return {400, "'term' is missing: the one in which you hold the role (hub_me)"};
+    if (const auto st = take_number(body, "term", m.term); !st.ok()) return st;
+    if (const auto it = body.find("report"); it == body.end() || !it->is_string()) return {400, "'report' must be a string"};
+    m.text = text_of(body, "report");
+    if (const auto st = check_text("report", m.text); !st.ok()) return st;
+    if (const auto st = take_bool(body, "private", m.is_private); !st.ok()) return st;
+
+    const auto answer = [&](const Message& done, bool repeated) -> Status {
+        out = {{"to", done.to}, {"seq", done.seq}, {"repeated", repeated},
+               {"notice", "You do not hold the role any more. Hand out nothing, finish what you do yourself, and rest."}};
+        return {};
+    };
+    // The answer got lost: it is done.
+    if (handed_.seq != 0 && handed_.from == who.id && handed_.term == m.term) return answer(handed_, true);
+    if (state.orchestrator != who.id || state.term != m.term) {
+        return {409, "you do not hold the role of the orchestrator in this term any more"};
+    }
+    if (state.handover.empty()) return {409, "the user did not ask for a handover: only the user says who gets the role"};
+    const Participant* next = state.find(state.handover);
+    if (m.is_private && !next->private_ok) {
+        return {403, "a private report does not go to '" + next->id + "'; send \"private\": false when nothing in it is "
+                     "private, or ask the user to allow it in the dashboard"};
+    }
+    m.to = next->id;
+    std::deque<Message>& box = live(m.to).box;
+    if (box.size() >= kMaxWaiting) return {429, "the box of the receiver is full; it has not read its messages"};
+
+    // The report first: a role without it would be a handover nobody can take up. It stays when the role does not move.
+    if (const auto st = post(m, box, nullptr, state.log_text, m.seq); !st.ok()) return st;
+    std::uint64_t term = 0;
+    const auto st = store([&](State& now) -> Status {
+        // Another program may have written the file since.
+        if (now.orchestrator != who.id || now.term != m.term || now.handover != m.to) {
+            return {409, "the role changed meanwhile; look again with hub_me"};
+        }
+        now.give(m.to);
+        term = now.term;
+        return {};
+    });
+    if (!st.ok()) {
+        box.pop_back();
+        return st;
+    }
+    handed_ = m;
+    handed_.text.clear();
+    live(who.id).role_news = false;  // it did it itself
+    log_or_say({{"event", "role"}, {"from", who.id}, {"to", m.to}, {"term", term}, {"handover", m.seq}});
+    return answer(handed_, false);
 }
 
 Status Hub::inbox(const std::string& authorization, json& out) {
@@ -729,6 +907,8 @@ Status Hub::inbox(const std::string& authorization, json& out) {
            {"more", all.size() > kMaxInbox},
            {"withheld", withheld},
            {"messages", std::move(list)}};
+    if (holds) out["handover"] = handover_json(state);
+    live(who.id).role_news = false;
     return {};
 }
 
@@ -802,6 +982,14 @@ Status Hub::wait(const std::string& authorization, const json& body, json& out) 
     };
     look(mine.box);
     if (state.orchestrator == who.id) look(role_box_);
+    // What the person says about the role comes before the messages: it may change what to do with them.
+    if (mine.role_news && (all || !mine.role_told || now - mine.role_told_at >= kTellAgain) && mine.wakes.allow(now)) {
+        mine.role_told = true;
+        mine.role_told_at = now;
+        mine.listens = false;
+        out = {{"state", "role"}};
+        return {};
+    }
     if (!news || !mine.wakes.allow(now)) return {};
     std::vector<std::string> from;
     for (Message* m : unread) {

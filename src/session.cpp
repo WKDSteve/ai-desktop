@@ -142,7 +142,8 @@ bool needs_proof(const std::string& method, const std::string& path) {
         // anything else below /hub is the person's.
         const bool of_participant = (method == "GET" && (path == "/hub/me" || path == "/hub/messages" || path == "/hub/candidates")) ||
                                     (method == "POST" && (path == "/hub/messages" || path == "/hub/messages/ack" ||
-                                                          path == "/hub/wait" || path == "/hub/report"));
+                                                          path == "/hub/wait" || path == "/hub/report" ||
+                                                          path == "/hub/handover"));
         return !of_participant;
     }
     if (under(path, "/usage")) {

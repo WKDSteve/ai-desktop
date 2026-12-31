@@ -71,7 +71,7 @@ describe("the hub over MCP", () => {
     assert.deepEqual([note.status, note.text], [202, ""]);
     assert.deepEqual((await legacy("worker", "ping")).json, { jsonrpc: "2.0", id: "a", result: {} });
     const list = (await legacy("worker", "tools/list")).json.result;
-    assert.deepEqual(list.tools.map((t) => t.name), ["hub_me", "hub_accounts", "hub_inbox", "hub_send", "hub_ack"]);
+    assert.deepEqual(list.tools.map((t) => t.name), ["hub_me", "hub_accounts", "hub_inbox", "hub_send", "hub_ack", "hub_handover"]);
     assert.ok(!("resultType" in list));
     const unknown = await legacy("worker", "resources/list");
     assert.deepEqual([unknown.status, unknown.json.error.code], [200, -32601]);

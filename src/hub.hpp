@@ -26,6 +26,8 @@
 // - who may send to whom: a participant writes to the orchestrator only, the orchestrator to every participant;
 // - who may hand out work: a message of the kind "task" needs the role and its current term, so a session that lost the
 //   role (and does not know it yet) is refused;
+// - that the role changes hands once: only the person says to whom, and the one that holds it gives it away with its
+//   report, or the person takes it away at once; every change counts the term up, in one write of the config;
 // - what is private: a message counts as private unless its sender says otherwise, and is given only to a participant the
 //   person allowed that;
 // - that it starts nothing: no message makes ai-desktop run anything.
@@ -57,6 +59,11 @@ constexpr std::chrono::minutes kTellAgain{10};
 // The waiter of a session asks every second; one that has not asked for this long is gone.
 constexpr std::chrono::seconds kWaiterGone{30};
 constexpr std::size_t kMaxWaiterBytes = 64;
+// Tasks nobody reported on yet, and how much of the text of one the next orchestrator sees.
+constexpr std::size_t kMaxOpenTasks = 100;
+constexpr std::size_t kTaskHeadBytes = 200;
+// What a session gives when it hands over the role; no kind a participant can send.
+constexpr const char* kHandover = "handover";
 
 // The name of the role as an address: whoever holds it reads the message, also when it changes hands in between.
 constexpr const char* kOrchestrator = "orchestrator";
@@ -97,6 +104,9 @@ public:
     config::Status remove(const std::string& id);
     // {"participant": "<id>" | null, "if_term": n}: 409 when the role changed since the person looked.
     config::Status assign(const nlohmann::json& body);
+    // {"participant": "<id>" | null, "if_term": n}: asks the one that holds the role to hand it over to this one, or takes
+    // that back. The role stays where it is until it did (hand_over), but it hands out no new task.
+    config::Status ask_handover(const nlohmann::json& body);
 
     // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
     // provider and account label share an account; one without a label is an account of its own.
@@ -108,7 +118,8 @@ public:
 
     // --- a participant (its secret, as "Bearer <hex>") ---
 
-    config::Status me(const std::string& authorization, nlohmann::json& out);
+    // `looked`: false when the session does not see the answer, so what changed about its role is still news to it.
+    config::Status me(const std::string& authorization, nlohmann::json& out, bool looked = true);
     // {"to", "kind", "text", "private"?, "reply_to"?, "client_id"?, "term"?}
     config::Status send(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
     config::Status inbox(const std::string& authorization, nlohmann::json& out);
@@ -116,11 +127,14 @@ public:
     config::Status acknowledge(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
     // Whether there is something to wake the session for. {"waiter": "<id of the waiting process>", "start"?: bool,
     // "all"?: bool, "reached"?: bool}; `start` makes it the one waiter of the participant, `all` counts also what was told
-    // before (a new session knows of nothing). Answers {"state": "waiting" | "superseded" | "mail", "unread"?, "from"?}: who wrote and
-    // how many, never a text. `reached`: how the last turn ended, at the limit of the account or not.
+    // before (a new session knows of nothing). Answers {"state": "waiting" | "superseded" | "mail" | "role", "unread"?, "from"?}: who wrote and
+    // how many, never a text; "role": the person changed something about its role (me). `reached`: how the last turn ended, at the limit of the account or not.
     config::Status wait(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
     // The numbers of its own account (limits::report); `changed`: whether they differ from what was known.
     config::Status report(const std::string& authorization, const nlohmann::json& body, bool& changed);
+    // {"term": n, "report": "...", "private"?: bool}: gives the role to the one the person named, with the report as its
+    // first message. Tried again with the same term it answers as the first time.
+    config::Status hand_over(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
     // For the orchestrator only: which participants should get the next work. Without the labels of the accounts.
     config::Status candidates(const std::string& authorization, nlohmann::json& out);
 
@@ -139,6 +153,9 @@ private:
         bool log_text = true;
         std::string orchestrator;  // "" = nobody
         std::uint64_t term = 0;    // counts every change of the role
+        std::string handover;      // to whom the orchestrator is asked to hand over; "" = it is not
+        std::string handover_since;
+        void give(const std::string& id);  // the one way the role changes hands
         std::vector<Participant> participants;
         std::string strategy = limits::kDefaultStrategy;
         std::map<std::string, limits::Rule> rules;  // by the key of the account
@@ -166,6 +183,14 @@ private:
         std::string fingerprint;
         std::uint64_t seq = 0;
     };
+    struct Task {
+        std::uint64_t seq = 0;
+        std::uint64_t term = 0;
+        std::string to;
+        std::string created;
+        std::string head;
+        bool is_private = true;
+    };
     // What is known of a participant while ai-desktop runs.
     struct Live {
         std::deque<Message> box;
@@ -176,6 +201,10 @@ private:
         bool listens = false;
         std::chrono::steady_clock::time_point asked{};
         jobs::RateLimiter wakes{kMaxWakes, std::chrono::hours(1)};
+        // The person changed something about its role, and the session has not looked since (me, inbox).
+        bool role_news = false;
+        bool role_told = false;
+        std::chrono::steady_clock::time_point role_told_at{};
     };
 
     static State read(const nlohmann::json& document);
@@ -189,6 +218,10 @@ private:
     config::Status enter(const std::string& authorization, State& state, Participant& who);
     Live& live(const std::string& id);
     bool wakeable(const std::string& id) const;
+    void tell_role(const std::string& id);
+    static nlohmann::json handover_json(const State& state);
+    // Writes the message down and puts it into the box; `receiver`: who holds the role, for one to the role.
+    config::Status post(Message m, std::deque<Message>& box, const std::string* receiver, bool log_text, std::uint64_t& seq);
     std::string log(nlohmann::json line);
     void log_or_say(nlohmann::json line);
 
@@ -199,6 +232,8 @@ private:
     std::map<std::string, limits::Numbers> numbers_;  // by the key of the account
     std::deque<Message> role_box_;  // what was sent to the role, whoever holds it
     std::deque<Message> recent_;
+    std::deque<Task> tasks_;  // handed out, not reported on
+    Message handed_;          // the last handover, for one that is tried again
     std::uint64_t last_seq_ = 0;
     std::string log_error_;
 };

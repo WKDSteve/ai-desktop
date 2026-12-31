@@ -43,10 +43,25 @@
     if (made) form = { id: '', provider, name: '', account: '', private_ok: false };
     await toSecret(made);
   }
-  async function assign(event: SubmitEvent): Promise<void> {
+  // With somebody there to report, the role is handed over; else it is given.
+  const canHandOver = $derived(holder !== '' && choice !== '');
+  async function giveRole(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    await hub.assign(choice);
-    picked = null;
+    const given = choice;
+    await (canHandOver ? hub.askHandover(given) : hub.assign(given));
+    if (picked === given) picked = null; // else another one was picked meanwhile
+  }
+  async function assignNow(): Promise<void> {
+    const given = choice;
+    await hub.assign(given);
+    if (picked === given) picked = null;
+    await tick();
+    statusLine?.focus(); // its button is gone
+  }
+  async function cancelHandover(): Promise<void> {
+    await hub.askHandover(null);
+    await tick();
+    statusLine?.focus();
   }
   async function done(): Promise<void> {
     hub.secret = null;
@@ -108,7 +123,7 @@
     {/if}
 
     <h2 id="hub-role-title">{t('hub_role')}</h2>
-    <form class="actions" id="hub-role" aria-labelledby="hub-role-title" onsubmit={(e) => void assign(e)}>
+    <form class="actions" id="hub-role" aria-labelledby="hub-role-title" onsubmit={(e) => void giveRole(e)}>
       <div class="field">
         <label for="hub-role-pick">{t('hub_role_label')}</label>
         <select id="hub-role-pick" name="participant" value={choice} onchange={(e) => (picked = e.currentTarget.value)}>
@@ -116,8 +131,20 @@
           {#each data.participants as one (one.id)}<option value={one.id} translate="no">{one.id}</option>{/each}
         </select>
       </div>
-      <button class="btn" disabled={choice === holder}>{t('hub_role_give')}</button>
+      <button class="btn" disabled={choice === holder || choice === data.handover?.to}>{t(canHandOver && choice !== holder ? 'hub_handover' : 'hub_role_give')}</button>
+      {#if canHandOver && choice !== holder}
+        <button type="button" class="btn" onclick={() => void assignNow()}>{t('hub_role_now')}</button>
+      {/if}
     </form>
+    {#if canHandOver && choice !== holder}<p class="line muted">{t('hub_handover_hint')}</p>{/if}
+    {#if data.handover}
+      <div class="box" id="hub-handover">
+        <p class="foreign">
+          <Words text="hub_handover_waits" values={{ to: data.handover.to, t: formatTs(data.handover.since), from: holder }} />
+        </p>
+        <button type="button" class="btn" onclick={() => void cancelHandover()}>{t('hub_handover_cancel')}</button>
+      </div>
+    {/if}
     {#if !holder && data.waiting_for_orchestrator}
       <p class="line tone-warn">{t('hub_role_waiting', { n: formatInt(data.waiting_for_orchestrator) })}</p>
     {/if}

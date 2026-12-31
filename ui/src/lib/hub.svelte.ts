@@ -10,6 +10,8 @@ interface Overview {
   log_error: string;
   orchestrator: string | null;
   term: number;
+  /** The one that holds the role is asked to give it to this one. */
+  handover: { to: string; since: string } | null;
   waiting_for_orchestrator: number;
   participants: Participant[];
 }
@@ -62,7 +64,7 @@ class Hub {
       answer = await call<T>(method, '/hub' + path, body);
       this.status = note(done, 'ok');
     } catch (err) {
-      const stale = path === '/orchestrator' && err instanceof CallError && err.http === 409;
+      const stale = (path === '/orchestrator' || path === '/handover') && err instanceof CallError && err.http === 409;
       this.status = note(stale ? t('hub_role_stale') : t('error') + errorText(err), 'bad');
     }
     await this.load();
@@ -85,6 +87,11 @@ class Hub {
   async assign(id: string): Promise<void> {
     const body = { participant: id || null, if_term: this.data?.term ?? 0 };
     await this.#change('PUT', '/orchestrator', body, id ? t('hub_role_given', { id }) : t('hub_role_taken'));
+  }
+  /** Asks the orchestrator to give the role to `id` with its report; null takes that back. */
+  async askHandover(id: string | null): Promise<void> {
+    const body = { participant: id, if_term: this.data?.term ?? 0 };
+    await this.#change('PUT', '/handover', body, id ? t('hub_handover_asked', { id }) : t('hub_handover_off'));
   }
   /** Resolves to whether there is a secret to show. */
   async add(body: object): Promise<boolean> {
