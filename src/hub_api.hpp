@@ -7,9 +7,10 @@
 
 #include "httplib.h"
 
-// The routes (docs/HUB.md). Reading the hub takes the session of the dashboard or the control secret, changing it only
-// the session: no app of the family adds a participant or gives the role away.
+// The routes (docs/HUB.md). GET /hub takes the session of the dashboard or the control secret, everything else only the
+// session: no app of the family adds a participant or gives the role away.
 //   GET    /hub                            switches, role and participants; no secret, no text of a message
+//   GET    /hub/recent                     the last messages with their text; the session only
 //   PUT    /hub                            {"enabled"?, "log_text"?}
 //   PUT    /hub/orchestrator               {"participant": id | null, "if_term": n}
 //   POST   /hub/participants               a new one; the answer holds its secret, this once

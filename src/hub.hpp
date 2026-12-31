@@ -42,6 +42,8 @@ constexpr std::size_t kMaxClientIdBytes = 64;
 constexpr std::size_t kMaxWaiting = 200;
 // How many messages one look into the inbox gives.
 constexpr std::size_t kMaxInbox = 50;
+// How many of the last messages the person sees in the dashboard, also after they were read.
+constexpr std::size_t kMaxRecent = 50;
 // How many of a sender's own message ids are remembered, for a send that is tried again.
 constexpr std::size_t kMaxRemembered = 200;
 // A participant sends at most this many messages in a minute.
@@ -69,6 +71,9 @@ public:
 
     // Switches, role and participants, without any secret and without the text of a message.
     nlohmann::json overview();
+    // The last messages since ai-desktop started, the newest first, each with whether it was read or still waits;
+    // neither: it went with its receiver. Their text only when it was logged: what the person did not want kept is not shown later either.
+    nlohmann::json recent();
     // {"enabled"?: bool, "log_text"?: bool}
     config::Status configure(const nlohmann::json& body);
     // {"id", "name"?, "provider", "account"?, "private_ok"?}; `secret` gets the secret, which is shown this once.
@@ -120,6 +125,7 @@ private:
         std::uint64_t reply_to = 0;
         std::uint64_t term = 0;  // the term of the role its sender held; 0 = it did not hold the role
         bool is_private = true;
+        bool read = false;  // only kept in recent_
     };
     struct Sent {
         std::string client_id;
@@ -149,6 +155,7 @@ private:
     std::mutex mutex_;  // taken before the lock of the config, never the other way round
     std::map<std::string, std::unique_ptr<Live>> live_;
     std::deque<Message> role_box_;  // what was sent to the role, whoever holds it
+    std::deque<Message> recent_;
     std::uint64_t last_seq_ = 0;
     std::string log_error_;
 };

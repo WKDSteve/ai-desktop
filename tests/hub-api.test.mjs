@@ -99,7 +99,11 @@ describe("the hub", () => {
     const ack = await server.post("/hub/messages/ack", { seqs: [task.json.seq] }, bearer(secrets.first));
     assert.deepEqual([ack.status, ack.json.acknowledged], [200, 1]);
     assert.deepEqual((await box("first")).messages, []);
-    // The dashboard sees how many wait, never what they say.
+    // Their texts are for the person at the dashboard, not for a family app and not for a participant.
+    const recent = await server.get("/hub/recent", session);
+    assert.deepEqual(recent.json.messages.map((m) => [m.text, m.waiting]), [["done", true], ["Look at line 3\nplease", false]]);
+    for (const headers of [NO_AUTH, {}, bearer(secrets.first)]) assert.equal((await server.get("/hub/recent", headers)).status, 401);
+    // Without them it says how many wait, never what they say.
     const seen = await server.get("/hub");
     assert.equal(seen.json.waiting_for_orchestrator, 1);
     assert.ok(!seen.text.includes("Look at line 3") && !seen.text.includes("done"));

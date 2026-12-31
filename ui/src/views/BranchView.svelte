@@ -71,16 +71,4 @@
   section h2 {
     margin-block-end: 0.5rem;
   }
-  dialog {
-    max-inline-size: min(32rem, calc(100vw - 2rem));
-    padding: 1.25rem;
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
-  }
-  dialog::backdrop {
-    background: var(--backdrop);
-  }
 </style>

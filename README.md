@@ -616,7 +616,7 @@ before the push has to start with `G`; run the tests of the repository between t
   until the person turns on the switch and the entry, a local model unless they said yes to another one, no tools, a
   stop that hangs up, the price of every run: [docs/SCHEDULE.md](docs/SCHEDULE.md).
 - The hub: sessions of different accounts and providers pass messages to each other, one of them holds the role that hands
-  out the work. Off by default, on this computer only; a session connects over MCP, a page in the dashboard is still missing:
+  out the work. Off by default, on this computer only; you set it up on a page of the dashboard, a session connects over MCP:
   [docs/HUB.md](docs/HUB.md).
 
 <!-- connections:begin (written by the app-icons tool of the workshop; change integrations.json there, not this block) -->

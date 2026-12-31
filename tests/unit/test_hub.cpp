@@ -364,6 +364,38 @@ TEST(hub_logs_the_whole_text_until_the_person_turns_that_off) {
 #endif
 }
 
+TEST(hub_shows_the_person_the_last_messages) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto a = p.add("a");
+    p.lead("boss");
+    json first, out;
+    CHECK_EQ(p.send(boss, note("a", "one"), &first), 0);
+    CHECK_EQ(p.send(a, note("orchestrator", "two")), 0);
+    json seen = p.it->recent()["messages"];
+    CHECK_EQ(seen.size(), static_cast<std::size_t>(2));
+    CHECK_EQ(seen[0]["text"].get<std::string>(), std::string("two"));
+    CHECK_EQ(seen[0]["waiting"].get<bool>(), true);
+    CHECK(p.it->acknowledge(a, {{"seqs", {first["seq"]}}}, out).ok());
+    CHECK_EQ(p.it->recent()["messages"][1]["waiting"].get<bool>(), false);  // read, and still shown
+    CHECK_EQ(p.it->recent()["messages"][1]["read"].get<bool>(), true);
+    // What went with its receiver was not read.
+    p.add("gone");
+    CHECK_EQ(p.send(boss, note("gone", "lost")), 0);
+    CHECK(p.it->remove("gone").ok());
+    const json lost = p.it->recent()["messages"][0];
+    CHECK_EQ(lost["read"].get<bool>() || lost["waiting"].get<bool>(), false);
+    // Turned off, the texts go: those from now on, and those from before.
+    CHECK(p.it->configure({{"log_text", false}}).ok());
+    CHECK_EQ(p.send(a, note("orchestrator", "three")), 0);
+    seen = p.it->recent()["messages"];
+    CHECK_EQ(seen.size(), static_cast<std::size_t>(4));
+    for (const auto& one : seen) CHECK(one["text"].is_null());
+    CHECK_EQ(p.inbox(boss)["messages"][1]["text"].get<std::string>(), std::string("three"));  // its receiver gets it
+    for (std::size_t i = 0; i < hub::kMaxRecent; ++i) CHECK_EQ(p.send(a, note("orchestrator")), 0);
+    CHECK_EQ(p.it->recent()["messages"].size(), hub::kMaxRecent);
+}
+
 TEST(hub_passes_nothing_on_that_the_log_does_not_know) {
     Place p;
     const auto boss = p.add("boss");

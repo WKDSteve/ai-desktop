@@ -31,12 +31,12 @@ bool own_host(const httplib::Request& req, httplib::Response& res, int port) {
     return false;
 }
 
-// Changing the hub takes a session of the dashboard: the control secret, which every app of the family holds, is not
-// enough.
+// Changing the hub, or reading its messages, takes a session of the dashboard: the control secret, which every app of
+// the family holds, is not enough.
 bool person(const httplib::Request& req, httplib::Response& res, int port) {
     if (!own_host(req, res, port)) return false;
     if (!session::token_matches(req.get_header_value("Authorization"))) {
-        api::send_error(res, 401, "the hub is changed in the dashboard only: its session is required");
+        api::send_error(res, 401, "this is for the dashboard only: its session is required");
         return false;
     }
     return true;
@@ -97,6 +97,10 @@ void register_routes(httplib::Server& server, Hooks hooks) {
 
     server.Get("/hub", [](const httplib::Request&, httplib::Response& res) { answer(res, {}, 200, g_hub->overview()); });
 
+    // With the texts of the messages, so not for the control secret, which every app of the family holds.
+    server.Get("/hub/recent", [port](const httplib::Request& req, httplib::Response& res) {
+        if (person(req, res, port)) answer(res, {}, 200, g_hub->recent());
+    });
     server.Put("/hub", [port, changed](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!person(req, res, port) || !parse(req, res, body)) return;

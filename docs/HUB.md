@@ -5,9 +5,18 @@ together by passing messages through ai-desktop. One of them is the *orchestrato
 reports. The hub carries the messages, keeps the list of the participants and knows who holds the role. It is not the
 `hub.json` of the app family.
 
-So far there are the routes and an MCP server for the sessions. The wake-up of a session and a page in the dashboard come
-later: until then a session sees a message when it looks into its inbox, and participants are added with the routes below.
-Everything stays on this computer.
+You set it up on the page *Hub* of the dashboard, a session connects over MCP. The wake-up of a session comes later: until
+then it sees a message when it looks into its inbox. Everything stays on this computer.
+
+## Set it up
+
+1. On the page *Hub*, turn the hub on.
+2. Add a participant for each session. Its secret is shown this once: put it into the environment variable
+   `AI_DESKTOP_HUB_SECRET` of that session, and copy the entry below it into the `.mcp.json` the session reads.
+3. Give one of them the role.
+
+The page also shows the last 50 messages with their text, whether each was read, and when a participant was last seen. A
+new secret and removing a participant ask first.
 
 ## Off until you turn it on
 
@@ -99,11 +108,12 @@ the rights of your profile. ai-desktop does not delete old files of the log.
 
 ## Routes
 
-With a session of the dashboard (`GET` also with the control secret), `401` otherwise:
+With a session of the dashboard (`GET /hub` also with the control secret), `401` otherwise:
 
 | Route | What |
 |---|---|
 | `GET /hub` | the switches, the role with its `term`, the participants, how many messages wait; no text |
+| `GET /hub/recent` | the last 50 messages since ai-desktop started, the newest first, with whether each was `read` or is still `waiting` (neither: it went with its receiver); the `text` is `null` when texts are not logged |
 | `PUT /hub` | `{"enabled"?, "log_text"?}` |
 | `PUT /hub/orchestrator` | `{"participant": "<id>" or null, "if_term": n}` |
 | `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?}`; answers `{"id", "secret"}` |

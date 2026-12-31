@@ -71,7 +71,7 @@ test('the empty page does not scroll sideways on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await mockPage(page, EMPTY);
   await page.goto(await server.dashboardUrl());
-  for (const place of ['view=ask', 'entry=new', 'view=usage', 'view=events', 'view=system']) {
+  for (const place of ['view=ask', 'entry=new', 'view=usage', 'view=events', 'view=hub', 'view=system']) {
     await goTo(page, place);
     await page.waitForTimeout(100);
     await fits(page, place);

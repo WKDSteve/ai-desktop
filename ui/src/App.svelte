@@ -12,6 +12,7 @@
   import Dot from './lib/Dot.svelte';
   import { events } from './lib/events.svelte.ts';
   import { formatCost, formatInt } from './lib/format.ts';
+  import { hub } from './lib/hub.svelte.ts';
   import { shellText, t } from './lib/i18n.ts';
   import { jobs, type Job } from './lib/jobs.svelte.ts';
   import { hrefOf, NEW_ENTRY, parsePlace, router, tabOf, type Place, type ThingKind } from './lib/place.svelte.ts';
@@ -22,6 +23,7 @@
   import { store } from './lib/store.ts';
   import { usage } from './lib/usage.svelte.ts';
   import type AskView from './views/AskView.svelte';
+  import HubArea from './views/HubArea.svelte';
   import Options from './views/Options.svelte';
   import SystemArea from './views/SystemArea.svelte';
   import UsageArea from './views/UsageArea.svelte';
@@ -43,6 +45,7 @@
   const jobOf = (id: string): Job | null => jobs.list.find((job) => job.id === id) ?? null;
   function nameOf(at: Place): string {
     if (at.area === 'usage') return t(at.kind === 'events' ? 'events' : 'overview');
+    if (at.area === 'hub') return t('hub');
     if (at.area === 'system') return t('system');
     if (at.kind === 'ask') return t('new_question');
     if (at.kind === 'job') return (jobOf(at.id) ?? jobs.open(at.id).data)?.title ?? t('job');
@@ -69,6 +72,7 @@
   const strip: readonly Tab[] = $derived.by(() => {
     const tab = (at: Place): Tab => ({ id: tabOf(at), label: nameOf(at), href: hrefOf(at) });
     if (place.area === 'usage') return [tab({ area: 'usage', kind: 'overview' }), tab({ area: 'usage', kind: 'events' })];
+    if (place.area === 'hub') return [tab({ area: 'hub', kind: 'hub' })];
     if (place.area === 'system') return [tab({ area: 'system', kind: 'system' })];
     return [tab(ASK), ...(passing ? [passing] : [])];
   });
@@ -105,6 +109,7 @@
   const rail: RailItem[] = $derived([
     { id: 'work', label: t('work'), icon: workIcon, at: place.area === 'work' ? place : lastWork },
     { id: 'usage', label: t('usage'), icon: usageIcon, at: { area: 'usage', kind: 'overview' } as Place },
+    { id: 'hub', label: t('hub'), icon: hubIcon, at: { area: 'hub', kind: 'hub' } as Place },
     { id: 'system', label: t('system'), icon: systemIcon, at: { area: 'system', kind: 'system' } as Place },
   ].map(({ at, ...item }) => ({ ...item, href: hrefOf(at), current: place.area === item.id, onselect: () => router.go(at) })));
 
@@ -131,6 +136,7 @@
   async function catchUp(): Promise<void> {
     void branches.load();
     void schedule.load();
+    hub.changed();
     const job = await jobs.catchUp();
     if (job) arrive(job);
   }
@@ -145,6 +151,7 @@
     void events.follow(() => void catchUp(), (event) => {
       if (event.type === 'job') void jobChanged(String(event.message));
       if (event.type === 'schedule') void schedule.load();
+      if (event.type === 'hub') hub.changed();
     });
   });
 
@@ -210,6 +217,13 @@
 {#snippet usageIcon()}
   <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 15V9m5 6V3m5 12V7" /></svg>
 {/snippet}
+{#snippet hubIcon()}
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"
+    ><circle cx="9" cy="9" r="2.2" /><circle cx="3.5" cy="4" r="1.5" /><circle cx="14.5" cy="4" r="1.5" /><circle cx="9" cy="15.3" r="1.5" /><path
+      d="M4.6 5 7.3 7.5M13.4 5l-2.7 2.5M9 11.2v2.6"
+    /></svg
+  >
+{/snippet}
 {#snippet systemIcon()}
   <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"
     ><rect x="2.5" y="3.5" width="13" height="8.5" rx="1.2" /><path d="M6 15h6" /></svg
@@ -269,7 +283,7 @@
       />
     {:else}
       <TabStrip
-        label={t(place.area === 'usage' ? 'usage_tabs' : 'system_tabs')}
+        label={t(place.area === 'usage' ? 'usage_tabs' : place.area === 'hub' ? 'hub_tabs' : 'system_tabs')}
         tabs={strip}
         current={tabOf(place)}
         panel="view"
@@ -308,6 +322,8 @@
       <WorkArea {place} label={nameOf(place)} gone={isGone(place)} onclose={close} bind:askView />
     {:else if place.area === 'usage'}
       <UsageArea events={place.kind === 'events'} />
+    {:else if place.area === 'hub'}
+      <HubArea />
     {:else}
       <SystemArea />
     {/if}

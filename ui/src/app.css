@@ -138,6 +138,19 @@ input[type='checkbox'] {
 .box p {
   margin: 0 0 0.6rem;
 }
+/* A question of a view. The kit draws its own dialogs. */
+.view dialog {
+  max-inline-size: min(32rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.view dialog::backdrop {
+  background: var(--backdrop);
+}
 /* Text from outside (a model id, a path, an error) has no place to break of its own and must not widen the page. */
 .foreign {
   min-inline-size: 0;

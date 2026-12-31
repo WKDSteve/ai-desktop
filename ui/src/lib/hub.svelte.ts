@@ -1,0 +1,96 @@
+// The hub between sessions of different accounts (docs/HUB.md): its switches, participants, the role, the last messages.
+import type { Message, Participant } from './hub.ts';
+import { t } from './i18n.ts';
+import { note, type Note } from './note.ts';
+import { call, CallError, errorText } from './session.svelte.ts';
+
+interface Overview {
+  enabled: boolean;
+  log_text: boolean;
+  log_error: string;
+  orchestrator: string | null;
+  term: number;
+  waiting_for_orchestrator: number;
+  participants: Participant[];
+}
+
+class Hub {
+  data = $state.raw<Overview | null>(null);
+  messages = $state.raw<readonly Message[]>([]);
+  status = $state.raw<Note>(note(''));
+  /** A secret just made: shown until the person is done with it, kept nowhere else. */
+  secret = $state.raw<{ id: string; value: string } | null>(null);
+  /** The page of the hub is seen: nothing is read for it otherwise. */
+  #shown = false;
+  /** One read after the other: an older answer never comes last. */
+  #reads: Promise<void> = Promise.resolve();
+
+  show(): () => void {
+    this.#shown = true;
+    void this.load();
+    return () => {
+      this.#shown = false;
+    };
+  }
+  changed(): void {
+    if (this.#shown) void this.load();
+  }
+  load(): Promise<void> {
+    const read = () => this.#read();
+    return (this.#reads = this.#reads.then(read, read));
+  }
+  async #read(): Promise<void> {
+    try {
+      const [data, recent] = await Promise.all([
+        call<Overview>('GET', '/hub'),
+        call<{ messages: Message[] }>('GET', '/hub/recent'),
+      ]);
+      this.data = data;
+      this.messages = recent.messages;
+    } catch (err) {
+      this.status = note(t('error') + errorText(err), 'bad');
+    }
+  }
+
+  /** Resolves to the answer, or to null when it failed; the page shows the state of the server either way. */
+  async #change<T>(method: string, path: string, body: object | undefined, done: string): Promise<T | null> {
+    let answer: T | null = null;
+    try {
+      answer = await call<T>(method, '/hub' + path, body);
+      this.status = note(done, 'ok');
+    } catch (err) {
+      const stale = path === '/orchestrator' && err instanceof CallError && err.http === 409;
+      this.status = note(stale ? t('hub_role_stale') : t('error') + errorText(err), 'bad');
+    }
+    await this.load();
+    return answer;
+  }
+
+  async set(body: { enabled?: boolean; log_text?: boolean }): Promise<void> {
+    await this.#change('PUT', '', body, t('job_settings_saved'));
+  }
+  async allowPrivate(id: string, private_ok: boolean): Promise<void> {
+    await this.#change('PUT', '/participants/' + id, { private_ok }, t('job_settings_saved'));
+  }
+  async assign(id: string): Promise<void> {
+    const body = { participant: id || null, if_term: this.data?.term ?? 0 };
+    await this.#change('PUT', '/orchestrator', body, id ? t('hub_role_given', { id }) : t('hub_role_taken'));
+  }
+  /** Resolves to whether there is a secret to show. */
+  async add(body: object): Promise<boolean> {
+    return this.#made(await this.#change('POST', '/participants', body, t('hub_added')));
+  }
+  async renew(id: string): Promise<boolean> {
+    return this.#made(await this.#change('POST', `/participants/${id}/secret`, {}, t('hub_renewed', { id })));
+  }
+  #made(answer: { id: string; secret: string } | null): boolean {
+    if (!answer) return false;
+    this.secret = { id: answer.id, value: answer.secret };
+    return true;
+  }
+  async remove(id: string): Promise<void> {
+    const gone = await this.#change('DELETE', '/participants/' + id, undefined, t('hub_removed', { id }));
+    if (gone && this.secret?.id === id) this.secret = null;
+  }
+}
+export const hub = new Hub();

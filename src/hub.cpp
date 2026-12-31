@@ -258,6 +258,23 @@ json Hub::overview() {
             {"participants", std::move(list)}};
 }
 
+json Hub::recent() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto holds = [](const std::deque<Message>& box, std::uint64_t seq) {
+        return std::any_of(box.begin(), box.end(), [&](const Message& m) { return m.seq == seq; });
+    };
+    json list = json::array();
+    for (auto m = recent_.rbegin(); m != recent_.rend(); ++m) {
+        const auto it = live_.find(m->to);
+        json one = message_json(*m);
+        one["waiting"] = m->to == kOrchestrator ? holds(role_box_, m->seq) : it != live_.end() && holds(it->second->box, m->seq);
+        one["read"] = m->read;
+        if (m->text.empty()) one["text"] = nullptr;
+        list.push_back(std::move(one));
+    }
+    return {{"messages", std::move(list)}};
+}
+
 Status Hub::configure(const json& body) {
     if (const auto st = only(body, {"enabled", "log_text"}); !st.ok()) return st;
     if (body.empty()) return {400, "name 'enabled' or 'log_text'"};
@@ -269,6 +286,9 @@ Status Hub::configure(const json& body) {
         after = state;
         return {};
     });
+    if (st.ok() && !after.log_text) {
+        for (auto& m : recent_) m.text.clear();
+    }
     if (st.ok()) log_or_say({{"event", "switches"}, {"enabled", after.enabled}, {"log_text", after.log_text}});
     return st;
 }
@@ -542,6 +562,9 @@ Status Hub::send(const std::string& authorization, const json& body, json& out) 
         if (mine.sent.size() > kMaxRemembered) mine.sent.pop_front();
     }
     out = {{"seq", m.seq}, {"repeated", false}};
+    recent_.push_back(m);
+    if (!state.log_text) recent_.back().text.clear();
+    if (recent_.size() > kMaxRecent) recent_.pop_front();
     box.push_back(std::move(m));
     return {};
 }
@@ -594,7 +617,9 @@ Status Hub::acknowledge(const std::string& authorization, const json& body, json
     // Only what this participant is given: a message withheld from it stays.
     const auto drop = [&](std::deque<Message>& box) {
         const auto end = std::remove_if(box.begin(), box.end(), [&](const Message& m) {
-            return !(m.is_private && !who.private_ok) && std::find(seqs.begin(), seqs.end(), m.seq) != seqs.end();
+            if ((m.is_private && !who.private_ok) || std::find(seqs.begin(), seqs.end(), m.seq) == seqs.end()) return false;
+            for (auto& seen : recent_) seen.read = seen.read || seen.seq == m.seq;
+            return true;
         });
         gone += static_cast<std::size_t>(std::distance(end, box.end()));
         box.erase(end, box.end());

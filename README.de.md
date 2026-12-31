@@ -592,4 +592,4 @@ vor dem Push muss mit `G` beginnen; dazwischen laufen die Tests des Repos.
   Vertrag und Threat-Model: [docs/JOBS.md](docs/JOBS.md); welche Programme ai-desktop startet:
   [docs/PROCESSES.md](docs/PROCESSES.md).
 - Der Hub: Sitzungen verschiedener Konten und Provider schicken sich Nachrichten, eine hat die Rolle, die die Arbeit
-  verteilt. Ab Werk aus, nur auf diesem Rechner; eine Sitzung verbindet sich über MCP, eine Seite im Dashboard fehlt noch: [docs/HUB.md](docs/HUB.md).
+  verteilt. Ab Werk aus, nur auf diesem Rechner; eingerichtet wird er auf einer Seite des Dashboards, eine Sitzung verbindet sich über MCP: [docs/HUB.md](docs/HUB.md).
