@@ -213,6 +213,14 @@ TEST(hub_limits_takes_the_two_windows_and_nothing_else_of_the_status_line) {
     }
     const std::string command = json::parse(cli::hub_status_line_json("/opt/a $b/ai-desktop"))["statusLine"]["command"];
     CHECK_EQ(command, std::string("\"/opt/a \\$b/ai-desktop\" hub-limits"));
+#ifdef _WIN32
+    // Git Bash and PowerShell both run a path without quotes; one with a space needs them in Git Bash.
+    const auto line = [](const char* program) {
+        return json::parse(cli::hub_status_line_json(program))["statusLine"]["command"].get<std::string>();
+    };
+    CHECK_EQ(line("C:\\Apps\\ai-desktop\\ai-desktop.exe"), std::string("C:/Apps/ai-desktop/ai-desktop.exe hub-limits"));
+    CHECK_EQ(line("C:\\Program Files\\x\\ai-desktop.exe"), std::string("\"C:/Program Files/x/ai-desktop.exe\" hub-limits"));
+#endif
 }
 
 TEST(the_starter_folder_follows_APPKIT_FAMILY_DIR) {

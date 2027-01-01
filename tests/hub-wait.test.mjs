@@ -1,6 +1,6 @@
 // `ai-desktop hub-wait`, the hook that wakes a session (docs/HUB.md): the real command against the real server.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -122,6 +122,25 @@ describe("ai-desktop hub-wait", () => {
     assert.equal(left, false);
   });
 
+  it("ends also when its session was gone before it could look", { skip: process.platform !== "win32" && "looks for its parent in another way" }, async () => {
+    // The parent kills itself right after the start: the hook finds no process under the number of its parent.
+    const code = 'const c=require("child_process").spawn(process.argv[1],["hub-wait"],{stdio:"ignore",detached:true});require("fs").writeSync(1,String(c.pid));process.kill(process.pid,"SIGKILL")';
+    const env = { ...process.env, AI_DESKTOP_CONFIG_DIR: dir, AI_DESKTOP_HUB_SECRET: secrets.worker };
+    const pid = Number(spawnSync(process.execPath, ["-e", code, binaryPath()], { env, encoding: "utf8" }).stdout);
+    assert.ok(pid > 0);
+    const alive = () => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    for (const end = Date.now() + 10000; alive() && Date.now() < end; ) await sleep(100);
+    const left = alive();
+    if (left) process.kill(pid);
+    assert.equal(left, false);
+  });
+
   it("takes no part without a secret, and says so when the hub does not know it", async () => {
     assert.deepEqual(await hook("").done, { code: 0, out: "", err: "" });
     const wrong = await hook("0".repeat(64)).done;
@@ -189,6 +208,17 @@ describe("ai-desktop hub-wait", () => {
     assert.deepEqual(await hook(secrets.worker, undefined, ["hub-limits"]).done, { code: 0, out: "", err: "" });
     assert.equal((await hook("", undefined, ["hub-limits"], status).done).code, 0);
     assert.equal((await hook("0".repeat(64), undefined, ["hub-limits"], status).done).code, 0);
+  });
+
+  it("prints a status line that PowerShell runs too", { skip: process.platform !== "win32" && "only Windows runs it with PowerShell" }, async () => {
+    const { out } = await hook("", undefined, ["hub-limits", "--settings"]).done;
+    // A path that needs quotes is run with the `& ` that docs/HUB.md names.
+    const needsQuotes = /[^A-Za-z0-9\\/:._-]/.test(path.resolve(binaryPath()));
+    const command = (needsQuotes ? "& " : "") + JSON.parse(out).statusLine.command;
+    const input = JSON.stringify({ rate_limits: { five_hour: { used_percentage: 23.5, resets_at: Math.floor(Date.now() / 1000) + 3600 } } });
+    const env = { ...process.env, AI_DESKTOP_CONFIG_DIR: dir, AI_DESKTOP_HUB_SECRET: "" };
+    const ran = spawnSync("powershell", ["-NoProfile", "-Command", command], { env, input, encoding: "utf8" });
+    assert.equal(ran.stdout.trim(), "5h 23%", ran.stderr);
   });
 
   it("does not wake the session for a wrong argument: that would never end", async () => {

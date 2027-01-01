@@ -199,12 +199,19 @@ std::string hub_status_line_json(const std::string& program) {
     using json = nlohmann::ordered_json;
     // A status line has no list of arguments, a shell runs it: also Git Bash on Windows, so '/' and quotes.
     std::string path = program;
+    bool quotes = true;
 #ifdef _WIN32
     std::replace(path.begin(), path.end(), '\\', '/');
+    // Without Git Bash it is PowerShell, which takes a path in quotes for a text and not for a program. A path that
+    // needs no quotes works in both; for any other docs/HUB.md names the line for PowerShell.
+    quotes = !std::all_of(path.begin(), path.end(), [](unsigned char c) {
+        return c < 0x80 && (std::isalnum(c) || c == '/' || c == ':' || c == '.' || c == '_' || c == '-');
+    });
 #endif
-    std::string quoted = "\"";
-    for (const char c : path) quoted += (c == '"' || c == '$' || c == '`' || c == '\\' ? std::string("\\") : "") + c;
-    const json line = {{"type", "command"}, {"command", quoted + "\" hub-limits"}};
+    std::string word;
+    for (const char c : path) word += (c == '"' || c == '$' || c == '`' || c == '\\' ? std::string("\\") : "") + c;
+    if (quotes) word = "\"" + word + "\"";
+    const json line = {{"type", "command"}, {"command", word + " hub-limits"}};
     return json{{"statusLine", line}}.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
 }
 

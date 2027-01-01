@@ -421,6 +421,8 @@ public:
         for (BOOL more = Process32FirstW(all, &entry); more; more = Process32NextW(all, &entry)) {
             if (entry.th32ProcessID != GetCurrentProcessId()) continue;
             handle_ = OpenProcess(SYNCHRONIZE, FALSE, entry.th32ParentProcessID);
+            // There is no such process: it ended before this one could look. Any other error says nothing about it.
+            gone_ = !handle_ && GetLastError() == ERROR_INVALID_PARAMETER;
             break;
         }
         CloseHandle(all);
@@ -428,10 +430,11 @@ public:
     ~Parent() {
         if (handle_) CloseHandle(handle_);
     }
-    bool gone() const { return handle_ && WaitForSingleObject(handle_, 0) == WAIT_OBJECT_0; }
+    bool gone() const { return gone_ || (handle_ && WaitForSingleObject(handle_, 0) == WAIT_OBJECT_0); }
 
 private:
     HANDLE handle_ = nullptr;
+    bool gone_ = false;
 #else
     bool gone() const { return getppid() != pid_; }
 

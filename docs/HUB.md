@@ -133,8 +133,9 @@ turn with a notice: how many messages, and the ids of who wrote. The text of a m
 that with `hub_inbox`, where it is marked as the text of another session. Claude Code itself marks the notice as no input
 of the user.
 
-- An idle session starts its turn in about a second (measured on Linux with Claude Code 2.1.355 and a stand-in for the
-  model: 12 of 12, 0.3 s in the middle, 0.9 s at most). A session at work gets the notice when its turn ends.
+- An idle session starts its turn in about a second (measured with Claude Code and a stand-in for the model; Linux,
+  2.1.355: 12 of 12, 0.3 s in the middle, 0.9 s at most; Windows, 2.1.358: 12 of 12, 0.8 s in the middle, 1.0 s at most).
+  A session at work gets the notice when its turn ends.
 - It is woken once for a message. When it did not look into its inbox (its account was at the limit), it is told again
   after ten minutes. A new session is told of everything unread.
 - At most 20 times in an hour for one participant, so two sessions that keep answering each other come to an end. What
@@ -168,7 +169,8 @@ ai-desktop has no login and asks no provider. A session of Claude Code tells wha
 - **In a terminal**, with a Claude subscription: `ai-desktop hub-limits --settings` prints a status line for the
   `settings.json`. It shows `5h 23% | 7d 41%` and gives these numbers, with the time each window starts anew, to the hub,
   nothing else of the session. Do you have a status line of your own? Let its script pass its input on to
-  `ai-desktop hub-limits --quiet`, which prints nothing.
+  `ai-desktop hub-limits --quiet`, which prints nothing. On Windows without Git Bash, Claude Code runs the status line with
+  PowerShell: when the path in the printed `command` stands in quotes (it has a space, for example), put `& ` before it.
 - **Without a terminal** (`claude -p`, an app) Claude Code runs no status line. The hook of "Wake a session" then tells one
   thing only: that a turn ended because the limit was reached, and when one worked again.
 
