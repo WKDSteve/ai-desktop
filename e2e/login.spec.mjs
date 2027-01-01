@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './load-guard.mjs';
-import { openOptions, row, status } from './places.mjs';
+import { goTo, openOptions, row, status } from './places.mjs';
 import { startServer } from '../tests/helpers/server.mjs';
 
 // The login of the dashboard (src/session.hpp): a ticket in the address becomes a session token in localStorage, and
@@ -59,6 +62,48 @@ test('a new ticket for a page with a token of an earlier start reads everything 
   await expect(page.locator('#private-areas')).toHaveValue('login-area');
   await expect(status(page, 'connection')).toContainText('Connected');
   await server.put('/settings', { private_areas: null });
+});
+
+test('a tab that is open takes over the login of another tab after a restart, and keeps what was typed', async ({ context }) => {
+  const configDir = mkdtempSync(path.join(os.tmpdir(), 'ai-desktop-tabs-'));
+  let own;
+  try {
+    own = await startServer({ configDir });
+    const { port } = own;
+    const job = { source: 'tasks-desktop', task_id: 'demo/tabs', title: 'Tabs job', markdown: 'text\n', area: 'demo', vault: 'E:/repos/tasks-vault', mode: 'prefill' };
+    const old = await context.newPage();
+    const { json } = await own.post('/jobs', job);
+    await old.goto(await own.dashboardUrl(`job=${json.job_id}`));
+    await expect(status(old, 'connection')).toContainText('Connected');
+    await old.locator('#job-markdown').fill('changed, not run yet');
+    await goTo(old, 'view=ask');
+    await old.locator('#ask-prompt').fill('not sent yet');
+    let loads = 0;
+    old.on('load', () => (loads += 1));
+
+    await own.stop({ hard: true });
+    own = await startServer({ configDir, port });
+    await expect(old.locator('#login-banner')).toContainText('Not logged in', { timeout: 10_000 });
+    expect((await own.put('/settings', { private_areas: 'tabs-area' })).status).toBe(200);
+
+    const other = await context.newPage();
+    await other.goto(await own.dashboardUrl());
+    await expect(status(other, 'connection')).toContainText('Connected');
+    await expect(old.locator('#login-banner')).toBeHidden({ timeout: 10_000 });
+    await expect(status(old, 'connection')).toContainText('Connected');
+    await expect(old.locator('#ask-prompt')).toHaveValue('not sent yet');
+    expect(loads).toBe(0);
+    // The jobs of the server went with it, what was typed into one did not.
+    await goTo(old, `job=${json.job_id}`);
+    await expect(old.locator('#job-markdown')).toHaveValue('changed, not run yet');
+    await expect(old.locator('#job-status')).toContainText('only kept here');
+    await expect(old.locator('#job-run')).toBeDisabled();
+    await openOptions(old, 'Jobs');
+    await expect(old.locator('#private-areas')).toHaveValue('tabs-area');
+  } finally {
+    await own?.stop();
+    rmSync(configDir, { recursive: true, force: true });
+  }
 });
 
 test('a used ticket does not log in again', async ({ page }) => {

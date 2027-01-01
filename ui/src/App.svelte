@@ -55,6 +55,8 @@
   }
   function isGone(at: Place): boolean {
     if (!('id' in at) || at.id === NEW_ENTRY) return false;
+    // One with text nobody saved stays: that text is nowhere else.
+    if (at.kind === 'job' && jobs.open(at.id).edited) return false;
     if (at.kind === 'job') return jobs.open(at.id).missing || (jobs.loaded && jobOf(at.id) === null && jobs.open(at.id).data === null);
     if (at.kind === 'entry') return schedule.loaded && !schedule.entries.some((e) => e.id === at.id);
     return branches.loaded && branches.status?.id !== at.id && !branches.list.some((one) => branchId(one) === at.id);
@@ -137,6 +139,13 @@
     void branches.load();
     void schedule.load();
     hub.changed();
+    if (session.tookOver()) {
+      // Refused while this tab was logged out. None of them writes over what the person typed.
+      void settings.load();
+      void modelRule.load();
+      void usage.loadToday();
+      void usage.changed();
+    }
     const job = await jobs.catchUp();
     if (job) arrive(job);
   }

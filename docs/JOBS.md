@@ -623,11 +623,13 @@ Where the page gets its ticket:
 
 The page trades the ticket at once and takes it out of the address (`history.replaceState`), keeps the token in
 `localStorage` and sends it with every request; `/events` is read with `fetch()` for that (`EventSource` cannot send
-the header). Without a valid token it shows "Not logged in" and how to get in. **Why `localStorage` and no cookie:**
-a cookie knows no port, so a cookie of `127.0.0.1` would go to every server on any port of that address, a server of
-another account included, as soon as the person's browser loaded a page of it (`SameSite` does not help: all ports
-are the same site). `localStorage` belongs to the origin, port included. A script of the page could read it, but
-the page runs only its own script (the Content-Security-Policy with Trusted Types).
+the header). Without a valid token it shows "Not logged in" and how to get in. A tab that was open before takes over
+the login of another tab by itself: on a `401` it looks for a newer token there, and keeps what was typed (also into a
+job that went with the server). **Why `localStorage` and no cookie:** a cookie knows no port, so a cookie of
+`127.0.0.1` would go to every server on any port of that address, a server of another account included, as soon as the
+person's browser loaded a page of it (`SameSite` does not help: all ports are the same site). `localStorage` belongs
+to the origin, port included. A script of the page could read it, but the page runs only its own script (the
+Content-Security-Policy with Trusted Types).
 
 Tickets and tokens are 32 random bytes, kept in memory only and new at every start (a token of the last start gets
 `401`), compared in constant time, at most 32 tokens at once (the oldest goes). A ticket travels in the fragment of

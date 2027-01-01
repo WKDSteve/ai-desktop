@@ -61,6 +61,7 @@ export class OpenJob {
   /** The edit exists only in the field: a reload asks first. The text of a running job is read-only. */
   readonly edited = $derived(this.data !== null && !this.busy && this.text !== (this.data.markdown ?? ''));
   readonly status: Note = $derived.by(() => {
+    if (this.missing) return note(t('job_lost'), 'bad');
     if (this.#failed) return this.#failed;
     const job = this.now;
     if (!job) return note('');

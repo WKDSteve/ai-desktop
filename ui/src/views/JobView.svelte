@@ -59,7 +59,7 @@
         bind:value={job.model}
         placeholder={t('job_model_placeholder', { model: jobs.defaultModel })}
       />
-      <button type="button" class="btn main" id="job-run" disabled={job.submitting || job.busy} onclick={() => void run()}>{t('run')}</button>
+      <button type="button" class="btn main" id="job-run" disabled={job.submitting || job.busy || job.missing} onclick={() => void run()}>{t('run')}</button>
       <button type="button" class="btn" id="job-stop" disabled={!job.busy} onclick={() => void job.stop()}>{t('stop')}</button>
     </div>
 

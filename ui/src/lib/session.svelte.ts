@@ -25,6 +25,7 @@ class Session {
   needsLogin = $state(false);
   #token = store.getItem(TOKEN_KEY);
   #ready: Promise<boolean> = this.#takeTicket();
+  #tookOver = false;
 
   // The ticket leaves the address at once: it is used up, and the address stays in the history. Resolves to whether
   // there is a new token.
@@ -61,12 +62,38 @@ class Session {
     });
   }
 
-  /** fetch() with the session token; a 401 shows how to log in. */
+  /** Another tab logged in meanwhile: its token is good here too. Whether there is one other than `refused`. */
+  #takeKept(refused: string | null): boolean {
+    if (this.#token !== refused) return true; // a request next to this one took it
+    const kept = store.getItem(TOKEN_KEY);
+    if (!kept || kept === refused) return false;
+    this.#token = kept;
+    this.#tookOver = true;
+    return true;
+  }
+
+  /** Once after the login of another tab was taken over: what was refused until then is to be read anew. */
+  tookOver(): boolean {
+    const was = this.#tookOver;
+    this.#tookOver = false;
+    return was;
+  }
+
+  /** fetch() with the session token; a 401 that no login of another tab answers shows how to log in. */
   async api(path: string, options: RequestInit = {}): Promise<Response> {
     await this.#ready;
-    const headers = new Headers(options.headers);
-    if (this.#token) headers.set('Authorization', 'Bearer ' + this.#token);
-    const res = await fetch(path, { ...options, headers });
+    const send = (token: string | null): Promise<Response> => {
+      const headers = new Headers(options.headers);
+      if (token) headers.set('Authorization', 'Bearer ' + token);
+      return fetch(path, { ...options, headers });
+    };
+    const sent = this.#token;
+    let res = await send(sent);
+    // Refused before any route saw it, so it can go out again. Not loaded anew: the page may hold text nobody saved.
+    if (res.status === 401 && this.#takeKept(sent)) {
+      res = await send(this.#token);
+      if (res.status !== 401) this.needsLogin = false;
+    }
     if (res.status === 401) this.needsLogin = true;
     return res;
   }

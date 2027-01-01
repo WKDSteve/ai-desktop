@@ -139,6 +139,10 @@ export const STRINGS = {
   status_failed: ['fehlgeschlagen', 'failed'],
   status_cancelled: ['abgebrochen', 'cancelled'],
   job_status_cancelled: ['Abgebrochen.', 'Cancelled.'],
+  job_lost: [
+    'Den Auftrag gibt es nicht mehr, ai-desktop wurde neu gestartet oder er wurde verworfen. Dein geänderter Text steht nur noch hier.',
+    'The job is no longer there: ai-desktop started anew, or it was dismissed. The text you changed is only kept here.',
+  ],
   job_runner_agent: [
     'Claude Code mit dem Baustein der tasks-Familie (Brief {brief}, Vertrag {contract}, tasks.nvim {engine})',
     'Claude Code with the brief of the tasks family (brief {brief}, contract {contract}, tasks.nvim {engine})'],
