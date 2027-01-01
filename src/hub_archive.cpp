@@ -128,7 +128,11 @@ public:
     std::string recover() const {
         const fs::path note = path_of(kNote);
         std::string text;
-        if (note.empty() || files::read(note, text) == files::Read::missing) return "";
+        if (note.empty()) return "";
+        const files::Read got = files::read(note, text);
+        if (got == files::Read::missing) return "";
+        // Without what it says the locks would stay for good.
+        if (got == files::Read::unreadable) return "cannot read " + note.u8string();
         std::error_code ec;
         const json left = json::parse(text, nullptr, false);
         const fs::file_time_type started = fs::last_write_time(note, ec);

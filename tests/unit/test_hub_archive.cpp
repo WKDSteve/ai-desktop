@@ -261,6 +261,12 @@ TEST(hub_archive_leaves_the_lock_of_somebody_else_alone) {
     fs::last_write_time(lock, hour_ago + std::chrono::seconds(1));
     CHECK(v.save().find("index.lock") != std::string::npos);
     CHECK_EQ(get(lock), std::string("theirs"));
+    // A note that cannot be read stays, and so does what it is about.
+    fs::remove(note);
+    fs::create_directories(note);
+    CHECK(v.save().find("cannot read") == 0);
+    CHECK(fs::exists(note));
+    fs::remove(note);
     // The same, but from that git.
     note_of(json::array());
     fs::last_write_time(lock, hour_ago + std::chrono::seconds(1));
@@ -323,16 +329,21 @@ TEST(git_asks_no_askpass_program) {
     const fs::path input = dir / "input";
     put(input, "protocol=https\nhost=example.invalid\n\n");
     const std::string fill = "alias.ask=!git credential fill < '" + input.generic_u8string() + "'";
-    const auto ask = [&](const std::string& setting) {
-        return git(git_program(), dir, {"-c", "credential.helper=", "-c", setting, "-c", fill, "ask"}, std::chrono::seconds(30));
+    const auto ask = [&] {
+        return git(git_program(), dir, {"-c", "credential.helper=", "-c", fill, "ask"}, std::chrono::seconds(30));
     };
-    for (const char* name : {"GIT_ASKPASS", "SSH_ASKPASS"}) {
+    const fs::path config = dir / "gitconfig";
+    put(config, "[core]\n\taskPass = " + program.generic_u8string() + "\n");
+    const std::pair<const char*, fs::path> ways[] = {
+        {"GIT_ASKPASS", program}, {"SSH_ASKPASS", program}, {"GIT_CONFIG_GLOBAL", config}};
+    for (const auto& [name, value] : ways) {
         const char* before = std::getenv(name);
         const std::string old = before ? before : "";
-        minitest::set_env(name, program.generic_u8string());
-        CHECK(!ask("user.name=x").ok());
+        minitest::set_env(name, value.generic_u8string());
+        CHECK(!ask().ok());
         minitest::set_env(name, old);
         CHECK(!fs::exists(asked));
+        fs::remove(asked);
     }
     minitest::remove_tree(dir);
 }
