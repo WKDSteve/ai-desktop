@@ -2,6 +2,7 @@
 
 #include "hub_api.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <mutex>
 #include <utility>
@@ -9,6 +10,7 @@
 #include "api.hpp"
 #include "config.hpp"
 #include "hub.hpp"
+#include "hub_archive.hpp"
 #include "hub_door.hpp"
 #include "jobs_api.hpp"
 #include "mcp.hpp"
@@ -26,6 +28,11 @@ constexpr std::size_t kMaxBodyBytes = 6 * hub::kMaxTextBytes + 4 * 1024;
 
 // Never destroyed: a request may still be under way while the process ends.
 hub::Hub* g_hub = nullptr;
+
+// Never destroyed either: its thread may be in the middle of a push.
+hub_archive::Keeper* g_keeper = nullptr;
+constexpr std::chrono::minutes kArchiveEvery{10};
+constexpr std::chrono::seconds kArchiveEnd{5};
 
 using Gate = std::function<bool(const httplib::Request&, httplib::Response&)>;
 
@@ -113,6 +120,12 @@ json overview() {
     std::lock_guard<std::mutex> lock(g_door_mutex);
     out["remote"]["listening"] = g_door.is_open();
     out["remote"]["error"] = g_door.error();
+    return out;
+}
+
+json archive_state() {
+    json out = hub_archive::to_json(g_hub->archive());
+    out.update(g_keeper->state());
     return out;
 }
 
@@ -221,6 +234,13 @@ void register_routes(httplib::Server& server, Hooks hooks) {
     g_hub = new hub::Hub(std::filesystem::u8path(config::directory()) / "hub-log", hub::system_clock());
     const int port = hooks.port;
     const auto changed = [event = hooks.event](const std::string& what) { event("hub", "hub", what); };
+    g_keeper = new hub_archive::Keeper(
+        [](bool& did) -> std::string {
+            const auto settings = g_hub->archive();
+            did = settings.on;
+            return settings.on ? hub_archive::save(settings, g_hub->durable(), g_hub->log_dir()) : "";
+        },
+        hub::system_clock().iso, [changed] { changed("archive"); }, kArchiveEvery);
 
     // --- the person ---
 
@@ -253,6 +273,34 @@ void register_routes(httplib::Server& server, Hooks hooks) {
             changed("switches");
         }
         answer(res, st, 200, overview());
+    });
+    // It names a folder of this computer: for the person only.
+    server.Get("/hub/archive", [port](const httplib::Request& req, httplib::Response& res) {
+        if (person(req, res, port)) answer(res, {}, 200, archive_state());
+    });
+    server.Put("/hub/archive", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!person(req, res, port) || !parse(req, res, body)) return;
+        auto settings = g_hub->archive();
+        auto st = hub_archive::change(body, settings);
+        if (st.ok() && settings.on) {
+            if (const auto why = hub_archive::check(settings); !why.empty()) st = {400, why};
+        }
+        if (st.ok()) st = g_hub->keep_archive(settings);
+        if (st.ok()) {
+            g_keeper->ask();
+            changed("archive");
+        }
+        answer(res, st, 200, archive_state());
+    });
+    server.Post("/hub/archive", [port](const httplib::Request& req, httplib::Response& res) {
+        if (!person(req, res, port)) return;
+        if (!g_hub->archive().on) {
+            answer(res, {409, "the archive is turned off"}, 0, {});
+            return;
+        }
+        g_keeper->ask();
+        answer(res, {}, 202, archive_state());
     });
     server.Put("/hub/orchestrator", [port, changed](const httplib::Request& req, httplib::Response& res) {
         json body;
@@ -329,11 +377,17 @@ void register_routes(httplib::Server& server, Hooks hooks) {
     };
 }
 
-void start() { follow_door(); }
+void start() {
+    follow_door();
+    g_keeper->start();
+}
 
 void stop() {
-    std::lock_guard<std::mutex> lock(g_door_mutex);
-    g_door.close();
+    {
+        std::lock_guard<std::mutex> lock(g_door_mutex);
+        g_door.close();
+    }
+    g_keeper->stop(kArchiveEnd);
 }
 
 }  // namespace ai_desktop::hub_api

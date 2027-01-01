@@ -1,5 +1,5 @@
 // The hub between sessions of different accounts (docs/HUB.md): its switches, participants, the role, the last messages.
-import type { Account, Door, Message, Participant, Rule } from './hub.ts';
+import type { Account, Archive, Door, Message, Participant, Rule } from './hub.ts';
 import { t } from './i18n.ts';
 import { note, type Note } from './note.ts';
 import { call, CallError, errorText } from './session.svelte.ts';
@@ -21,6 +21,7 @@ class Hub {
   data = $state.raw<Overview | null>(null);
   messages = $state.raw<readonly Message[]>([]);
   plan = $state.raw<{ strategy: string; accounts: Account[] } | null>(null);
+  archive = $state.raw<Archive | null>(null);
   status = $state.raw<Note>(note(''));
   /** A secret just made: shown until the person is done with it, kept nowhere else. */
   secret = $state.raw<{ id: string; value: string } | null>(null);
@@ -45,14 +46,16 @@ class Hub {
   }
   async #read(): Promise<void> {
     try {
-      const [data, recent, plan] = await Promise.all([
+      const [data, recent, plan, archive] = await Promise.all([
         call<Overview>('GET', '/hub'),
         call<{ messages: Message[] }>('GET', '/hub/recent'),
         call<{ strategy: string; accounts: Account[] }>('GET', '/hub/accounts'),
+        call<Archive>('GET', '/hub/archive'),
       ]);
       this.data = data;
       this.messages = recent.messages;
       this.plan = plan;
+      this.archive = archive;
     } catch (err) {
       this.status = note(t('error') + errorText(err), 'bad');
     }
@@ -80,6 +83,12 @@ class Hub {
   }
   async setDoor(body: { open: boolean; address?: string; port?: number }): Promise<void> {
     await this.#change('PUT', '/remote', body, t(body.open ? 'door_opened' : 'door_closed'));
+  }
+  async setArchive(body: { on: boolean; folder?: string; name?: string; texts?: boolean }): Promise<void> {
+    await this.#change('PUT', '/archive', body, t(body.on ? 'archive_started' : 'archive_stopped'));
+  }
+  async archiveNow(): Promise<void> {
+    await this.#change('POST', '/archive', undefined, t('archive_asked'));
   }
   async setStrategy(strategy: string): Promise<void> {
     await this.#change('PUT', '/accounts', { strategy }, t('job_settings_saved'));

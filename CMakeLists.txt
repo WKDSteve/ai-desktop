@@ -48,6 +48,7 @@ add_library(ai_desktop_core STATIC
     src/secrets.cpp
     src/session.cpp
     src/usage.cpp
+    src/git_run.cpp
     src/worktree.cpp
 )
 target_include_directories(ai_desktop_core PUBLIC src)
@@ -71,6 +72,7 @@ add_library(ai_desktop_server STATIC
     src/foreground.cpp
     src/hub.cpp        # hashes with OpenSSL, so not in the core
     src/hub_api.cpp
+    src/hub_archive.cpp
     src/hub_door.cpp
     src/hub_limits.cpp
     src/jobs_api.cpp
@@ -143,6 +145,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_family.cpp
         tests/unit/test_http_pool.cpp
         tests/unit/test_hub.cpp
+        tests/unit/test_hub_archive.cpp
         tests/unit/test_hub_door.cpp
         tests/unit/test_hub_limits.cpp
         tests/unit/test_jobs.cpp

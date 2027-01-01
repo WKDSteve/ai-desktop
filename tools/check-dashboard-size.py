@@ -24,8 +24,8 @@ import os
 import sys
 
 # Bytes of all files (LF), and of all files gzipped one by one (level 9).
-BUDGET_RAW = 266000
-BUDGET_GZIP = 85000
+BUDGET_RAW = 272000
+BUDGET_GZIP = 87000
 
 
 def sizes(root):

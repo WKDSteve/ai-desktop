@@ -9,9 +9,9 @@
 #include <iterator>
 #include <mutex>
 
+#include "git_run.hpp"
 #include "jobs.hpp"
 #include "nlohmann/json.hpp"
-#include "process.hpp"
 #include "replace_file.hpp"
 
 using json = nlohmann::json;
@@ -22,57 +22,14 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::size_t kMaxGitOut = 256 * 1024;
-
 // One removal at a time: the end of a run and a sweep (at the end of ai-desktop) may reach the same worktree.
 std::mutex g_mutex;
 
-fs::path git_program() {
-#ifdef _WIN32
-    return process::find_on_path({"git.exe"});
-#else
-    return process::find_on_path({"git"});
-#endif
-}
-
-std::string trimmed(const std::string& text) {
-    const std::size_t begin = text.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos) {
-        return "";
-    }
-    return text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1);
-}
-
-std::string first_line(const std::string& text) {
-    const std::string all = trimmed(text);
-    const std::string line = all.substr(0, all.find_first_of("\r\n"));
-    return jobs::sanitize(line.substr(0, 200));
-}
-
-struct Git {
-    int code = -3;
-    std::string out;
-    std::string error;
-    bool ok() const { return code == 0; }
-};
-
-// git in `dir` (`-C`), never asking for anything (no terminal prompt, no credential window), and without a GIT_DIR
-// or GIT_WORK_TREE ai-desktop itself might have been started with.
-Git git(const fs::path& program, const fs::path& dir, std::vector<std::string> args, std::chrono::seconds timeout) {
-    Git result;
-    if (program.empty()) {
-        result.error = "git is not on PATH";
-        return result;
-    }
-    process::Spec spec;
-    spec.program = program;
-    spec.args = {"-C", dir.u8string()};
-    spec.args.insert(spec.args.end(), args.begin(), args.end());
-    spec.env = {{"GIT_TERMINAL_PROMPT", "0"}, {"GCM_INTERACTIVE", "never"}, {"GIT_DIR", ""},
-                {"GIT_WORK_TREE", ""},       {"GIT_INDEX_FILE", ""}};
-    result.code = process::run_capture(spec, timeout, kMaxGitOut, result.out, &result.error);
-    return result;
-}
+using git_run::first_line;
+using git_run::Git;
+using git_run::git;
+using git_run::git_program;
+using git_run::trimmed;
 
 fs::path record_of(const fs::path& root, const std::string& name) {
     return root / fs::u8path(name + ".json");

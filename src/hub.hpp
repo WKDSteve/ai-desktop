@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "config.hpp"
+#include "hub_archive.hpp"
 #include "hub_limits.hpp"
 #include "jobs.hpp"
 #include "nlohmann/json.hpp"
@@ -89,6 +90,9 @@ struct Remote {
 // What the person pasted, as an address of Remote; "" with the reason in `why`.
 std::string tailnet_address(const std::string& text, std::string& why);
 
+// An id of a participant: [a-z0-9] and single inner '-'.
+bool valid_id(const std::string& id);
+
 // SHA-256 as 64 lower-case hex digits.
 std::string sha256_hex(const std::string& bytes);
 
@@ -111,6 +115,11 @@ public:
     config::Status set_remote(const nlohmann::json& body);
     // The door as it should be now: closed too while the hub is turned off.
     Remote remote();
+    // The archive (hub_archive.hpp): where the durable copy goes, and what of the config is in it.
+    hub_archive::Settings archive();
+    config::Status keep_archive(const hub_archive::Settings& settings);
+    nlohmann::json durable();
+    const std::filesystem::path& log_dir() const { return log_dir_; }
     // {"id", "name"?, "provider", "account"?, "private_ok"?, "remote_ok"?}; `secret` gets the secret, which is shown this once.
     config::Status add(const nlohmann::json& body, std::string& secret);
     // {"name"?, "account"?, "private_ok"?, "remote_ok"?}
@@ -173,6 +182,7 @@ private:
         bool enabled = false;
         bool log_text = true;
         Remote remote;
+        hub_archive::Settings archive;
         std::string orchestrator;  // "" = nobody
         std::uint64_t term = 0;    // counts every change of the role
         std::string handover;      // to whom the orchestrator is asked to hand over; "" = it is not

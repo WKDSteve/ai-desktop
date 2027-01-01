@@ -38,17 +38,6 @@ std::string names(const char* const (&list)[N]) {
     return out;
 }
 
-// [a-z0-9] and single inner '-': it stands in addresses, in the log and in the text a session reads.
-bool valid_id(const std::string& id) {
-    if (id.empty() || id.size() > kMaxIdBytes || id.front() == '-' || id.back() == '-') return false;
-    for (std::size_t i = 0; i < id.size(); ++i) {
-        const char c = id[i];
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c == '-' && id[i - 1] != '-');
-        if (!ok) return false;
-    }
-    return true;
-}
-
 bool is_hex64(const std::string& text) {
     return text.size() == 64 && text.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
@@ -120,6 +109,17 @@ Status unknown(const std::string&) {
 }
 
 }  // namespace
+
+// [a-z0-9] and single inner '-': it stands in addresses, in the log and in the text a session reads.
+bool valid_id(const std::string& id) {
+    if (id.empty() || id.size() > kMaxIdBytes || id.front() == '-' || id.back() == '-') return false;
+    for (std::size_t i = 0; i < id.size(); ++i) {
+        const char c = id[i];
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c == '-' && id[i - 1] != '-');
+        if (!ok) return false;
+    }
+    return true;
+}
 
 Clock system_clock() {
     Clock clock;
@@ -233,6 +233,7 @@ Hub::State Hub::read(const json& document) {
         state.remote.open = bool_of(*door, "open", false) && !state.remote.address.empty();
         if (const auto port = door->find("port"); port != door->end() && valid_port(*port)) state.remote.port = port->get<int>();
     }
+    if (const auto archive = doc.find("archive"); archive != doc.end()) state.archive = hub_archive::read(*archive);
     if (const auto list = doc.find("participants"); list != doc.end() && list->is_array()) {
         for (const auto& item : *list) {
             if (!item.is_object()) continue;
@@ -296,6 +297,7 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
         document["hub"] = {{"enabled", state.enabled},
                            {"log_text", state.log_text},
                            {"remote", remote_json(state.remote)},
+                           {"archive", hub_archive::to_json(state.archive)},
                            {"orchestrator", state.orchestrator},
                            {"term", state.term},
                            {"handover", state.handover},
@@ -512,6 +514,50 @@ Remote Hub::remote() {
     Remote remote = state.remote;
     remote.open = remote.open && state.enabled;
     return remote;
+}
+
+hub_archive::Settings Hub::archive() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return load().archive;
+}
+
+Status Hub::keep_archive(const hub_archive::Settings& settings) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto st = store([&](State& state) -> Status {
+        state.archive = settings;
+        return {};
+    });
+    // The folder names the person, so it is not written down.
+    if (st.ok()) log_or_say({{"event", "archive"}, {"on", settings.on}, {"texts", settings.texts}});
+    return st;
+}
+
+// Without the hashes of the secrets, the address in the tailnet and what changes by itself (who was seen when).
+json Hub::durable() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    json list = json::array();
+    json rules = json::object();
+    for (const auto& p : state.participants) {
+        list.push_back({{"id", p.id},
+                        {"name", p.name},
+                        {"provider", p.provider},
+                        {"account", p.account},
+                        {"created", p.created},
+                        {"private_ok", p.private_ok},
+                        {"remote_ok", p.remote_ok}});
+        const std::string key = account_of(p);
+        if (const auto it = state.rules.find(key); it != state.rules.end()) rules[key] = limits::to_json(it->second);
+    }
+    return {{"version", 1},
+            {"enabled", state.enabled},
+            {"log_text", state.log_text},
+            {"orchestrator", state.orchestrator.empty() ? json(nullptr) : json(state.orchestrator)},
+            {"term", state.term},
+            {"handover", handover_json(state)},
+            {"strategy", state.strategy},
+            {"rules", std::move(rules)},
+            {"participants", std::move(list)}};
 }
 
 Status Hub::may_be_remote(const std::string& authorization) {

@@ -1,3 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { expect, test } from './load-guard.mjs';
 import { sideways, violations } from './places.mjs';
 import { freePort, request, startServer } from '../tests/helpers/server.mjs';
@@ -199,6 +204,49 @@ test('a person lets another computer in, for one participant', async ({ page }) 
   await form.getByRole('button', { name: 'Let no other computer in' }).click();
   await expect(form.getByLabel('Enter the address it names')).toHaveValue('https://pc.example-net.ts.net:8444');
   await expect(from()).rejects.toThrow('ECONNREFUSED');
+});
+
+test('the archive is turned on, says how it went, and is turned off', async ({ page }) => {
+  const vault = mkdtempSync(path.join(os.tmpdir(), 'ai-desktop-archive-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', vault, ...args], { stdio: 'pipe' });
+    git('init', '--quiet');
+    await open(page);
+    const form = page.getByRole('form', { name: 'Archive' });
+    const folder = form.getByLabel('Folder of the repository on this computer');
+    const name = form.getByLabel('Name of this computer');
+    await expect(form.getByLabel('Archive the texts of the messages too')).not.toBeChecked();
+    await folder.fill(vault);
+    await name.fill('Not Good');
+    await name.press('Enter');
+    expect(await name.evaluate((el) => el.validity.patternMismatch)).toBe(true);
+
+    // What the server refuses stays in the form.
+    await name.fill('pc-one');
+    await name.press('Enter');
+    await expect(page.locator('#hub-status')).toContainText('ai-vault.json');
+    await expect(folder).toHaveValue(vault);
+    await expect(name).toHaveValue('pc-one');
+
+    // Nobody can commit here, and the page says so.
+    writeFileSync(path.join(vault, 'ai-vault.json'), '{"ai_vault": 1}');
+    git('config', 'user.useConfigOnly', 'true');
+    git('config', 'user.email', '');
+    git('config', 'core.hooksPath', path.join(vault, 'hooks'));
+    mkdirSync(path.join(vault, 'hooks'));
+    writeFileSync(path.join(vault, 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await form.getByRole('button', { name: 'Turn the archive on' }).click();
+    await expect(form).toContainText(`Archived in ${vault} as pc-one`);
+    await expect(form).toContainText('Without the texts of the messages.');
+    await expect(form).toContainText('Not all archived: git commit failed');
+    await form.getByRole('button', { name: 'Archive now' }).click();
+    await expect(page.locator('#hub-status')).toHaveText('Archiving was asked for.');
+    await form.getByRole('button', { name: 'Turn the archive off' }).click();
+    await expect(folder).toHaveValue(vault);
+  } finally {
+    await server.stop();
+    rmSync(vault, { recursive: true, force: true });
+  }
 });
 
 test('an id the hub does not take is refused in the form', async ({ page }) => {

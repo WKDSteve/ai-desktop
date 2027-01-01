@@ -15,6 +15,16 @@ export interface Door {
   listening: boolean;
   error: string;
 }
+/** The durable copy in a git repository; `saved`: when it last went well since ai-desktop started. */
+export interface Archive {
+  on: boolean;
+  folder: string;
+  name: string;
+  texts: boolean;
+  busy: boolean;
+  saved: string;
+  error: string;
+}
 /** What the person runs once: Tailscale takes 8444 in the tailnet, a port that its Funnel cannot make public. */
 export const serveCommand = (port: number): string => `tailscale serve --bg --https=8444 ${port}`;
 

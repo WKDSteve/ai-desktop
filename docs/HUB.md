@@ -242,11 +242,35 @@ The hub cannot see whether a text really is private: a sender that marks a priva
 ## The log
 
 `hub-log/<year>-<month>.jsonl` in the configuration folder (beside `config.json`) gets one line for every message and every
-change of the switches, the door, the participants, the role, the strategy and the rules (not the numbers of the limits). A message that cannot be written down is not sent.
+change of the switches, the door, the archive, the participants, the role, the strategy and the rules (not the numbers of the limits). A message that cannot be written down is not sent.
 
 The whole text is in it. `{"log_text": false}` turns that off; sender, receiver, kind, time and size are still kept, and
 what was written before stays. No secret is ever in it. On Linux and macOS only you can open the folder; on Windows it has
 the rights of your profile. ai-desktop does not delete old files of the log.
+
+## The archive
+
+What the hub keeps lies on one computer only. The archive puts a durable copy into a git repository of yours, a private one.
+It is off until you turn it on:
+
+1. Make a private repository with a file `ai-vault.json` at its root: `{"ai_vault": 1}`. Without it ai-desktop writes
+   nothing there, so a wrong folder never gets the log.
+2. Clone it, with a branch that has an upstream. git must be able to commit and push there without asking: ai-desktop
+   answers no question of git, a passphrase of a signing key neither.
+3. On the page "Hub" name the folder and this computer. Each computer needs a name of its own.
+
+Below `hosts/<name>/` comes then, at the start, after a change of the archive, on "Archive now" and every ten minutes:
+
+- `config.json`: the switches, the participants with their labels, the role with its term, the strategy and the rules.
+  Never a secret, nor the hash of one, nor your address in the tailnet. On a new computer you add the participants again.
+- `log/<year>-<month>.jsonl`: the log. It only grows: a line that is there stays, also when the log here is gone.
+
+**The texts of the messages stay at home** unless you tick that; then the private ones go too. What was pushed stays in
+the history of the repository, and turning it off later takes nothing back.
+
+Only these files are committed, whatever else is staged there. The push takes the whole branch, so commits of your own
+that wait there go along; use a clone of its own for the archive. Without a network the commit stays and goes with the
+next push. What went wrong stands on the page; nothing is forced, and a rebase or a merge of yours is left alone.
 
 ## Routes
 
@@ -258,6 +282,9 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 | `GET /hub/recent` | the last 50 messages since ai-desktop started, the newest first, with whether each was `read` or is still `waiting` (neither: it went with its receiver); the `text` is `null` when texts are not logged |
 | `PUT /hub` | `{"enabled"?, "log_text"?}` |
 | `PUT /hub/remote` | `{"open"?, "address"?, "port"?}`: the door for other computers; `remote` of `GET /hub` also has `listening` and `error` |
+| `GET /hub/archive` | `{"on", "folder", "name", "texts", "busy", "saved", "error"}`; `saved`: when it last went well since the start, or `""` |
+| `PUT /hub/archive` | `{"on"?, "folder"?, "name"?, "texts"?}`; `400` with the reason when the folder cannot be used; answers as `GET` |
+| `POST /hub/archive` | archive now: `202`, `409` while it is turned off |
 | `PUT /hub/orchestrator` | `{"participant": "<id>" or null, "if_term": n}` |
 | `GET /hub/accounts` | the strategy and the accounts, the next one first, with labels and rules |
 | `PUT /hub/accounts` | `{"strategy"}`; answers as `GET` |
@@ -303,3 +330,6 @@ most 30 messages in a minute (`429`).
   then. After that, whoever is in your tailnet and may reach this computer there can knock, but needs a secret (see
   "Sessions on other computers"). Texts of messages then go to the computers whose participants you allowed: a private one
   only to a participant with `private_ok`, wherever it runs.
+- **The archive** goes to the server of your git repository: whoever can read that repository reads who takes part, the
+  labels of the accounts and who wrote to whom when, with the texts if you ticked them. ai-desktop cannot see whether the
+  repository is private.

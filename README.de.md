@@ -326,7 +326,7 @@ Person lesbar, beim Beenden entfernt): eine App der Familie schickt es als `Auth
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Einen Auftrag ausführen oder wegräumen (das Dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Zeitgesteuerte Läufe, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | Die Vorgabe zu den KI-Modellen, eine Zeile normaler Text (ändern nur mit einer Sitzung des Dashboards; siehe [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
-| `/hub`, `/hub/remote`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | Der Hub zwischen Sitzungen verschiedener Konten, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/HUB.md](docs/HUB.md)) |
+| `/hub`, `/hub/remote`, `/hub/archive`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | Der Hub zwischen Sitzungen verschiedener Konten, ab Werk aus (ändern nur mit einer Sitzung des Dashboards; siehe [docs/HUB.md](docs/HUB.md)) |
 | `/hub/accounts`, `/hub/participants/<id>/rule` | GET/PUT | Die Limits der Konten hinter den Teilnehmern, die Strategie und die Regeln (nur mit einer Sitzung des Dashboards) |
 | `/hub/me`, `/hub/messages`, `/hub/messages/ack`, `/hub/wait`, `/hub/report`, `/hub/candidates`, `/hub/handover` | GET/POST | Ein Teilnehmer des Hubs liest und schickt Nachrichten (nur mit seinem eigenen Geheimnis, nie aus einer Webseite) |
 | `/mcp` | POST | Dasselbe als MCP-Server: Eine Sitzung von Claude Code oder ein anderer Client verbindet sich mit dem Hub (siehe [docs/HUB.md](docs/HUB.md)) |

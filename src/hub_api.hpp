@@ -13,6 +13,9 @@
 //   GET    /hub/recent                     the last messages with their text; the session only
 //   PUT    /hub                            {"enabled"?, "log_text"?}
 //   PUT    /hub/remote                     {"open"?, "address"?, "port"?}: the door for other computers
+//   GET    /hub/archive                    where the durable copy goes, when it last went well; the session only
+//   PUT    /hub/archive                    {"on"?, "folder"?, "name"?, "texts"?}
+//   POST   /hub/archive                    do it now
 //   PUT    /hub/orchestrator               {"participant": id | null, "if_term": n}
 //   POST   /hub/participants               a new one; the answer holds its secret, this once
 //   PUT    /hub/participants/<id>          {"name"?, "account"?, "private_ok"?, "remote_ok"?}
@@ -36,7 +39,7 @@ struct Hooks {
 };
 
 void register_routes(httplib::Server& server, Hooks hooks);
-// After the port of ai-desktop is bound: opens the door when the person wants it open.
+// After the port of ai-desktop is bound: opens the door and keeps the archive when the person wants that.
 void start();
 // Before the process ends.
 void stop();

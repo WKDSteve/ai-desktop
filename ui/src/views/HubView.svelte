@@ -1,6 +1,7 @@
 <script lang="ts">
   // The hub: whether it is on, who takes part, who holds the role, and the last messages (docs/HUB.md).
   import { tick } from 'svelte';
+  import ArchiveForm from '../lib/ArchiveForm.svelte';
   import CopyButton from '../lib/CopyButton.svelte';
   import { formatInt, formatTs } from '../lib/format.ts';
   import DoorForm from '../lib/DoorForm.svelte';
@@ -240,6 +241,7 @@
     </form>
 
     <DoorForm door={data.remote} enabled={data.enabled} />
+    {#if hub.archive}<ArchiveForm archive={hub.archive} />{/if}
 
     <h2>{t('hub_messages')}</h2>
     <ul id="hub-messages">

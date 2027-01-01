@@ -355,7 +355,7 @@ task, see [docs/JOBS.md](docs/JOBS.md).
 | `/jobs/<id>/run`, `/jobs/<id>` | POST, DELETE | Run a job or put it away (the dashboard) |
 | `/schedule`, `/schedule/<id>` | GET/PUT/POST/DELETE | Scheduled runs, off by default (changed with a session of the dashboard only; see [docs/SCHEDULE.md](docs/SCHEDULE.md)) |
 | `/model-rule`, `/model-rule/preview` | GET/PUT/POST | The rule about AI models, a line of plain text (changed with a session of the dashboard only; see [docs/MODEL-RULE.md](docs/MODEL-RULE.md)) |
-| `/hub`, `/hub/remote`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
+| `/hub`, `/hub/remote`, `/hub/archive`, `/hub/participants`, `/hub/orchestrator`, `/hub/handover` | GET/PUT/POST/DELETE | The hub between sessions of different accounts, off by default (changed with a session of the dashboard only; see [docs/HUB.md](docs/HUB.md)) |
 | `/hub/accounts`, `/hub/participants/<id>/rule` | GET/PUT | The limits of the accounts behind the participants, the strategy and the rules (a session of the dashboard only) |
 | `/hub/me`, `/hub/messages`, `/hub/messages/ack`, `/hub/wait`, `/hub/report`, `/hub/candidates`, `/hub/handover` | GET/POST | A participant of the hub reads and sends messages (its own secret only, never from a web page) |
 | `/mcp` | POST | The same as an MCP server: a session of Claude Code or another client connects to the hub (see [docs/HUB.md](docs/HUB.md)) |
