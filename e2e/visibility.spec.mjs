@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, guardPages, test } from './load-guard.mjs';
 import { countPerLoad } from './per-load.mjs';
 import { goTo, status } from './places.mjs';
-import { startServer } from '../tests/helpers/server.mjs';
+import { freePort, startServer } from '../tests/helpers/server.mjs';
 
 // the poll of a running job (700 ms) and the reconnect of the event stream (3 s) rest while the tab is hidden and
 // catch up once when it is shown again.
@@ -79,6 +79,64 @@ test('a hidden tab does not poll a running job and reads it once when shown agai
 
   await setHidden(page, false);
   await expect.poll(reads.value).toBeGreaterThan(whileHidden);
+});
+
+// The pages of Playwright count as seen whatever their window does, so this one is opened past it, at Chrome itself. The
+// other tests here say what a tab does that is hidden; this one, that a minimized window is the same to it.
+test('a minimized window is a hidden tab', async ({ playwright }) => {
+  const configDir = mkdtempSync(path.join(os.tmpdir(), 'ai-desktop-minimized-'));
+  const port = await freePort();
+  let own;
+  const browser = await playwright.chromium.launch({ channel: 'chrome', args: [`--remote-debugging-port=${port}`] });
+  let socket;
+  try {
+    own = await startServer({ configDir });
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(await own.dashboardUrl())}`, { method: 'PUT' })).json();
+    socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error('no connection to the page'));
+    });
+    let last = 0;
+    let asked = 0;
+    const waiting = new Map();
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.method === 'Network.requestWillBeSent' && message.params.request.url.endsWith('/events')) asked += 1;
+      waiting.get(message.id)?.(message);
+    };
+    const send = async (method, params = {}) => {
+      const answer = new Promise((resolve) => waiting.set(++last, resolve));
+      socket.send(JSON.stringify({ id: last, method, params }));
+      const { result, error } = await answer;
+      if (error) throw new Error(`${method}: ${error.message}`);
+      return result;
+    };
+    const read = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    const { windowId } = await send('Browser.getWindowForTarget');
+    const setWindow = (windowState) => send('Browser.setWindowBounds', { windowId, bounds: { windowState } });
+    await send('Network.enable');
+    await expect.poll(() => read('/\\b(Connected|Verbunden)\\b/.test(document.body?.innerText)')).toBe(true);
+    expect(await read('document.hidden')).toBe(false);
+
+    await setWindow('minimized');
+    await expect.poll(() => read('document.hidden')).toBe(true);
+    // Its stream of events ends: a page that is seen asks for it again every 3 s.
+    await own.stop({ hard: true });
+    own = await startServer({ configDir, port: own.port });
+    asked = 0;
+    await new Promise((resolve) => setTimeout(resolve, 3600));
+    expect(asked).toBe(0);
+
+    await setWindow('normal');
+    await expect.poll(() => read('document.hidden')).toBe(false);
+    await expect.poll(() => asked).toBe(1);
+  } finally {
+    socket?.close();
+    await browser.close();
+    await own?.stop();
+    rmSync(configDir, { recursive: true, force: true });
+  }
 });
 
 /** The page connects once, not again while it is hidden, and once when it is shown again. */
