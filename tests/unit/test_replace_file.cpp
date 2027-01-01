@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 #include <system_error>
+#include <thread>
 
 #include "config.hpp"
 #include "minitest.hpp"
@@ -75,6 +76,28 @@ std::error_code refused_move(const fs::path& from, const fs::path& to) {
 }
 
 }  // namespace
+
+// Something else in its place stands in for a file that another program keeps closed for a moment.
+TEST(append_waits_a_little_for_a_file_that_cannot_be_opened) {
+    const fs::path dir = minitest::make_temp_dir("append");
+    const fs::path file = dir / "log.jsonl";
+    CHECK_EQ(files::append(file, "1\n"), std::string());
+    CHECK_EQ(files::append(file, "2\n"), std::string());
+    CHECK_EQ(minitest::read_file(file), std::string("1\n2\n"));
+    fs::remove(file);
+    fs::create_directories(file);
+    std::thread frees([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        fs::remove(file);
+    });
+    CHECK_EQ(files::append(file, "3\n"), std::string());
+    frees.join();
+    CHECK_EQ(minitest::read_file(file), std::string("3\n"));
+    fs::remove(file);
+    fs::create_directories(file);
+    CHECK(files::append(file, "4\n").find("cannot write") == 0);
+    minitest::remove_tree(dir);
+}
 
 TEST(replace_writes_a_new_file_and_over_an_old_one_and_leaves_nothing_beside) {
     const Folder box("replace");

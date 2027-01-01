@@ -207,6 +207,8 @@ describe("ai-desktop hub-wait", () => {
     // Without limits, without a secret, with a wrong one: still a status line that works.
     assert.deepEqual(await hook(secrets.worker, undefined, ["hub-limits"]).done, { code: 0, out: "", err: "" });
     assert.equal((await hook("", undefined, ["hub-limits"], status).done).code, 0);
+    // Nothing on stdin (NUL on Windows, a character device as a console is) is no terminal.
+    assert.equal(spawnSync(binaryPath(), ["hub-limits"], { stdio: "ignore" }).status, 0);
     assert.equal((await hook("0".repeat(64), undefined, ["hub-limits"], status).done).code, 0);
   });
 

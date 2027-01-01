@@ -23,6 +23,7 @@ add_library(ai_desktop_core STATIC
     src/catalog_parse.cpp
     src/cli.cpp
     src/ci_status.cpp
+    src/local_time.cpp
     src/machines.cpp
     src/config.cpp
     src/control_secret.cpp
@@ -32,6 +33,7 @@ add_library(ai_desktop_core STATIC
     src/model_choice.cpp
     src/model_rule.cpp
     src/models.cpp
+    src/parent.cpp
     src/paths.cpp
     src/process.cpp
     src/profile.cpp
@@ -137,6 +139,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_catalog_parse.cpp
         tests/unit/test_cli.cpp
         tests/unit/test_ci_status.cpp
+        tests/unit/test_local_time.cpp
         tests/unit/test_machines.cpp
         tests/unit/test_config.cpp
         tests/unit/test_control_secret.cpp
@@ -153,6 +156,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_model_rule.cpp
         tests/unit/test_models.cpp
         tests/unit/test_name_lookup.cpp
+        tests/unit/test_parent.cpp
         tests/unit/test_paths.cpp
         tests/unit/test_process.cpp
         tests/unit/test_profile.cpp

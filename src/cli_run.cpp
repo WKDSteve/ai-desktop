@@ -20,7 +20,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
-#include <tlhelp32.h>
 #else
 #include <fcntl.h>
 #include <signal.h>
@@ -30,6 +29,7 @@
 
 #include "control_secret.hpp"
 #include "family.hpp"
+#include "parent.hpp"
 #include "process.hpp"
 #include "resolve.hpp"
 #include "tray_text.hpp"
@@ -409,49 +409,11 @@ int do_cli_uninstall() {
     return kExitOk;
 }
 
-// Whether the process that started this one has ended (it was killed, and could not end its hooks).
-class Parent {
-public:
-#ifdef _WIN32
-    Parent() {
-        const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (all == INVALID_HANDLE_VALUE) return;
-        PROCESSENTRY32W entry{};
-        entry.dwSize = sizeof(entry);
-        for (BOOL more = Process32FirstW(all, &entry); more; more = Process32NextW(all, &entry)) {
-            if (entry.th32ProcessID != GetCurrentProcessId()) continue;
-            handle_ = OpenProcess(SYNCHRONIZE, FALSE, entry.th32ParentProcessID);
-            // There is no such process: it ended before this one could look. Any other error says nothing about it.
-            gone_ = !handle_ && GetLastError() == ERROR_INVALID_PARAMETER;
-            break;
-        }
-        CloseHandle(all);
-    }
-    ~Parent() {
-        if (handle_) CloseHandle(handle_);
-    }
-    bool gone() const { return gone_ || (handle_ && WaitForSingleObject(handle_, 0) == WAIT_OBJECT_0); }
-
-private:
-    HANDLE handle_ = nullptr;
-    bool gone_ = false;
-#else
-    bool gone() const { return getppid() != pid_; }
-
-private:
-    const pid_t pid_ = getppid();
-#endif
-public:
-    Parent(const Parent&) = delete;
-    Parent& operator=(const Parent&) = delete;
-#ifndef _WIN32
-    Parent() = default;
-#endif
-};
-
 bool typed_in_terminal() {
 #ifdef _WIN32
-    return GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_CHAR;
+    // Not the type of the file: NUL is a character device as well.
+    DWORD mode = 0;
+    return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) != 0;
 #else
     return isatty(STDIN_FILENO) != 0;
 #endif
@@ -488,7 +450,7 @@ int do_hub_wait() {
         return kExitFailed;
     }
     const bool remote = !place.address.empty();
-    const Parent parent;
+    const process::Parent parent;
     bool all = false;
     std::optional<bool> reached;
     if (!typed_in_terminal()) {

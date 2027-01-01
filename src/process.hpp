@@ -51,6 +51,9 @@ int run_capture(const Spec& spec, std::chrono::milliseconds timeout, std::size_t
 // The names of the variables of this process's environment.
 std::vector<std::string> env_names();
 
+// A variable of this process's environment as UTF-8 (std::getenv gives the ANSI code page on Windows); "" when unset.
+std::string env_utf8(const char* name);
+
 // The first of `names` in a folder of PATH (in order), or empty.
 std::filesystem::path find_on_path(const std::vector<std::string>& names);
 

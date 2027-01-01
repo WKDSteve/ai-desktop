@@ -195,7 +195,8 @@ Of the two windows of an account the fuller one counts.
 - **Threshold**: from this many percent on the account waits until the others have caught up. "No new work from 75 % on"
   is `75`. Once no other limited account is free it may be used again. `100` (at first) is no threshold.
 - **Order**: 1 to 99 for `fill-first`, 50 at first.
-- **Times**: when it may be used, at most 14, in the time of this computer; none is always. A time has its days (1 is
+- **Times**: when it may be used, at most 14, in the time of this computer (on Windows that of its settings, a variable `TZ`
+  does not count); none is always. A time has its days (1 is
   Monday) and `from` and `to`. An end that is not after the start is on the next day, so `00:00` to `00:00` is the whole
   day. Three accounts: one on Mondays (`[1]`, `00:00`–`00:00`), one on Tuesdays from 12 to 13 (`[2]`, `12:00`–`13:00`),
   one every night but Sunday's (`[1,2,3,4,5,6]`, `00:00`–`05:00`).
@@ -258,7 +259,8 @@ It is off until you turn it on:
    nothing there, so a wrong folder never gets the log.
 2. Clone it, with a branch that has an upstream. git must be able to commit and push there without asking: ai-desktop
    answers no question of git, a passphrase of a signing key neither.
-3. On the page "Hub" name the folder and this computer. Each computer needs a name of its own.
+3. On the page "Hub" name the folder and this computer. Each computer needs a name of its own; what Windows keeps for a
+   device (`con`, `nul`, `aux`, `prn`, `com1`, `lpt1` …) is refused.
 
 Below `hosts/<name>/` comes then, at the start, after a change of the archive, on "Archive now" and every ten minutes:
 
@@ -272,6 +274,11 @@ the history of the repository, and turning it off later takes nothing back.
 Only these files are committed, whatever else is staged there. The push takes the whole branch, so commits of your own
 that wait there go along; use a clone of its own for the archive. Without a network the commit stays and goes with the
 next push. What went wrong stands on the page; nothing is forced, and a rebase or a merge of yours is left alone.
+
+A git that takes longer than a minute (two for the network) is ended, and on Windows one that still runs when ai-desktop
+ends goes with it. What such a git leaves behind, its lock files and its half rebase, the next archiving takes away. To tell
+them from yours, `ai-desktop-archive.json` lies in the folder `.git` while a git of the archive runs; a lock that was there
+before, or came later, is never touched.
 
 ## Routes
 

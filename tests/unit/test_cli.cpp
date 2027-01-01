@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -212,14 +213,23 @@ TEST(hub_limits_takes_the_two_windows_and_nothing_else_of_the_status_line) {
         CHECK(cli::hub_limits_of(none).is_null());
     }
     const std::string command = json::parse(cli::hub_status_line_json("/opt/a $b/ai-desktop"))["statusLine"]["command"];
-    CHECK_EQ(command, std::string("\"/opt/a \\$b/ai-desktop\" hub-limits"));
+    CHECK_EQ(command, std::string("'/opt/a $b/ai-desktop' hub-limits"));
+    const std::string apostrophe = json::parse(cli::hub_status_line_json("/opt/o'n $b/ai-desktop"))["statusLine"]["command"];
+    CHECK_EQ(apostrophe, std::string("\"/opt/o'n \\$b/ai-desktop\" hub-limits"));
+    // Whatever code page reads it: the JSON is ASCII, and the path comes out of it as it was.
+    const std::string folder = "/opt/J\xC3\xB6rg";
+    for (const std::string& text : {cli::hub_status_line_json(folder), cli::hub_hooks_json(folder)}) {
+        CHECK(std::all_of(text.begin(), text.end(), [](unsigned char c) { return c < 0x80; }));
+    }
+    CHECK_EQ(json::parse(cli::hub_status_line_json(folder))["statusLine"]["command"].get<std::string>(), "'" + folder + "' hub-limits");
+    CHECK_EQ(json::parse(cli::hub_hooks_json(folder))["hooks"]["Stop"][0]["hooks"][0]["command"].get<std::string>(), folder);
 #ifdef _WIN32
     // Git Bash and PowerShell both run a path without quotes; one with a space needs them in Git Bash.
     const auto line = [](const char* program) {
         return json::parse(cli::hub_status_line_json(program))["statusLine"]["command"].get<std::string>();
     };
     CHECK_EQ(line("C:\\Apps\\ai-desktop\\ai-desktop.exe"), std::string("C:/Apps/ai-desktop/ai-desktop.exe hub-limits"));
-    CHECK_EQ(line("C:\\Program Files\\x\\ai-desktop.exe"), std::string("\"C:/Program Files/x/ai-desktop.exe\" hub-limits"));
+    CHECK_EQ(line("C:\\Program Files\\x\\ai-desktop.exe"), std::string("'C:/Program Files/x/ai-desktop.exe' hub-limits"));
 #endif
 }
 

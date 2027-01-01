@@ -345,12 +345,11 @@ std::string run_agent(const HooksPtr& hooks, const std::string& id, std::uint64_
 #else
     const char separator = ':';
 #endif
-    const char* path = std::getenv("PATH");
     process::Spec spec;
     spec.program = claude;
     spec.args = agent::claude_args(brief_file, fs::u8path(request.vault), agent::submodel(model));
     spec.cwd = own ? own->dir : cwd;
-    spec.env = {{"PATH", tasks.bin_dir.u8string() + separator + (path ? path : "")},
+    spec.env = {{"PATH", tasks.bin_dir.u8string() + separator + process::env_utf8("PATH")},
                 {"TASKS_VAULT", request.vault}};
     spec.stdin_text = agent::prompt(request, by_of(id), own ? own->branch : "");
     const std::string error = run_claude(hooks, id, run, std::move(spec), model);

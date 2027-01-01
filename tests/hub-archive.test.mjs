@@ -38,7 +38,11 @@ describe("the archive", () => {
     for (const [key, value] of [["user.name", "Test"], ["user.email", "test@example.com"], ["commit.gpgsign", "false"], ["core.hooksPath", "none"]]) {
       git(vault, "config", key, value);
     }
-    server = await startServer({ configDir: path.join(dir, "config") });
+    // A folder with an umlaut in front of git in PATH ended the server on Windows.
+    const umlaut = path.join(dir, "J\u00f6rg");
+    mkdirSync(umlaut);
+    const name = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH");
+    server = await startServer({ configDir: path.join(dir, "config"), env: { [name]: umlaut + path.delimiter + process.env[name] } });
     session = await server.session();
     await request(server.port, { method: "PUT", pathname: "/hub", body: { enabled: true }, headers: session });
     for (const id of ["boss", "worker"]) {
@@ -67,6 +71,9 @@ describe("the archive", () => {
     const res = await put({ on: true, folder: vault, name: "pc-one" });
     assert.equal(res.status, 400);
     assert.match(res.json.error.message, /ai-vault\.json/);
+    const device = await put({ name: "nul" });
+    assert.equal(device.status, 400);
+    assert.match(device.json.error.message, /Windows/);
     assert.equal((await state()).on, false);
   });
 

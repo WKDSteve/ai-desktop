@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "jobs.hpp"
+#include "local_time.hpp"
 #include "model_choice.hpp"
 #include "model_rule.hpp"
 #include "stop.hpp"
@@ -205,12 +206,7 @@ json to_json(const Run& run, bool with_text) {
 }  // namespace
 
 LocalTime local_time(std::time_t t) {
-    std::tm tm{};
-#ifdef _WIN32
-    localtime_s(&tm, &t);
-#else
-    localtime_r(&t, &tm);
-#endif
+    const std::tm tm = system_local_time(t);
     return {tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min};
 }
 

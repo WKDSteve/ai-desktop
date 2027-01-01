@@ -40,9 +40,21 @@ std::string check(const Settings& settings);
 // Puts `state` and what the log has more than the copy below hosts/<name>/. Returns "" or why it could not.
 std::string write(const Settings& settings, const nlohmann::json& state, const std::filesystem::path& log_dir);
 
+// How long a git may take; a test has less patience.
+struct Limits {
+    std::chrono::seconds local{60};
+    std::chrono::seconds network{120};
+};
+
+// Beside the index of the checkout while a git that changes it runs: which locks were there before. It stays behind when
+// that git was ended by force (the limit, the end of ai-desktop), and the next save() then takes away the locks it left.
+// A lock that was there before, or came later, is that of somebody else and is never touched.
+constexpr const char* kNote = "ai-desktop-archive.json";
+
 // check(), write(), then a commit of hosts/<name>/ alone and a push. Without anything new there is no commit, but what
 // an earlier push left behind is pushed. Returns "" or why it is not all there; the next time goes on from that.
-std::string save(const Settings& settings, const nlohmann::json& state, const std::filesystem::path& log_dir);
+std::string save(const Settings& settings, const nlohmann::json& state, const std::filesystem::path& log_dir,
+                 const Limits& limits = {});
 
 // Does `work` in a thread of its own: when it is asked to, and every `every`.
 class Keeper {

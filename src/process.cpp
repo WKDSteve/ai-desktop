@@ -107,17 +107,29 @@ std::vector<std::string> env_names() {
     return names;
 }
 
+std::string env_utf8(const char* name) {
+#ifdef _WIN32
+    // getenv() hands back the ANSI code page: a folder with an umlaut is then no UTF-8, and u8path() throws.
+    const wchar_t* value = _wgetenv(std::wstring(name, name + std::strlen(name)).c_str());
+    if (!value || !*value) return "";
+    const int size = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value, -1, out.data(), size, nullptr, nullptr);
+    out.resize(out.size() - 1);  // the 0 at its end
+    return out;
+#else
+    const char* value = std::getenv(name);
+    return value ? value : "";
+#endif
+}
+
 fs::path find_on_path(const std::vector<std::string>& names) {
-    const char* path = std::getenv("PATH");
-    if (!path) {
-        return {};
-    }
 #ifdef _WIN32
     const char separator = ';';
 #else
     const char separator = ':';
 #endif
-    const std::string text = path;
+    const std::string text = env_utf8("PATH");
     std::size_t start = 0;
     while (start <= text.size()) {
         const std::size_t end = std::min(text.find(separator, start), text.size());

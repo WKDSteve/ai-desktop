@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 
@@ -31,6 +32,35 @@ TEST(process_quotes_arguments_for_windows) {
     CHECK_EQ(process::quote_windows_arg("say \"hi\""), std::string("\"say \\\"hi\\\"\""));
     CHECK_EQ(process::quote_windows_arg("C:\\dir with space\\"), std::string("\"C:\\dir with space\\\\\""));
     CHECK_EQ(process::quote_windows_arg("C:\\no\\space"), std::string("C:\\no\\space"));
+}
+
+// getenv() gives the ANSI code page on Windows: an entry like C:\\Users\\Jörg\\bin before the one that is looked for threw.
+TEST(process_a_program_is_found_behind_and_in_a_folder_with_an_umlaut) {
+    const fs::path dir = minitest::make_temp_dir("path");
+    const fs::path umlaut = dir / fs::u8path("J\xC3\xB6rg \xC5\x82");
+    fs::create_directories(umlaut);
+    fs::create_directories(dir / "plain");
+    minitest::write_file(umlaut / "one.exe", "x");
+    minitest::write_file(dir / "plain" / "two.exe", "x");
+#ifdef _WIN32
+    const std::wstring old = _wgetenv(L"PATH");
+    _wputenv_s(L"PATH", (umlaut.wstring() + L";" + (dir / "plain").wstring()).c_str());
+#else
+    const std::string old = std::getenv("PATH");
+    minitest::set_env("PATH", umlaut.string() + ":" + (dir / "plain").string());
+#endif
+    const fs::path one = process::find_on_path({"one.exe"});
+    const fs::path two = process::find_on_path({"two.exe"});
+    const std::string path = process::env_utf8("PATH");
+#ifdef _WIN32
+    _wputenv_s(L"PATH", old.c_str());
+#else
+    minitest::set_env("PATH", old);
+#endif
+    CHECK(one == umlaut / "one.exe");
+    CHECK(two == dir / "plain" / "two.exe");
+    CHECK(path.find(umlaut.u8string()) == 0);
+    minitest::remove_tree(dir);
 }
 
 TEST(process_arguments_arrive_as_they_were) {

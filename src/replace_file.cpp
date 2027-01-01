@@ -201,6 +201,21 @@ Read read(const fs::path& path, std::string& text, bool patient) {
     return result;
 }
 
+std::string append(const fs::path& path, const std::string& bytes) {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    for (const auto wait : kWaits) {
+        if (out.is_open()) break;
+        std::this_thread::sleep_for(wait);
+        out.clear();
+        out.open(path, std::ios::binary | std::ios::app);
+    }
+    if (!out.is_open()) return "cannot write " + path.u8string();
+    // Once: what went in by half must not come twice.
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    return out ? "" : "failed while writing " + path.u8string();
+}
+
 std::string set_aside(const fs::path& path, fs::path& aside) {
     const std::string stamp = ".corrupt-" + std::to_string(static_cast<long long>(std::time(nullptr)));
     std::error_code ec;

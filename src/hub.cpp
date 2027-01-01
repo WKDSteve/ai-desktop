@@ -13,6 +13,8 @@
 #include <system_error>
 
 #include "control_secret.hpp"
+#include "local_time.hpp"
+#include "replace_file.hpp"
 #include "usage.hpp"
 
 namespace ai_desktop::hub {
@@ -132,12 +134,7 @@ Clock system_clock() {
     clock.steady = [] { return std::chrono::steady_clock::now(); };
     clock.moment = [] {
         const std::time_t now = std::time(nullptr);
-        std::tm local{};
-#ifdef _WIN32
-        localtime_s(&local, &now);
-#else
-        localtime_r(&now, &local);
-#endif
+        const std::tm local = system_local_time(now);
         return limits::Moment{static_cast<std::int64_t>(now), local.tm_wday == 0 ? 7 : local.tm_wday,
                               local.tm_hour * 60 + local.tm_min};
     };
@@ -345,10 +342,8 @@ std::string Hub::log(json line) {
     fs::permissions(log_dir_, fs::perms::owner_all, fs::perm_options::replace, ec);
     if (ec) return "the folder of the hub's log could not be restricted to you: " + ec.message();
 #endif
-    std::ofstream out(log_dir_ / (now.substr(0, 7) + ".jsonl"), std::ios::binary | std::ios::app);
-    out << line.dump() << "\n";
-    out.flush();
-    return out ? "" : "the hub's log could not be written";
+    const std::string why = files::append(log_dir_ / (now.substr(0, 7) + ".jsonl"), line.dump() + "\n");
+    return why.empty() ? "" : "the hub's log could not be written: " + why;
 }
 
 // For a change that already happened: it stands, and the dashboard says that its line is missing.

@@ -192,7 +192,8 @@ std::string hub_hooks_json(const std::string& program) {
     for (const char* event : {"SessionStart", "Stop", "StopFailure"}) {
         hooks[event] = json::array({{{"hooks", json::array({hook})}}});
     }
-    return json{{"hooks", hooks}}.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    // Only ASCII: a console or a pipe of PowerShell reads other bytes in its own code page.
+    return json{{"hooks", hooks}}.dump(2, ' ', true, json::error_handler_t::replace) + "\n";
 }
 
 std::string hub_status_line_json(const std::string& program) {
@@ -208,11 +209,17 @@ std::string hub_status_line_json(const std::string& program) {
         return c < 0x80 && (std::isalnum(c) || c == '/' || c == ':' || c == '.' || c == '_' || c == '-');
     });
 #endif
-    std::string word;
-    for (const char c : path) word += (c == '"' || c == '$' || c == '`' || c == '\\' ? std::string("\\") : "") + c;
-    if (quotes) word = "\"" + word + "\"";
+    // Single quotes: between them neither shell looks for a '$'.
+    std::string word = path;
+    if (quotes && path.find('\'') == std::string::npos) {
+        word = "'" + path + "'";
+    } else if (quotes) {
+        word = "\"";
+        for (const char c : path) word += (c == '"' || c == '$' || c == '`' || c == '\\' ? std::string("\\") : "") + c;
+        word += "\"";
+    }
     const json line = {{"type", "command"}, {"command", word + " hub-limits"}};
-    return json{{"statusLine", line}}.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    return json{{"statusLine", line}}.dump(2, ' ', true, json::error_handler_t::replace) + "\n";
 }
 
 std::string hub_address(const std::string& given) {

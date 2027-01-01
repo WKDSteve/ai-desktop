@@ -32,6 +32,10 @@ std::error_code move_over(const std::filesystem::path& from, const std::filesyst
 // the file beside is then gone, or, while another program holds it, goes with a write an hour or more later.
 std::string replace(const std::filesystem::path& path, const std::string& bytes, const ReplaceOptions& options = {});
 
+// Adds `bytes` at the end of `path`, which is made when it is missing. A file another program keeps closed to others is
+// tried again for about 0.3 s. Returns "" or why it failed.
+std::string append(const std::filesystem::path& path, const std::string& bytes);
+
 enum class Read {
     ok,
     missing,     // there is no such file

@@ -3,9 +3,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -175,7 +177,11 @@ TEST(hub_archive_settings_are_checked) {
     const std::string folder = fs::temp_directory_path().u8string();
     CHECK_EQ(archive::change({{"on", true}}, s).http, 400);
     CHECK_EQ(archive::change({{"folder", "vault"}}, s).http, 400);
-    for (const char* name : {"../up", "PC", "a--b", ".."}) CHECK_EQ(archive::change({{"name", name}}, s).http, 400);
+    for (const char* name : {"../up", "PC", "a--b", "..", "con", "nul", "aux", "prn", "com1", "lpt9"}) CHECK_EQ(archive::change({{"name", name}}, s).http, 400);
+    for (const char* name : {"console", "com", "com10", "lpt-1"}) {
+        archive::Settings other;
+        CHECK(archive::change({{"name", name}}, other).ok());
+    }
     CHECK_EQ(archive::change({{"more", 1}}, s).http, 400);
     CHECK_EQ(archive::change({{"on", "yes"}}, s).http, 400);
     CHECK_EQ(archive::to_json(s), archive::to_json({}));
@@ -205,4 +211,128 @@ TEST(hub_archive_keeper_works_when_asked_and_says_how_it_went) {
     until(2);
     CHECK_EQ(keeper->state(), json({{"busy", false}, {"saved", "2026-12-31T18:00:00Z"}, {"error", ""}}));
     keeper->stop(std::chrono::seconds(5));
+}
+
+TEST(hub_archive_keeper_survives_work_that_throws) {
+    std::atomic<int> told{0};
+    auto* keeper = new archive::Keeper([](bool&) -> std::string { throw std::runtime_error("no such luck"); },
+                                       [] { return std::string("now"); }, [&] { ++told; }, std::chrono::hours(1));
+    keeper->start();
+    for (int i = 0; i < 1000 && told < 1; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    CHECK_EQ(keeper->state(), json({{"busy", false}, {"saved", ""}, {"error", "the archive failed: no such luck"}}));
+    keeper->stop(std::chrono::seconds(5));
+}
+
+// A filter that does not end holds git in the middle of `add` or `commit`, with the lock of the index.
+TEST(hub_archive_goes_on_after_a_git_that_was_ended_by_force) {
+    Vault v;
+    const fs::path lock = v.checkout / ".git" / "index.lock";
+    put(v.checkout / ".git" / "info" / "attributes", "hosts/** filter=slow\n");
+    v.run(v.checkout, {"config", "filter.slow.clean", "sleep 60"});
+    const archive::Limits short_ones{std::chrono::seconds(4), std::chrono::seconds(60)};
+    const std::string said = archive::save(v.settings, {{"term", 1}}, v.log_dir, short_ones);
+    CHECK(said.find("git add failed: it did not end within 4 s") == 0);
+    CHECK(fs::exists(lock));
+    v.run(v.checkout, {"config", "filter.slow.clean", "cat"});
+    CHECK_EQ(archive::save(v.settings, {{"term", 1}}, v.log_dir, short_ones), std::string());
+    CHECK(!fs::exists(lock));
+    CHECK(!fs::exists(v.checkout / ".git" / archive::kNote));
+    CHECK_EQ(json::parse(v.pushed("hosts/pc-one/config.json")), json({{"term", 1}}));
+}
+
+TEST(hub_archive_leaves_the_lock_of_somebody_else_alone) {
+    Vault v;
+    const fs::path lock = v.checkout / ".git" / "index.lock";
+    const fs::path note = v.checkout / ".git" / archive::kNote;
+    // One that is there when git starts.
+    put(lock, "theirs");
+    for (int turn = 0; turn < 2; ++turn) CHECK(v.save().find("index.lock") != std::string::npos);
+    CHECK_EQ(get(lock), std::string("theirs"));
+    // A git was ended by force an hour ago, and each of these locks is not from it: there before, and come later.
+    const auto hour_ago = fs::file_time_type::clock::now() - std::chrono::hours(1);
+    const auto note_of = [&](const json& locks) {
+        put(note, json({{"step", "add"}, {"limit", 60}, {"locks", locks}}).dump());
+        fs::last_write_time(note, hour_ago);
+    };
+    note_of(json::array());
+    CHECK(v.save().find("index.lock") != std::string::npos);
+    CHECK_EQ(get(lock), std::string("theirs"));
+    note_of({lock.u8string()});
+    fs::last_write_time(lock, hour_ago + std::chrono::seconds(1));
+    CHECK(v.save().find("index.lock") != std::string::npos);
+    CHECK_EQ(get(lock), std::string("theirs"));
+    // The same, but from that git.
+    note_of(json::array());
+    fs::last_write_time(lock, hour_ago + std::chrono::seconds(1));
+    CHECK_EQ(v.save(), std::string());
+    CHECK(!fs::exists(lock));
+}
+
+TEST(hub_archive_ends_its_own_rebase_that_was_ended_by_force) {
+    Vault v;
+    const fs::path other = v.dir / "other";
+    v.clone(other);
+    auto two = v.settings;
+    two.folder = other.u8string();
+    two.name = "pc-two";
+    CHECK_EQ(archive::save(two, {{"term", 2}}, v.log_dir), std::string());
+    // Stopped in the middle, as one that was ended by force leaves it.
+    const auto half = git(git_program(), v.checkout, {"-c", "core.editor=true", "rebase", "--quiet", "-i", "--exec", "false", "--root"}, std::chrono::seconds(30));
+    CHECK(!half.ok());
+    const fs::path middle = v.checkout / ".git" / "rebase-merge";
+    CHECK(fs::exists(middle));
+    CHECK(v.save().find("under way") != std::string::npos);
+    const fs::path note = v.checkout / ".git" / archive::kNote;
+    put(note, json({{"step", "rebase"}, {"limit", 60}, {"locks", json::array()}}).dump());
+    const auto then = fs::last_write_time(middle) - std::chrono::seconds(1);
+#ifndef _WIN32
+    // Within the limit that git may still be at work: nothing is touched.
+    CHECK(v.save().find("may still be at work") != std::string::npos);
+    CHECK(fs::exists(middle));
+#endif
+    fs::last_write_time(note, then - std::chrono::minutes(2));
+    fs::last_write_time(middle, then - std::chrono::minutes(2));
+    CHECK_EQ(v.save(), std::string());
+    CHECK(!fs::exists(middle));
+    CHECK_EQ(json::parse(v.pushed("hosts/pc-one/config.json")), json({{"term", 1}}));
+    CHECK_EQ(json::parse(v.pushed("hosts/pc-two/config.json")), json({{"term", 2}}));
+}
+
+// core.autocrlf=true is what Git for Windows sets: its warning about line ends stood where the reason belongs.
+TEST(hub_archive_says_why_git_failed_and_not_what_it_warned_of) {
+    Vault v;
+    v.run(v.checkout, {"config", "core.autocrlf", "true"});
+    v.run(v.checkout, {"config", "core.safecrlf", "true"});
+    const fs::path hooks = v.dir / "hooks";
+    put(hooks / "pre-commit", "#!/bin/sh\necho 'warning: a word before' >&2\necho 'no room left' >&2\nexit 1\n");
+    fs::permissions(hooks / "pre-commit", fs::perms::owner_all);
+    v.run(v.checkout, {"config", "core.hooksPath", hooks.u8string()});
+    CHECK_EQ(v.save(), std::string("git commit failed: no room left"));
+    v.run(v.checkout, {"config", "core.hooksPath", "none"});
+    CHECK_EQ(v.save(), std::string());
+    CHECK_EQ(v.pushed("hosts/pc-one/log/2026-12.jsonl"), kBare1);
+}
+
+// A program that answers would be asked for a login by git: through both variables and the setting.
+TEST(git_asks_no_askpass_program) {
+    const fs::path dir = minitest::make_temp_dir("askpass");
+    const fs::path asked = dir / "asked";
+    const fs::path program = dir / "askpass.sh";
+    put(program, "#!/bin/sh\necho asked > '" + asked.generic_u8string() + "'\necho me\n");
+    fs::permissions(program, fs::perms::owner_all);
+    const fs::path input = dir / "input";
+    put(input, "protocol=https\nhost=example.invalid\n\n");
+    const std::string fill = "alias.ask=!git credential fill < '" + input.generic_u8string() + "'";
+    const auto ask = [&](const std::string& setting) {
+        return git(git_program(), dir, {"-c", "credential.helper=", "-c", setting, "-c", fill, "ask"}, std::chrono::seconds(30));
+    };
+    for (const char* name : {"GIT_ASKPASS", "SSH_ASKPASS"}) {
+        const char* before = std::getenv(name);
+        const std::string old = before ? before : "";
+        minitest::set_env(name, program.generic_u8string());
+        CHECK(!ask("user.name=x").ok());
+        minitest::set_env(name, old);
+        CHECK(!fs::exists(asked));
+    }
+    minitest::remove_tree(dir);
 }
