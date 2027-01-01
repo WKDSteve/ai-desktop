@@ -67,12 +67,4 @@
   .filter :global(select) {
     inline-size: 100%;
   }
-  /* 24 px at least: the x is a target of its own. */
-  .filter :global(.clear) {
-    min-inline-size: 24px;
-    min-block-size: 24px;
-  }
-  .filter :global(.clear-select > select.clearable) {
-    padding-inline-end: 3rem;
-  }
 </style>
