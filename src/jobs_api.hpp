@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "httplib.h"
@@ -41,6 +43,10 @@ struct Hooks {
 // Is `host` (the Host header) this server's: 127.0.0.1, localhost or [::1] with the port it listens on? A name
 // that resolves to the loopback address (DNS rebinding) is not.
 bool is_own_host(const std::string& host, int port);
+
+// The run of a job that the store moved to Running; register_routes() gives it a thread of its own. Exposed for the unit
+// tests: only between the two can they stop the job, or make its area private.
+void run_job(const std::shared_ptr<const Hooks>& hooks, const std::string& id, std::uint64_t run);
 
 void register_routes(httplib::Server& server, Hooks hooks);
 

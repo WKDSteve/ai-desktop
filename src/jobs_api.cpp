@@ -646,6 +646,8 @@ void run_image(const HooksPtr& hooks, const std::string& id, std::uint64_t run, 
     jobs::store().finish(id, run, "");
 }
 
+}  // namespace
+
 // The run of a job that Store::start() moved to Running, on a thread of its own: a review, Claude Code for the agent
 // model (when it, the tasks command and its brief are there), else one answer of the model.
 void run_job(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
@@ -722,6 +724,8 @@ void run_job(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
     own.remove_now();
     answer_once_instead(hooks, id, run, *job, why, jobs::run_prompt(request), jobs::run_system());
 }
+
+namespace {
 
 void spawn_run(const HooksPtr& hooks, const std::string& id, std::uint64_t run) {
     hooks->event("job", "jobs", id);
