@@ -266,6 +266,10 @@ export const STRINGS = {
     'Sessions of different accounts and providers send messages to each other. One holds the role of the orchestrator and hands out the work.'],
   hub_on: ['Hub eingeschaltet', 'Hub turned on'],
   hub_log_text: ['Nachrichten mit ihrem Text protokollieren', 'Log messages with their text'],
+  hub_chat_confirm: ['Rollenwechsel auch im Chat bestätigen', 'Confirm a change of the role in the chat too'],
+  hub_chat_confirm_hint: [
+    'Aus: Dein Ja zählt nur auf dieser Seite. An: Claude Code fragt dich auch im Chat. Das ist bequemer, aber schwächer: Ein Hook oder ein Programm mit dem Geheimnis der Sitzung könnte dort an deiner Stelle antworten.',
+    'Off: your yes counts on this page only. On: Claude Code asks you in the chat too. That is easier, but weaker: a hook or a program with the secret of the session could answer there in your place.'],
   hub_log_error: ['Protokoll: ', 'Log: '],
   hub_role: ['Rolle', 'Role'],
   hub_role_label: ['Orchestrator', 'Orchestrator'],
@@ -281,6 +285,13 @@ export const STRINGS = {
   hub_handover_off: ['Keine Übergabe mehr.', 'No handover any more.'],
   hub_handover_waits: ['Übergabe an {to} seit {t}: wartet auf den Bericht von {from}.', 'Handover to {to} since {t}: waits for the report of {from}.'],
   hub_handover_cancel: ['Übergabe abbrechen', 'Cancel the handover'],
+  hub_request_title: ['Rolle des Orchestrators übergeben?', 'Hand over the role of the orchestrator?'],
+  hub_request_text: [
+    'Bisher: {from}. Neu: {to}. Angefragt von {by}, {t}. Nur du entscheidest das. Ohne dein Ja ändert sich nichts.',
+    'Now: {from}. Next: {to}. Asked by {by}, {t}. Only you decide this. Nothing changes without your yes.'],
+  hub_request_yes: ['Ja, Rolle übergeben', 'Yes, hand over the role'],
+  hub_request_no: ['Nein', 'No'],
+  hub_request_declined: ['Abgelehnt. Nichts hat sich geändert.', 'Declined. Nothing changed.'],
   hub_role_stale: [
     'Die Rolle hat inzwischen gewechselt, nichts geändert. Sieh nach, wer sie hat.',
     'The role changed meanwhile, nothing was changed. Look who holds it.'],

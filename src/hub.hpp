@@ -67,6 +67,11 @@ constexpr std::size_t kTaskHeadBytes = 200;
 // What a session gives when it hands over the role; no kind a participant can send.
 constexpr const char* kHandover = "handover";
 
+// A session asks the person for a change of the role (request_role): how long the question stands, and how long the
+// session is not heard with another one after a no.
+constexpr std::chrono::minutes kRequestStands{15};
+constexpr std::chrono::minutes kRequestAgain{10};
+
 // The name of the role as an address: whoever holds it reads the message, also when it changes hands in between.
 constexpr const char* kOrchestrator = "orchestrator";
 
@@ -109,7 +114,7 @@ public:
     // neither: it went with its receiver. Their text only when it was logged: what the person did not want kept is not
     // shown later either.
     nlohmann::json recent();
-    // {"enabled"?: bool, "log_text"?: bool}
+    // {"enabled"?: bool, "log_text"?: bool, "chat_confirm"?: bool}
     config::Status configure(const nlohmann::json& body);
     // {"open"?, "address"?, "port"?}
     config::Status set_remote(const nlohmann::json& body);
@@ -133,6 +138,8 @@ public:
     // {"participant": "<id>" | null, "if_term": n}: asks the one that holds the role to hand it over to this one, or takes
     // that back. The role stays where it is until it did (hand_over), but it hands out no new task.
     config::Status ask_handover(const nlohmann::json& body);
+    // No to what a session asked for (request_role). The yes is assign or ask_handover with the one it named.
+    config::Status decline_role();
 
     // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
     // provider and account label share an account; one without a label is an account of its own.
@@ -164,6 +171,13 @@ public:
     // {"term": n, "report": "...", "private"?: bool}: gives the role to the one the person named, with the report as its
     // first message. Tried again with the same term it answers as the first time.
     config::Status hand_over(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out);
+    // {"to"?: "<id>"}, itself when left out: asks the person to give the role to this one. Nothing moves and nothing is
+    // held back by it. `question`: what to show the person in the chat, null unless they allowed the answer there;
+    // {"text", "code"}.
+    config::Status request_role(const std::string& authorization, const nlohmann::json& body, nlohmann::json& out,
+                                nlohmann::json& question);
+    // The answer from the chat to the question with this code; 403 unless the person allowed that in the dashboard.
+    config::Status answer_role(const std::string& authorization, const std::string& code, bool yes, nlohmann::json& out);
     // For the orchestrator only: which participants should get the next work. Without the labels of the accounts.
     config::Status candidates(const std::string& authorization, nlohmann::json& out);
 
@@ -181,6 +195,7 @@ private:
     struct State {
         bool enabled = false;
         bool log_text = true;
+        bool chat_confirm = false;  // a yes to request_role may come from the chat
         Remote remote;
         hub_archive::Settings archive;
         std::string orchestrator;  // "" = nobody
@@ -194,6 +209,15 @@ private:
         const Participant* find(const std::string& id) const;
         // The one whose secret this is; null for anybody else.
         const Participant* known(const std::string& authorization) const;
+    };
+    // What a session asked the person for. In memory only: a question from before a start is asked again.
+    struct Request {
+        std::string by;  // "" = there is none
+        std::string to;
+        std::uint64_t term = 0;
+        std::string since;
+        std::string code;
+        std::chrono::steady_clock::time_point at{};
     };
     struct Message {
         std::uint64_t seq = 0;
@@ -239,6 +263,9 @@ private:
         bool role_news = false;
         bool role_told = false;
         std::chrono::steady_clock::time_point role_told_at{};
+        // The person said no to its request_role.
+        bool refused = false;
+        std::chrono::steady_clock::time_point refused_at{};
     };
 
     static State read(const nlohmann::json& document);
@@ -254,6 +281,12 @@ private:
     bool wakeable(const std::string& id) const;
     void tell_role(const std::string& id);
     static nlohmann::json handover_json(const State& state);
+    // Whether the request still stands: not too old, and the role as it was when it was made.
+    bool stands(const State& state) const;
+    nlohmann::json request_json(const State& state) const;
+    // assign and ask_handover with the lock held; `where` the person said so goes to the log.
+    config::Status give_role(const std::string& id, std::uint64_t if_term, const char* where);
+    config::Status want_handover(const std::string& id, std::uint64_t if_term, const char* where);
     // Writes the message down and puts it into the box; `receiver`: who holds the role, for one to the role.
     config::Status post(Message m, std::deque<Message>& box, const std::string* receiver, bool log_text, std::uint64_t& seq);
     std::string log(nlohmann::json line);
@@ -268,6 +301,7 @@ private:
     std::deque<Message> recent_;
     std::deque<Task> tasks_;  // handed out, not reported on
     Message handed_;          // the last handover, for one that is tried again
+    Request request_;
     std::uint64_t last_seq_ = 0;
     std::string log_error_;
 };

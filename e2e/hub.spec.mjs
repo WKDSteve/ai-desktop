@@ -316,6 +316,44 @@ test('the role is handed over with a report, or taken away at once', async ({ pa
   await expect(status).toBeFocused();
 });
 
+test('a session asks for another orchestrator, and only the person says yes', async ({ page }) => {
+  await open(page);
+  await page.locator('#hub-enabled').check();
+  const a = await add(page, 'a');
+  await add(page, 'b');
+  await give(page, 'a');
+  const status = page.locator('#hub-status');
+  const box = page.locator('#hub-request');
+  const ask = async (who, to) => {
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'hub_request_role', arguments: { to } } };
+    const res = await server.post('/mcp', body, { ...as(who), 'MCP-Protocol-Version': '2025-11-25' });
+    expect(res.json.result.isError, res.text).toBe(false);
+  };
+
+  await ask(a, 'b');
+  await expect(box).toContainText(/Now: a\. Next: b\. Asked by a, .+\. Only you decide this\./); // without a reload
+  expect(await violations(page)).toEqual([]);
+  expect((await overview()).handover).toBe(null);
+  await box.getByRole('button', { name: 'Yes, hand over the role' }).click();
+  await expect(status).toHaveText('The handover to b is asked for.');
+  await expect(status).toBeFocused();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator('#hub-handover')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancel the handover' }).click();
+  await ask(a, 'b');
+  await box.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(status).toHaveText('Declined. Nothing changed.');
+  await expect(status).toBeFocused();
+  await expect(box).toHaveCount(0);
+  expect((await overview()).handover).toBe(null);
+
+  const chat = page.getByLabel('Confirm a change of the role in the chat too');
+  await expect(chat).not.toBeChecked();
+  await chat.check();
+  await expect.poll(async () => (await overview()).chat_confirm).toBe(true);
+});
+
 // --- the accounts ---
 
 const inHours = (hours) => Math.floor(Date.now() / 1000) + hours * 3600;

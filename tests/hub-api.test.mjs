@@ -174,6 +174,12 @@ describe("the hub", () => {
     assert.equal((await request(server.port, { method: "DELETE", pathname: "/hub/participants/limited", headers: session })).status, 204);
   });
 
+  it("lets only the person say no to a wish for the role", async () => {
+    const drop = (headers) => request(server.port, { method: "DELETE", pathname: "/hub/request", headers });
+    for (const headers of [NO_AUTH, {}]) assert.equal((await drop(headers)).status, 401);
+    assert.equal((await drop(session)).status, 409); // nobody asked
+  });
+
   it("lets only the person ask for a handover, and only the orchestrator do it", async () => {
     await add("old", { private_ok: true });
     await add("new", { private_ok: true });

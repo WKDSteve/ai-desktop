@@ -7,12 +7,16 @@ import { call, CallError, errorText } from './session.svelte.ts';
 interface Overview {
   enabled: boolean;
   log_text: boolean;
+  /** A yes to `request` may come from the chat too. */
+  chat_confirm: boolean;
   log_error: string;
   remote: Door;
   orchestrator: string | null;
   term: number;
   /** The one that holds the role is asked to give it to this one. */
   handover: { to: string; since: string } | null;
+  /** A session asks to give the role to `to`; nothing moves before the person says yes. */
+  request: { by: string; to: string; since: string } | null;
   waiting_for_orchestrator: number;
   participants: Participant[];
 }
@@ -68,14 +72,14 @@ class Hub {
       answer = await call<T>(method, '/hub' + path, body);
       this.status = note(done, 'ok');
     } catch (err) {
-      const stale = (path === '/orchestrator' || path === '/handover') && err instanceof CallError && err.http === 409;
+      const stale = (path === '/orchestrator' || path === '/handover' || path === '/request') && err instanceof CallError && err.http === 409;
       this.status = note(stale ? t('hub_role_stale') : t('error') + errorText(err), 'bad');
     }
     await this.load();
     return answer;
   }
 
-  async set(body: { enabled?: boolean; log_text?: boolean }): Promise<void> {
+  async set(body: { enabled?: boolean; log_text?: boolean; chat_confirm?: boolean }): Promise<void> {
     await this.#change('PUT', '', body, t('job_settings_saved'));
   }
   async allow(id: string, what: { private_ok: boolean } | { remote_ok: boolean }): Promise<void> {
@@ -105,6 +109,10 @@ class Hub {
   async askHandover(id: string | null): Promise<void> {
     const body = { participant: id, if_term: this.data?.term ?? 0 };
     await this.#change('PUT', '/handover', body, id ? t('hub_handover_asked', { id }) : t('hub_handover_off'));
+  }
+  /** No to what a session asked for. */
+  async declineRole(): Promise<void> {
+    await this.#change('DELETE', '/request', undefined, t('hub_request_declined'));
   }
   /** Resolves to whether there is a secret to show. */
   async add(body: object): Promise<boolean> {

@@ -725,6 +725,105 @@ TEST(hub_hands_the_role_over_with_a_report) {
     CHECK_EQ(p.send(next, {{"to", "boss"}, {"kind", "handover"}, {"text", "x"}}), 400);  // no message like others
 }
 
+TEST(hub_changes_the_role_on_call_only_after_a_yes_of_the_person) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto next = p.add("next");
+    const auto worker = p.add("worker");
+    p.lead("boss");
+    const std::uint64_t term = p.term();
+    json out, question;
+    const auto ask = [&](const std::string& who, const json& body) { return p.it->request_role(who, body, out, question).http; };
+    const auto pending = [&] { return p.it->overview()["request"]; };
+    CHECK_EQ(p.it->request_role("Bearer " + std::string(64, '0'), json::object(), out, question).http, 401);
+    CHECK_EQ(ask(worker, {{"to", "stranger"}}), 404);
+    CHECK_EQ(ask(worker, {{"to", "boss"}}), 409);
+    CHECK_EQ(ask(worker, {{"to", 1}}), 400);
+    CHECK_EQ(ask(worker, {{"to", "next"}, {"confirm", true}}), 400);
+    CHECK(pending().is_null());
+
+    // Asking moves nothing and holds nothing back, and no session can say yes: the page is the only place.
+    CHECK_EQ(ask(worker, {{"to", "next"}}), 0);
+    CHECK(question.is_null());
+    CHECK_EQ(pending()["by"], "worker");
+    CHECK_EQ(pending()["to"], "next");
+    CHECK(!pending().contains("code"));
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    CHECK(p.it->overview()["handover"].is_null());
+    CHECK_EQ(p.it->hand_over(boss, {{"term", term}, {"report", "r"}}, out).http, 409);
+    CHECK_EQ(p.send(boss, task("worker", term)), 0);
+    for (const auto& who : {boss, next, worker}) CHECK_EQ(p.it->answer_role(who, "", true, out).http, 403);
+    CHECK_EQ(ask(next, json::object()), 409);  // one question at a time
+
+    // No: not heard again for a while. Another one is.
+    CHECK(p.it->decline_role().ok());
+    CHECK_EQ(p.it->decline_role().http, 409);
+    CHECK_EQ(ask(worker, {{"to", "next"}}), 429);
+    CHECK_EQ(ask(next, json::object()), 0);
+    CHECK_EQ(pending()["to"], "next");
+    p.steady += hub::kRequestStands;
+    CHECK(pending().is_null());  // too old
+    CHECK_EQ(ask(worker, {{"to", "next"}}), 0);
+
+    // Yes, as the page says it: the handover with a report, as ever.
+    CHECK(p.it->ask_handover({{"participant", "next"}, {"if_term", term}}).ok());
+    CHECK(pending().is_null());
+    CHECK_EQ(ask(worker, {{"to", "worker"}}), 409);  // one is under way
+    CHECK(p.it->ask_handover({{"participant", nullptr}, {"if_term", term}}).ok());
+    CHECK(pending().is_null());  // taking the handover back does not bring the question back
+    // It is over when the role changes otherwise.
+    CHECK_EQ(ask(worker, {{"to", "next"}}), 0);
+    p.lead("worker");
+    CHECK(pending().is_null());
+    CHECK(p.log().find("\"role_requested\"") != std::string::npos);
+    CHECK(p.log().find("\"role_declined\"") != std::string::npos);
+}
+
+TEST(hub_takes_the_yes_from_the_chat_only_when_the_person_allowed_it) {
+    Place p;
+    const auto boss = p.add("boss");
+    const auto next = p.add("next");
+    json out, question;
+    const auto ask = [&](const std::string& who, const json& body) { return p.it->request_role(who, body, out, question).http; };
+    const auto say = [&](const std::string& who, const std::string& code, bool yes) { return p.it->answer_role(who, code, yes, out).http; };
+    CHECK_EQ(p.it->overview()["chat_confirm"], false);
+    CHECK(p.it->configure({{"chat_confirm", true}}).ok());
+    p.restart();
+    CHECK_EQ(p.it->overview()["chat_confirm"], true);
+
+    // Nobody holds it: a yes gives it.
+    CHECK_EQ(ask(next, {{"to", "boss"}}), 0);
+    const std::string first = question["code"];
+    CHECK(question["text"].get<std::string>().find("Neu: boss\nAngefragt von: next") != std::string::npos);
+    CHECK(question["text"].get<std::string>().find("Next: boss\nAsked by: next") != std::string::npos);
+    CHECK_EQ(ask(next, {{"to", "boss"}}), 0);
+    CHECK_EQ(question["code"], first);  // the same question
+    CHECK_EQ(say(boss, first, true), 409);  // not the one that asked
+    CHECK_EQ(say(next, std::string(64, '0'), true), 409);
+    CHECK_EQ(say(next, first, true), 0);
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    CHECK_EQ(say(next, first, true), 409);  // once
+    CHECK(p.log().find("\"by\":\"chat\"") != std::string::npos);
+
+    // Another question, so an answer to the one before is none.
+    CHECK_EQ(ask(boss, {{"to", "next"}}), 0);
+    const std::string second = question["code"];
+    CHECK_EQ(say(boss, second, false), 0);
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");
+    CHECK_EQ(say(boss, second, true), 409);
+    CHECK_EQ(ask(boss, {{"to", "next"}}), 429);
+
+    p.steady += hub::kRequestAgain;
+    CHECK_EQ(ask(boss, {{"to", "next"}}), 0);
+    const std::string third = question["code"];
+    CHECK(p.it->configure({{"chat_confirm", false}}).ok());
+    CHECK_EQ(say(boss, third, true), 403);  // turned off meanwhile
+    CHECK(p.it->configure({{"chat_confirm", true}}).ok());
+    CHECK_EQ(say(boss, third, true), 0);
+    CHECK_EQ(p.it->overview()["orchestrator"], "boss");  // it stays until the report is there
+    CHECK_EQ(p.it->overview()["handover"]["to"], "next");
+}
+
 TEST(hub_handover_ends_with_every_other_change_of_the_role) {
     Place p;
     const auto boss = p.add("boss");

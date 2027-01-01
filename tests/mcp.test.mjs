@@ -71,7 +71,7 @@ describe("the hub over MCP", () => {
     assert.deepEqual([note.status, note.text], [202, ""]);
     assert.deepEqual((await legacy("worker", "ping")).json, { jsonrpc: "2.0", id: "a", result: {} });
     const list = (await legacy("worker", "tools/list")).json.result;
-    assert.deepEqual(list.tools.map((t) => t.name), ["hub_me", "hub_accounts", "hub_inbox", "hub_send", "hub_ack", "hub_handover"]);
+    assert.deepEqual(list.tools.map((t) => t.name), ["hub_me", "hub_accounts", "hub_inbox", "hub_send", "hub_ack", "hub_handover", "hub_request_role"]);
     assert.ok(!("resultType" in list));
     const unknown = await legacy("worker", "resources/list");
     assert.deepEqual([unknown.status, unknown.json.error.code], [200, -32601]);
@@ -124,6 +124,58 @@ describe("the hub over MCP", () => {
     assert.equal((await call("worker", "hub_send", { to: "orchestrator", kind: "report", text: "42", reply_to: sent.seq })).error, false);
     assert.equal((await call("worker", "hub_ack", { seqs: [sent.seq] })).text, '{"acknowledged":1}');
     assert.match((await call("boss", "hub_inbox")).text, /"text":"42"/);
+  });
+
+  it("asks the person for another orchestrator, in the chat only when they allowed it", async () => {
+    const put = (pathname, body) => request(server.port, { method: "PUT", pathname, body, headers: session });
+    const look = async () => (await server.get("/hub")).json;
+    const tool = (meta, more = {}, sent = modern) => {
+      const params = { name: "hub_request_role", arguments: { to: "worker" }, ...more };
+      if (sent === legacy) return legacy("boss", "tools/call", params);
+      const body = { jsonrpc: "2.0", id: 9, method: "tools/call", params: { ...params, _meta: { ...META, "io.modelcontextprotocol/clientCapabilities": meta } } };
+      return raw(body, { ...auth("boss"), "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/call", "Mcp-Name": "hub_request_role" });
+    };
+    const forms = { elicitation: { form: {} } };
+    const reply = (action, content) => ({ role: { action, ...(content ? { content } : {}) } });
+
+    // Off: a made up yes changes nothing, and the question waits on the page.
+    const waits = (await tool(forms)).json.result;
+    assert.deepEqual([waits.resultType, waits.isError], ["complete", false]);
+    assert.match(waits.content[0].text, /the user has to say yes/);
+    const forged = await tool(forms, { inputResponses: reply("accept", { confirm: true }), requestState: "x" });
+    assert.deepEqual([forged.json.result.isError, (await look()).handover], [true, null]);
+    assert.deepEqual([(await look()).request.by, (await look()).request.to], ["boss", "worker"]);
+
+    assert.equal((await put("/hub", { chat_confirm: true })).status, 200);
+    // A client that cannot ask its user, or speaks the older protocol, gets words.
+    for (const res of [await tool({}), await tool({ elicitation: { url: {} } }), await tool(null, {}, legacy)]) {
+      assert.match(res.json.result.content[0].text, /the user has to say yes/);
+    }
+    const asked = (await tool(forms)).json.result;
+    assert.equal(asked.resultType, "input_required");
+    assert.ok(!("content" in asked));
+    const { method, params } = asked.inputRequests.role;
+    assert.deepEqual([method, params.mode, params.requestedSchema.required], ["elicitation/create", "form", ["confirm"]]);
+    assert.match(params.message, /Now: boss\nNext: worker\nAsked by: boss/);
+    assert.equal((await tool({ elicitation: {} })).json.result.resultType, "input_required"); // an empty one means forms
+
+    const requestState = asked.requestState;
+    for (const inputResponses of [{}, [], { role: 1 }, { role: {} }]) {
+      assert.equal((await tool(forms, { inputResponses, requestState })).status, 400);
+    }
+    assert.match((await tool(forms, { inputResponses: reply("cancel"), requestState })).json.result.content[0].text, /did not decide/);
+    assert.equal((await look()).request.to, "worker");
+    const yes = (await tool(forms, { inputResponses: reply("accept", { confirm: true }), requestState })).json.result;
+    assert.deepEqual([yes.resultType, yes.isError], ["complete", false]);
+    const after = await look();
+    assert.deepEqual([after.orchestrator, after.handover.to, after.request], ["boss", "worker", null]);
+
+    // Accepted without the tick is no yes.
+    assert.equal((await put("/hub/handover", { participant: null, if_term: after.term })).status, 200);
+    const again = (await tool(forms)).json.result.requestState;
+    const no = (await tool(forms, { inputResponses: reply("accept", { confirm: false }), requestState: again })).json.result;
+    assert.match(no.content[0].text, /said no/);
+    assert.deepEqual([(await look()).handover, (await look()).request], [null, null]);
   });
 
   it("refuses what is no request, however it is built", async () => {

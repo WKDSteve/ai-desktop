@@ -60,6 +60,24 @@ are what is left. The hub knows nothing of task lists outside it: the tools tell
 
 Only you say who gets the role. A session cannot give it to one you did not name, so no text of a stranger can move it.
 
+### On call from the chat
+
+Tell a session "make `next` the orchestrator". It asks with `hub_request_role`, and that is all it can do: the role stays,
+work goes on, and the question waits for you for 15 minutes on the page *Hub*:
+
+> Hand over the role of the orchestrator? Now: `boss`. Next: `next`. Asked by `worker`. Only you decide this. Nothing
+> changes without your yes.
+
+*Yes, hand over the role* starts the handover above (or gives the role when nobody holds it). *No* ends it, and the session
+is not heard with another question for ten minutes. One question stands at a time; it is over when the role changes.
+
+Your yes counts on the page only, where a session of the dashboard is needed. With *Confirm a change of the role in the
+chat too* (`chat_confirm`, off by default) a client that can show forms, as Claude Code does, puts the same question in
+the chat: tick the box and accept. That is easier and weaker. The answer comes through the program of the session: a hook
+(`Elicitation` in Claude Code) can answer in your place, and so can any program that has the secret of the participant,
+the session itself included. Turn it on only when you accept that. The log says where a yes came from (`by`). A client
+without forms, or with an older protocol, leaves the question on the page.
+
 ## Connect a session
 
 `http://127.0.0.1:<port>/mcp` (port 8080 unless you changed it) is an MCP server over Streamable HTTP. Any client that can
@@ -88,6 +106,7 @@ its own participant: two sessions with the same one are one participant and take
 | `hub_send` | send one, with the fields of `POST /hub/messages` |
 | `hub_ack` | remove the ones that are dealt with |
 | `hub_handover` | for the orchestrator you asked to: give the role away with a report, see "Hand over the role" |
+| `hub_request_role` | ask you to give the role to another one, see "On call from the chat"; changes nothing by itself |
 
 The rules are those of the routes; a refusal comes back as an error of the tool with its reason. The protocol versions are
 `2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
@@ -288,7 +307,7 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 |---|---|
 | `GET /hub` | the switches, the role with its `term`, the participants, how many messages wait; no text |
 | `GET /hub/recent` | the last 50 messages since ai-desktop started, the newest first, with whether each was `read` or is still `waiting` (neither: it went with its receiver); the `text` is `null` when texts are not logged |
-| `PUT /hub` | `{"enabled"?, "log_text"?}` |
+| `PUT /hub` | `{"enabled"?, "log_text"?, "chat_confirm"?}` |
 | `PUT /hub/remote` | `{"open"?, "address"?, "port"?}`: the door for other computers; `remote` of `GET /hub` also has `listening` and `error` |
 | `GET /hub/archive` | `{"on", "folder", "name", "texts", "busy", "saved", "error"}`; `saved`: when it last went well since the start, or `""` |
 | `PUT /hub/archive` | `{"on"?, "folder"?, "name"?, "texts"?}`; `400` with the reason when the folder cannot be used; answers as `GET` |
@@ -298,6 +317,7 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 | `PUT /hub/accounts` | `{"strategy"}`; answers as `GET` |
 | `PUT /hub/participants/<id>/rule` | `{"threshold"?, "order"?, "times"?: [{"days", "from", "to"}]}` for the account of this participant; answers as `GET /hub/accounts` |
 | `PUT /hub/handover` | the same fields: ask the orchestrator to hand over to this one, `null` takes that back |
+| `DELETE /hub/request` | no to the change of the role a session asked for (`request` in `GET /hub`); the yes is one of the two above |
 | `POST /hub/participants` | `{"id", "provider", "name"?, "account"?, "private_ok"?, "remote_ok"?}`; answers `{"id", "secret"}` |
 | `PUT /hub/participants/<id>` | `{"name"?, "account"?, "private_ok"?, "remote_ok"?}` |
 | `POST /hub/participants/<id>/secret` | a new secret; answers `{"id", "secret"}` |

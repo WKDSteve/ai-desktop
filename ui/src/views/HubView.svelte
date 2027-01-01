@@ -69,6 +69,14 @@
     await tick();
     statusLine?.focus();
   }
+  const wish = $derived(data?.request);
+  // What the person read is what is given, also when another session asks meanwhile.
+  async function answerRequest(to: string | null): Promise<void> {
+    if (to === null) await hub.declineRole();
+    else await (holder ? hub.askHandover(to) : hub.assign(to));
+    await tick();
+    statusLine?.focus(); // its buttons are gone
+  }
   async function done(): Promise<void> {
     hub.secret = null;
     await tick();
@@ -110,6 +118,11 @@
         <input type="checkbox" id="hub-log-text" checked={data.log_text} onchange={(e) => void toggle(e.currentTarget, (log_text) => hub.set({ log_text }), () => hub.data?.log_text)} />
         {t('hub_log_text')}
       </label>
+      <label class="check">
+        <input type="checkbox" id="hub-chat-confirm" aria-describedby="hub-chat-confirm-hint" checked={data.chat_confirm} onchange={(e) => void toggle(e.currentTarget, (chat_confirm) => hub.set({ chat_confirm }), () => hub.data?.chat_confirm)} />
+        {t('hub_chat_confirm')}
+      </label>
+      <p class="line muted" id="hub-chat-confirm-hint">{t('hub_chat_confirm_hint')}</p>
     </div>
 
     {#if hub.secret}
@@ -130,6 +143,20 @@
     {/if}
 
     <h2 id="hub-role-title">{t('hub_role')}</h2>
+    <div role="status">
+      {#if wish}
+        <div class="box ask-back foreign" id="hub-request">
+          <h3>{t('hub_request_title')}</h3>
+          <p>
+            <Words text="hub_request_text" values={{ from: holder || t('hub_nobody'), to: wish.to, by: wish.by, t: formatTs(wish.since) }} />
+          </p>
+          <div class="actions">
+            <button type="button" class="btn main" onclick={() => void answerRequest(wish.to)}>{t('hub_request_yes')}</button>
+            <button type="button" class="btn" onclick={() => void answerRequest(null)}>{t('hub_request_no')}</button>
+          </div>
+        </div>
+      {/if}
+    </div>
     <form class="actions" id="hub-role" aria-labelledby="hub-role-title" onsubmit={(e) => void giveRole(e)}>
       <div class="field">
         <label for="hub-role-pick">{t('hub_role_label')}</label>

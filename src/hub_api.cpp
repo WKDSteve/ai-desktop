@@ -309,6 +309,13 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         if (st.ok()) changed("role");
         answer(res, st, 200, overview());
     });
+    // No to what a session asked for; the yes is the route above or the one below.
+    server.Delete("/hub/request", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        if (!person(req, res, port)) return;
+        const auto st = g_hub->decline_role();
+        if (st.ok()) changed("role");
+        answer(res, st, 200, overview());
+    });
     server.Put("/hub/handover", [port, changed](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!person(req, res, port) || !parse(req, res, body)) return;

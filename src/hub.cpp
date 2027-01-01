@@ -221,6 +221,7 @@ Hub::State Hub::read(const json& document) {
     const json& doc = *it;
     state.enabled = bool_of(doc, "enabled", false);
     state.log_text = bool_of(doc, "log_text", true);
+    state.chat_confirm = bool_of(doc, "chat_confirm", false);
     if (const auto term = doc.find("term"); term != doc.end() && term->is_number_unsigned()) {
         state.term = term->get<std::uint64_t>();
     }
@@ -293,6 +294,7 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
         }
         document["hub"] = {{"enabled", state.enabled},
                            {"log_text", state.log_text},
+                           {"chat_confirm", state.chat_confirm},
                            {"remote", remote_json(state.remote)},
                            {"archive", hub_archive::to_json(state.archive)},
                            {"orchestrator", state.orchestrator},
@@ -323,6 +325,16 @@ void Hub::tell_role(const std::string& id) {
     if (it == live_.end() || it->second->last_seen.empty()) return;
     it->second->role_news = true;
     it->second->role_told = false;
+}
+
+bool Hub::stands(const State& state) const {
+    return !request_.by.empty() && request_.term == state.term && state.handover.empty() &&
+           clock_.steady() - request_.at < kRequestStands && state.find(request_.by) && state.find(request_.to);
+}
+
+json Hub::request_json(const State& state) const {
+    if (!stands(state)) return nullptr;
+    return {{"by", request_.by}, {"to", request_.to}, {"since", request_.since}};
 }
 
 json Hub::handover_json(const State& state) {
@@ -371,8 +383,10 @@ json Hub::overview() {
     }
     return {{"enabled", state.enabled},
             {"log_text", state.log_text},
+            {"chat_confirm", state.chat_confirm},
             {"remote", remote_json(state.remote)},
             {"handover", handover_json(state)},
+            {"request", request_json(state)},
             {"log_error", log_error_},
             {"orchestrator", state.orchestrator.empty() ? json(nullptr) : json(state.orchestrator)},
             {"term", state.term},
@@ -458,20 +472,21 @@ json Hub::recent() {
 }
 
 Status Hub::configure(const json& body) {
-    if (const auto st = only(body, {"enabled", "log_text"}); !st.ok()) return st;
-    if (body.empty()) return {400, "name 'enabled' or 'log_text'"};
+    if (const auto st = only(body, {"enabled", "log_text", "chat_confirm"}); !st.ok()) return st;
+    if (body.empty()) return {400, "name 'enabled', 'log_text' or 'chat_confirm'"};
     std::lock_guard<std::mutex> lock(mutex_);
     State after;
     const auto st = store([&](State& state) -> Status {
         if (const auto bad = take_bool(body, "enabled", state.enabled); !bad.ok()) return bad;
         if (const auto bad = take_bool(body, "log_text", state.log_text); !bad.ok()) return bad;
+        if (const auto bad = take_bool(body, "chat_confirm", state.chat_confirm); !bad.ok()) return bad;
         after = state;
         return {};
     });
     if (st.ok() && !after.log_text) {
         for (auto& m : recent_) m.text.clear();
     }
-    if (st.ok()) log_or_say({{"event", "switches"}, {"enabled", after.enabled}, {"log_text", after.log_text}});
+    if (st.ok()) log_or_say({{"event", "switches"}, {"enabled", after.enabled}, {"log_text", after.log_text}, {"chat_confirm", after.chat_confirm}});
     return st;
 }
 
@@ -718,6 +733,10 @@ Status Hub::assign(const json& body) {
     std::uint64_t if_term = 0;
     if (const auto st = take_role(body, id, if_term); !st.ok()) return st;
     std::lock_guard<std::mutex> lock(mutex_);
+    return give_role(id, if_term, "dashboard");
+}
+
+Status Hub::give_role(const std::string& id, std::uint64_t if_term, const char* where) {
     std::string before;
     std::uint64_t term = 0;
     const auto st = store([&](State& state) -> Status {
@@ -730,9 +749,10 @@ Status Hub::assign(const json& body) {
         return {};
     });
     if (!st.ok()) return st;
+    request_ = {};
     tell_role(before);
     tell_role(id);
-    log_or_say({{"event", "role"}, {"from", before}, {"to", id}, {"term", term}});
+    log_or_say({{"event", "role"}, {"from", before}, {"to", id}, {"term", term}, {"by", where}});
     return st;
 }
 
@@ -741,6 +761,10 @@ Status Hub::ask_handover(const json& body) {
     std::uint64_t if_term = 0;
     if (const auto st = take_role(body, id, if_term); !st.ok()) return st;
     std::lock_guard<std::mutex> lock(mutex_);
+    return want_handover(id, if_term, "dashboard");
+}
+
+Status Hub::want_handover(const std::string& id, std::uint64_t if_term, const char* where) {
     std::string holder;
     const auto st = store([&](State& state) -> Status {
         if (state.term != if_term) return {409, "the role changed meanwhile; look again who holds it"};
@@ -753,9 +777,93 @@ Status Hub::ask_handover(const json& body) {
         return {};
     });
     if (!st.ok()) return st;
+    request_ = {};
     tell_role(holder);
-    log_or_say({{"event", "handover_asked"}, {"from", holder}, {"to", id}, {"term", if_term}});
+    log_or_say({{"event", "handover_asked"}, {"from", holder}, {"to", id}, {"term", if_term}, {"by", where}});
     return st;
+}
+
+Status Hub::decline_role() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!stands(load())) return {409, "no session asks for a change of the role any more"};
+    Live& asker = live(request_.by);
+    asker.refused = true;
+    asker.refused_at = clock_.steady();
+    log_or_say({{"event", "role_declined"}, {"from", request_.by}, {"to", request_.to}, {"term", request_.term}, {"by", "dashboard"}});
+    request_ = {};
+    return {};
+}
+
+// The text the person says yes or no to. The chat does not know the language of the dashboard: both.
+static std::string role_question(const std::string& holder, const std::string& to, const std::string& by) {
+    const std::string now = holder.empty() ? "-" : holder;
+    return "Rolle des Orchestrators übergeben?\nBisher: " + now + "\nNeu: " + to + "\nAngefragt von: " + by +
+           "\nNur du entscheidest das. Ohne dein Ja ändert sich nichts.\n\n"
+           "Hand over the role of the orchestrator?\nNow: " + now + "\nNext: " + to + "\nAsked by: " + by +
+           "\nOnly you decide this. Nothing changes without your yes.";
+}
+
+Status Hub::request_role(const std::string& authorization, const json& body, json& out, json& question) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    State state;
+    Participant who;
+    if (const auto st = enter(authorization, state, who); !st.ok()) return st;
+    if (const auto st = only(body, {"to"}); !st.ok()) return st;
+    if (const auto it = body.find("to"); it != body.end() && !it->is_string()) return {400, "'to' must be the id of a participant"};
+    const std::string to = body.contains("to") ? text_of(body, "to") : who.id;
+    if (!state.find(to)) return unknown(to);
+    if (to == state.orchestrator) return {409, "'" + to + "' holds the role already"};
+    if (!state.handover.empty()) return {409, "a handover to '" + state.handover + "' is under way already"};
+    Live& asker = live(who.id);
+    if (asker.refused && clock_.steady() - asker.refused_at < kRequestAgain) {
+        return {429, "the user said no to this a moment ago; do not ask again unless they tell you to, and not before ten minutes"};
+    }
+    const bool open = stands(state);
+    if (open && request_.by != who.id) return {409, "the user is being asked for another change of the role; wait for that"};
+    // The same question again keeps its code: the answer to the first one is still good.
+    if (!open || request_.to != to) {
+        const std::string code = control_secret::generate();
+        if (code.empty()) return {500, "the system gives no random bytes"};
+        request_ = {who.id, to, state.term, clock_.iso(), code, clock_.steady()};
+        log_or_say({{"event", "role_requested"}, {"from", who.id}, {"to", to}, {"term", state.term}});
+    }
+    question = nullptr;
+    if (state.chat_confirm) question = {{"text", role_question(state.orchestrator, to, who.id)}, {"code", request_.code}};
+    out = {{"notice", "Nothing changed yet: the user has to say yes, on the page 'Hub' of ai-desktop. Tell them so and go "
+                      "on with your work. Do not say yes for them, by no means."},
+           {"to", to},
+           {"waits_for", "the user"},
+           {"minutes", kRequestStands.count()}};
+    return {};
+}
+
+Status Hub::answer_role(const std::string& authorization, const std::string& code, bool yes, json& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    State state;
+    Participant who;
+    if (const auto st = enter(authorization, state, who); !st.ok()) return st;
+    if (!state.chat_confirm) return {403, "the user says yes on the page 'Hub' of ai-desktop only"};
+    if (!stands(state) || request_.by != who.id || request_.code != code) {
+        return {409, "this question does not stand any more; ask again only when the user wants it"};
+    }
+    const Request asked = request_;
+    if (!yes) {
+        request_ = {};
+        Live& asker = live(who.id);
+        asker.refused = true;
+        asker.refused_at = clock_.steady();
+        log_or_say({{"event", "role_declined"}, {"from", who.id}, {"to", asked.to}, {"term", asked.term}, {"by", "chat"}});
+        out = {{"notice", "The user said no. Nothing changed; do not ask again on your own."}, {"to", asked.to}, {"answer", "no"}};
+        return {};
+    }
+    const bool held = !state.orchestrator.empty();
+    const auto st = held ? want_handover(asked.to, asked.term, "chat") : give_role(asked.to, asked.term, "chat");
+    if (!st.ok()) return st;
+    out = {{"notice", held ? "The user said yes. The orchestrator is asked to give the role away with its report; it moves when it did."
+                           : "The user said yes. The role moved."},
+           {"to", asked.to},
+           {"answer", "yes"}};
+    return {};
 }
 
 // The secret first, then the switch: a stranger learns nothing, not even whether the hub is on.
