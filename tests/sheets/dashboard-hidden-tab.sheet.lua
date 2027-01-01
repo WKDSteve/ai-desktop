@@ -2,7 +2,8 @@
 -- `dashboard-running-job` of .testing.lua):
 --   testing sheets step dashboard-hidden-tab --headed
 -- Counted are the requests the browser itself lists for the job. The page is told that it is hidden, as in
--- e2e/visibility.spec.mjs, which also covers the reconnect of the event stream: a sheet cannot stop its server.
+-- e2e/visibility.spec.mjs, which also covers the reconnect of the event stream and a
+-- restart of the server (the login ends with it): a sheet cannot stop its server.
 
 local SETUP = [[(() => {
   const id = location.hash.match(/job=([0-9a-f]+)/)[1];
@@ -46,7 +47,6 @@ return {
     { wait = "sheetReads() > sheetAt", timeout = 2000, note = "read at once" },
   },
   manual = {
-    "Stop ai-desktop and start it again while the tab is in the background: no request until the tab is shown, then Connected",
     "A minimized window behaves like a tab in the background",
   },
 }
