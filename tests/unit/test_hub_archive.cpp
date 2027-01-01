@@ -295,9 +295,12 @@ TEST(hub_archive_ends_its_own_rebase_that_was_ended_by_force) {
     // Within the limit that git may still be at work: nothing is touched.
     CHECK(v.save().find("may still be at work") != std::string::npos);
     CHECK(fs::exists(middle));
-#endif
     fs::last_write_time(note, then - std::chrono::minutes(2));
     fs::last_write_time(middle, then - std::chrono::minutes(2));
+#else
+    // No limit to wait for here, and the C++ library cannot set the time of a folder.
+    fs::last_write_time(note, then);
+#endif
     CHECK_EQ(v.save(), std::string());
     CHECK(!fs::exists(middle));
     CHECK_EQ(json::parse(v.pushed("hosts/pc-one/config.json")), json({{"term", 1}}));

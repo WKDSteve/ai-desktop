@@ -152,7 +152,11 @@ public:
             };
             for (const auto& lock : locks()) {
                 const json& before = left["locks"];
-                if (std::find(before.begin(), before.end(), lock.u8string()) != before.end() || !of_that_git(lock)) continue;
+                // As paths, not as text: on Windows the same one may be written with either slash.
+                const bool was_there = std::any_of(before.begin(), before.end(), [&](const json& one) {
+                    return one.is_string() && fs::u8path(one.get<std::string>()) == lock;
+                });
+                if (was_there || !of_that_git(lock)) continue;
                 if (!fs::remove(lock, ec) && ec) return "cannot remove " + lock.u8string() + ": " + ec.message();
             }
             // save() starts no rebase while there is one.
