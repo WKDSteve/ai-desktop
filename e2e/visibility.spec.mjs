@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { expect, guardPages, test } from './load-guard.mjs';
 import { countPerLoad } from './per-load.mjs';
 import { goTo, status } from './places.mjs';
@@ -114,4 +117,47 @@ test('the same holds on a page that was loaded again because the machine lost a 
   expect(loads).toBe(3);
   check();
   await context.close();
+});
+
+// A token lasts as long as the server that gave it (docs/JOBS.md, "Threat model"): after a restart the page is not
+// connected again by itself, it says so, and a new ticket in its address logs it in.
+test('a server restarted behind a hidden tab is asked once when the tab is shown, and a new ticket connects', async ({ page }) => {
+  // Its own server, because it is stopped. The same config directory and port both times, as on the person's machine.
+  const configDir = mkdtempSync(path.join(os.tmpdir(), 'ai-desktop-restart-'));
+  let own;
+  try {
+    own = await startServer({ configDir });
+    const { port } = own;
+    await page.goto(await own.dashboardUrl());
+    await expect(status(page, 'connection')).toContainText('Connected');
+    await page.waitForTimeout(700); // what the page reads once it is connected
+
+    await setHidden(page, true);
+    const asked = [];
+    page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+    await own.stop({ hard: true });
+    await expect(status(page, 'connection')).toContainText('Disconnected');
+    own = await startServer({ configDir, port });
+    await page.waitForTimeout(3600); // longer than the 3 s beat, with a server there to answer
+    expect(asked).toEqual([]);
+
+    // Only the event stream is counted: other parts of the page read their own state again when it is shown.
+    const connects = () => asked.filter((one) => one === '/events').length;
+    await setHidden(page, false);
+    await expect(page.locator('#login-banner')).toContainText('Not logged in');
+    await expect(status(page, 'connection')).toContainText('Disconnected');
+    expect(connects()).toBe(1); // the next beat is 3 s away
+
+    // The new ticket arrives in the tab that is open: only the part behind # changes, so it is the page that loads
+    // itself again (ui/src/lib/session.svelte.ts), not the test.
+    const loadedAgain = page.waitForEvent('load');
+    await goTo(page, new URL(await own.dashboardUrl()).hash);
+    await loadedAgain;
+    await expect(status(page, 'connection')).toContainText('Connected');
+    await expect(page.locator('#login-banner')).toBeHidden();
+    expect(asked).toContain('/session');
+  } finally {
+    await own?.stop();
+    rmSync(configDir, { recursive: true, force: true });
+  }
 });
