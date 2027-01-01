@@ -177,9 +177,8 @@ ai-desktop has no login and asks no provider. A session of Claude Code tells wha
 An account that never told a number is *unknown*, not free. Numbers are in memory only: after a start of ai-desktop they
 come with the next answer in a session. A window whose time is over counts as empty.
 
-On Windows, Claude Code runs the status line in Git Bash, or in PowerShell when there is none. PowerShell needs an `& ` in
-front of the quoted path. Neither was tried on Windows, and the numbers of a real subscription were not seen yet: the
-form of the data is that of the documentation of Claude Code.
+On Windows the printed line was tried in Git Bash and in PowerShell, with made-up numbers. Those of a real subscription were
+not seen yet: the form of the data is that of the documentation of Claude Code.
 
 ### Strategy
 
