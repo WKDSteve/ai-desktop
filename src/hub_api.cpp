@@ -462,7 +462,7 @@ static void mobile_routes(httplib::Server& server, int port, const std::function
         // Only now, with a verified fresh user-verified confirmation, does the hub act -- with its OWN authority, not
         // the phone's: it calls assign()/decline_role() directly, never the management API, so the phone holds no
         // session token and no control secret. `term` guards against a role that moved since (MOB-07).
-        const auto st = decision == "yes" ? g_hub->assign({{"participant", to}, {"if_term", term}}) : g_hub->decline_role();
+        const auto st = decision == "yes" ? g_hub->assign({{"participant", to}, {"if_term", term}}) : g_hub->decline_role(term);
         if (st.ok()) changed("role");
         answer(res, st, 200, {{"decision", decision}, {"by", by}, {"to", to}});
     });

@@ -205,6 +205,26 @@ TEST(hub_the_old_orchestrator_is_refused_once_the_role_moved) {
     CHECK_EQ(p.it->overview()["orchestrator"].get<std::string>(), std::string("a"));
 }
 
+TEST(hub_a_late_no_does_not_decline_a_request_that_moved) {
+    Place p;
+    p.add("boss");
+    const std::string worker = p.add("worker");
+    const std::string worker2 = p.add("worker2");
+    p.lead("boss");
+    json out, question;
+    CHECK(p.it->request_role(worker, {{"to", "worker"}}, out, question).ok());
+    const auto t = p.term();
+    // A no carrying a term that is not the waiting request's is refused: it must not decline a request that moved since.
+    CHECK_EQ(p.it->decline_role(t + 1).http, 409);
+    // The refused no changed nothing: the right term still declines the request that stands.
+    CHECK(p.it->decline_role(t).ok());
+    // And now nothing stands, so even the right term is a 409.
+    CHECK_EQ(p.it->decline_role(t).http, 409);
+    // if_term 0 keeps the dashboard path unguarded: a fresh request is declined with no term given.
+    CHECK(p.it->request_role(worker2, {{"to", "worker2"}}, out, question).ok());
+    CHECK(p.it->decline_role().ok());
+}
+
 TEST(hub_what_was_sent_to_the_role_waits_for_whoever_holds_it) {
     Place p;
     const auto a = p.add("a");

@@ -139,7 +139,9 @@ public:
     // that back. The role stays where it is until it did (hand_over), but it hands out no new task.
     config::Status ask_handover(const nlohmann::json& body);
     // No to what a session asked for (request_role). The yes is assign or ask_handover with the one it named.
-    config::Status decline_role();
+    // `if_term` guards against a request that moved since the caller looked: non-zero and not the waiting request's
+    // term gives 409, so a late no cannot decline a newer request (parity with assign's if_term). 0 means no guard.
+    config::Status decline_role(std::uint64_t if_term = 0);
 
     // --- a mobile device (ai mobil): a participant with a public key and a tier, no bearer secret ---
 

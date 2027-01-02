@@ -1042,9 +1042,10 @@ Status Hub::want_handover(const std::string& id, std::uint64_t if_term, const ch
     return st;
 }
 
-Status Hub::decline_role() {
+Status Hub::decline_role(std::uint64_t if_term) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!stands(load())) return {409, "no session asks for a change of the role any more"};
+    if (if_term != 0 && request_.term != if_term) return {409, "the role changed meanwhile; look again who holds it"};
     Live& asker = live(request_.by);
     asker.refused = true;
     asker.refused_at = clock_.steady();
