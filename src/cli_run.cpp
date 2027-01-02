@@ -522,7 +522,38 @@ int do_hub_wait() {
     return kExitOk;
 }
 
-// A local model as a participant (hub_local.hpp). The secret goes to the same places as that of `hub-wait`.
+// POST /ask of the ai-desktop of this computer, which holds the keys, the model rule and the usage log.
+AskResult ask_here(const std::string& prompt, const std::string& system, const std::string& model) {
+    AskResult result;
+    family::HubRecord record;
+    const fs::path config_dir = family::config_dir();
+    if (!find_running(config_dir, &record)) {
+        result.error_message = "ai-desktop does not run on this computer";
+        return result;
+    }
+    httplib::Client client("127.0.0.1", record.port);
+    client.set_connection_timeout(2, 0);
+    client.set_read_timeout(310, 0);
+    const json body = {{"prompt", prompt}, {"system", system}, {"model", model}, {"timeout_ms", 300000}};
+    const auto res = client.Post("/ask", {{"Authorization", "Bearer " + control_secret::read(config_dir)}},
+                                 body.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+    if (!res) {
+        result.error_message = "no answer of ai-desktop";
+        return result;
+    }
+    const json answer = json::parse(res->body, nullptr, false);
+    if (res->status != 200 || !answer.is_object()) {
+        const auto error = answer.is_object() ? answer.find("error") : answer.end();
+        result.error_message = "ai-desktop answered " + std::to_string(res->status);
+        if (error != answer.end() && error->is_object()) result.error_message += ": " + error->value("message", "");
+        return result;
+    }
+    result.text = answer.value("text", "");
+    result.ok = true;
+    return result;
+}
+
+// A model as a participant (hub_local.hpp). The secret goes to the same places as that of `hub-wait`.
 int do_hub_local(const Parsed& parsed) {
     const char* given = std::getenv("AI_DESKTOP_HUB_SECRET");
     const std::string secret = given ? given : "";
@@ -539,7 +570,8 @@ int do_hub_local(const Parsed& parsed) {
     options.model = parsed.model;
     options.once = parsed.once;
     if (parsed.per_hour > 0) options.per_hour = parsed.per_hour;
-    return hub_local::run(options, secret, [place]() -> std::unique_ptr<httplib::Client> {
+    const hub_local::Ask cloud = parsed.command == Command::HubCloud ? hub_local::Ask(ask_here) : hub_local::Ask();
+    const hub_local::Connect connect = [place]() -> std::unique_ptr<httplib::Client> {
         std::unique_ptr<httplib::Client> client;
         family::HubRecord record;
         if (!place.address.empty()) {
@@ -552,7 +584,8 @@ int do_hub_local(const Parsed& parsed) {
             client->set_read_timeout(10, 0);
         }
         return client;
-    });
+    };
+    return hub_local::run(options, secret, connect, cloud);
 }
 
 // The status line of a session. It ends with 0 whatever happens: Claude Code shows an empty line otherwise. A session
@@ -633,6 +666,7 @@ int run(const Parsed& parsed, const std::string& self_exe, const std::string& ve
             std::cout << hub_status_line_json(fs::path(self_exe).u8string());
             return kExitOk;
         case Command::HubLocal:
+        case Command::HubCloud:
             return do_hub_local(parsed);
         case Command::HubWait:
             if (!parsed.settings) return do_hub_wait();

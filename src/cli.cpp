@@ -120,11 +120,14 @@ Parsed parse(const std::vector<std::string>& args) {
         parsed.command = Command::HubWait;
     } else if (first == "hub-local") {
         parsed.command = Command::HubLocal;
+    } else if (first == "hub-cloud") {
+        parsed.command = Command::HubCloud;
     } else {
         return invalid(starts_with(first, "-") ? "unknown argument '" + first + "' (supported: --port N)"
                                                 : "unknown command '" + first + "'");
     }
 
+    const bool takes_part = parsed.command == Command::HubLocal || parsed.command == Command::HubCloud;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (arg == "--help" || arg == "-h") {
@@ -146,12 +149,12 @@ Parsed parse(const std::vector<std::string>& args) {
             parsed.settings = true;
         } else if (parsed.command == Command::HubLimits && arg == "--quiet") {
             parsed.quiet = true;
-        } else if (parsed.command == Command::HubLocal && arg == "--once") {
+        } else if (takes_part && arg == "--once") {
             parsed.once = true;
-        } else if (parsed.command == Command::HubLocal && arg == "--model") {
+        } else if (takes_part && arg == "--model") {
             if (i + 1 >= args.size()) return invalid("--model needs a value");
             parsed.model = args[++i];
-        } else if (parsed.command == Command::HubLocal && arg == "--max-per-hour") {
+        } else if (takes_part && arg == "--max-per-hour") {
             const std::string value = i + 1 < args.size() ? args[++i] : "";
             if (value.empty() || value.size() > 4 || value.find_first_not_of("0123456789") != std::string::npos ||
                 std::stoi(value) < 1) {
@@ -187,6 +190,9 @@ std::string usage_text() {
            "  ai-desktop hub-local [--model NAME] [--once] [--max-per-hour N]\n"
            "                                a model of the Ollama on this computer as a participant of the hub: it answers\n"
            "                                tasks and questions with text, it can do nothing else\n"
+           "  ai-desktop hub-cloud [--model NAME] [--once] [--max-per-hour N]\n"
+           "                                a model through ai-desktop (default claude-haiku-5-5, its key and rules) as a\n"
+           "                                participant of the hub: it answers public tasks and questions only\n"
            "  ai-desktop hub-limits [--quiet] [--settings]\n"
            "                                the status line of Claude Code: tell the hub the limits of the account\n"
            "  ai-desktop --version          the version\n"

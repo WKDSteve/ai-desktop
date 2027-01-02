@@ -34,6 +34,7 @@ enum class Command {
     HubLimits,     // the status line of a session: tell the hub the limits of its account (docs/HUB.md)
     HubWait,       // the hook of a session: wait for a message in the hub and wake the session (docs/HUB.md)
     HubLocal,      // a local model as a participant of the hub (hub_local.hpp)
+    HubCloud,      // a model anywhere as a participant, for public messages (hub_local.hpp)
     Invalid,       // `error` says why; exit 2
 };
 
@@ -45,9 +46,9 @@ struct Parsed {
     std::string program;    // cli-install --program <exe> (empty: this executable)
     bool settings = false;  // hub-wait and hub-limits --settings: print what goes into the settings of Claude Code
     bool quiet = false;     // hub-limits --quiet: print no line (for a status line of one's own)
-    std::string model;      // hub-local --model <name>
-    bool once = false;      // hub-local --once: answer what waits, then end
-    int per_hour = 0;       // hub-local --max-per-hour N (0: the default)
+    std::string model;      // hub-local and hub-cloud --model <name>
+    bool once = false;      // hub-local and hub-cloud --once: answer what waits, then end
+    int per_hour = 0;       // hub-local and hub-cloud --max-per-hour N (0: the default)
     std::string error;
 };
 

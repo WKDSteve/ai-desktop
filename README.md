@@ -232,6 +232,8 @@ ai-desktop hub-limits [--quiet] [--settings]
                               a status line of Claude Code: tells the hub the limits of the account (docs/HUB.md)
 ai-desktop hub-local [--model <name>] [--once] [--max-per-hour <n>]
                               a local model as a participant of the hub: it answers with text only (docs/HUB.md)
+ai-desktop hub-cloud [--model <name>] [--once] [--max-per-hour <n>]
+                              a model through ai-desktop (claude-haiku-5-5) for public messages (docs/HUB.md)
 ai-desktop --version | --help
 ```
 

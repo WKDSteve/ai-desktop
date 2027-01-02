@@ -17,6 +17,8 @@ describe("ai-desktop hub-local", () => {
   let server;
   let session;
   let ollama;
+  let chat; // a stand-in for an API elsewhere, reached through /ask
+  const chatAsked = [];
   const asked = [];
   const secrets = {};
 
@@ -28,8 +30,8 @@ describe("ai-desktop hub-local", () => {
     if (seqs.length) await server.post("/hub/messages/ack", { seqs }, bearer(secrets[who]));
   };
 
-  function local(secret, args = ["--model", "tiny:latest", "--once"]) {
-    const child = spawn(binaryPath(), ["hub-local", ...args], {
+  function local(secret, args = ["--model", "tiny:latest", "--once"], command = "hub-local") {
+    const child = spawn(binaryPath(), [command, ...args], {
       env: {
         ...process.env,
         AI_DESKTOP_CONFIG_DIR: dir,
@@ -77,6 +79,16 @@ describe("ai-desktop hub-local", () => {
       });
     });
     await new Promise((resolve) => ollama.listen(0, "127.0.0.1", resolve));
+    chat = http.createServer((req, res) => {
+      let text = "";
+      req.on("data", (d) => (text += d));
+      req.on("end", () => {
+        chatAsked.push(JSON.parse(text));
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ choices: [{ message: { content: "from the stand-in" }, finish_reason: "stop" }] }));
+      });
+    });
+    await new Promise((resolve) => chat.listen(0, "127.0.0.1", resolve));
     dir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-hub-local-"));
     server = await startServer({ configDir: dir });
     session = await server.session();
@@ -95,6 +107,7 @@ describe("ai-desktop hub-local", () => {
   after(async () => {
     await server?.stop();
     ollama?.close();
+    chat?.close();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -138,7 +151,7 @@ describe("ai-desktop hub-local", () => {
       got.map((m) => [m.kind, m.text]),
       [
         ["report", "earlier"],
-        ["blocked", "the local model gave no answer: see the terminal of the local model"],
+        ["blocked", "the model gave no answer: see the terminal of the model"],
       ],
     );
     assert.equal((await box("model")).messages.length, 0);
@@ -182,5 +195,47 @@ describe("ai-desktop hub-local", () => {
     const run = await local(secrets.model);
     assert.equal(run.code, 1);
     assert.match(run.err, /does not hold the role/);
+  });
+
+  it("hub-cloud asks through /ask, about public messages only, and says so of a private one", async () => {
+    const made = await server.post(
+      "/models/custom",
+      { id: "stand-in", provider: "openai-compatible", base_url: `http://127.0.0.1:${chat.address().port}/v1` },
+      session,
+    );
+    assert.equal(made.status, 201, made.text);
+    const added = await server.post("/hub/participants", { id: "cloud", provider: "claude", private_ok: true }, session);
+    secrets.cloud = added.json.secret;
+    let { term } = (await server.get("/hub")).json;
+    term = (await put("/hub/orchestrator", { participant: "first", if_term: term })).json.term;
+    await ackAll("first");
+    assert.equal((await say("first", { to: "cloud", kind: "task", text: "a private matter", term })).status, 201);
+    assert.equal((await say("first", { to: "cloud", kind: "question", text: "public?", term, private: false })).status, 201);
+
+    const run = await local(secrets.cloud, ["--model", "stand-in", "--once"], "hub-cloud");
+    assert.equal(run.code, 0, run.err);
+    assert.deepEqual(
+      chatAsked.map((b) => b.messages.at(-1).content),
+      ["public?"],
+    );
+    const got = (await box("first")).messages.filter((m) => m.from === "cloud");
+    assert.deepEqual(
+      got.map((m) => [m.kind, m.private]),
+      [
+        ["blocked", false],
+        ["answer", false],
+      ],
+    );
+    assert.match(got[0].text, /public messages only/);
+    assert.doesNotMatch(got[0].text, /private matter/);
+    assert.equal(got[1].text, "from the stand-in");
+    const used = (await server.get("/usage", session)).text;
+    assert.match(used, /stand-in/); // counted like any other question
+    assert.equal((await box("cloud")).messages.length, 0);
+    await ackAll("first");
+
+    const wrong = await local(secrets.model, ["--once"], "hub-cloud");
+    assert.equal(wrong.code, 1);
+    assert.match(wrong.err, /that is for hub-local/);
   });
 });

@@ -112,9 +112,9 @@ The rules are those of the routes; a refusal comes back as an error of the tool 
 `2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
 `DELETE` answer `405`) and no session of the protocol: the secret comes with every request.
 
-## A local model
+## A model as a participant
 
-A model cannot speak MCP. `ai-desktop hub-local` takes its part: it reads the box of one participant, asks a model of the
+A model cannot speak MCP. `ai-desktop hub-local` (and `hub-cloud`, below) takes its part: it reads the box of one participant, asks a model of the
 Ollama on this computer and sends the answer back to the role.
 
 1. On the page *Hub*, add a participant of the provider `local`. Allow it private messages (`private_ok`) if it may get
@@ -138,6 +138,24 @@ left out. Ctrl+C ends it; `--once` answers what waits and ends.
 - The hub can not wake it; it looks into its box every two seconds and is not shown as wakeable.
 - When the model fails, or the hub does not take its answer (a private one for an orchestrator without `private_ok`), the
   orchestrator gets a `blocked` message that says why and holds nothing of the task.
+
+### A model elsewhere: `hub-cloud`
+
+`ai-desktop hub-cloud` is the same for a model that runs elsewhere, by default `claude-haiku-5-5` of the Anthropic API:
+light work in bulk then goes over the API instead of a seat of a subscription. It asks through `/ask` of the ai-desktop
+on this computer, so it uses the key set there (or `ANTHROPIC_API_KEY` of the server), keeps to your rule about models,
+and every question stands on the page *Usage* with its tokens and what they cost. **Each question costs money** on the
+account of that key.
+
+1. Set the key of the provider on the page *Settings*.
+2. Add a participant of the provider `claude` (`openai`, `gemini` or `other` for a model of another one), without private
+   messages.
+3. `AI_DESKTOP_HUB_SECRET=<its secret> ai-desktop hub-cloud` (`--model`, `--once`, `--max-per-hour` as above).
+
+**Public messages only.** A message is private unless its sender says `"private": false`; a private one is not sent to
+the model, and the orchestrator is told so. The hub cannot see whether a text marked public really is: do not mark what
+holds data of a customer or of another person. It signs in with an API key; `ant auth login` is not supported by
+ai-desktop.
 
 ## Sessions on other computers
 

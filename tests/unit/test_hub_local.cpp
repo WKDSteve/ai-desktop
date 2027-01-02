@@ -41,6 +41,14 @@ TEST(the_text_of_a_model_is_made_fit_for_the_hub) {
           "(the model answered with no text)");
 }
 
+TEST(hub_cloud_takes_the_same_flags) {
+    const auto parsed = cli::parse({"hub-cloud", "--model", "claude-sonnet-5-6", "--once"});
+    CHECK(parsed.command == cli::Command::HubCloud);
+    CHECK_EQ(parsed.model, std::string("claude-sonnet-5-6"));
+    CHECK(parsed.once);
+    CHECK(cli::parse({"hub-cloud", "--settings"}).command == cli::Command::Invalid);
+}
+
 TEST(hub_local_takes_its_flags) {
     const auto parsed = cli::parse({"hub-local", "--model", "llama3.1:8b", "--once", "--max-per-hour", "5"});
     CHECK(parsed.command == cli::Command::HubLocal);
