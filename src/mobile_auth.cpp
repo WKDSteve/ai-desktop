@@ -14,6 +14,8 @@
 #include <openssl/rand.h>
 #include <openssl/x509.h>
 
+#include "nlohmann/json.hpp"
+
 namespace ai_desktop::mobile_auth {
 
 namespace {
@@ -143,6 +145,68 @@ bool verify_es256(const std::string& pubkey_spki_b64url, const std::string& mess
     }
     EVP_PKEY_free(pkey);
     return ok;
+}
+
+std::string sha256_bytes(const std::string& bytes) {
+    unsigned char md[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    if (EVP_Digest(bytes.data(), bytes.size(), md, &len, EVP_sha256(), nullptr) != 1) return "";
+    return std::string(reinterpret_cast<char*>(md), len);
+}
+
+Assertion verify_webauthn_assertion(const std::string& pubkey_spki_b64url, const std::string& expected_challenge_b64url,
+                                    const std::string& expected_origin, const std::string& rp_id,
+                                    const std::string& client_data_json, const std::string& authenticator_data,
+                                    const std::string& signature) {
+    Assertion out;
+    // The client data: this must be a get() for our challenge at our origin.
+    const auto client = nlohmann::json::parse(client_data_json, nullptr, false);
+    if (!client.is_object()) {
+        out.why = "clientDataJSON is not an object";
+        return out;
+    }
+    if (client.value("type", std::string()) != "webauthn.get") {
+        out.why = "clientDataJSON type is not webauthn.get";
+        return out;
+    }
+    if (client.value("challenge", std::string()) != expected_challenge_b64url) {
+        out.why = "the assertion is for another challenge";
+        return out;
+    }
+    if (client.value("origin", std::string()) != expected_origin) {
+        out.why = "the assertion is for another origin";
+        return out;
+    }
+    // The authenticator data: our rpId, a real presence and a real user verification, and the signature counter.
+    if (authenticator_data.size() < 37) {
+        out.why = "authenticatorData is too short";
+        return out;
+    }
+    if (authenticator_data.compare(0, 32, sha256_bytes(rp_id)) != 0) {
+        out.why = "the assertion is for another rpId";
+        return out;
+    }
+    const unsigned char flags = static_cast<unsigned char>(authenticator_data[32]);
+    if ((flags & 0x01) == 0) {  // UP
+        out.why = "the user was not present";
+        return out;
+    }
+    if ((flags & 0x04) == 0) {  // UV -- a real presence/biometry check, not a silent signature (MOB-03)
+        out.why = "the user was not verified (no biometry/lock)";
+        return out;
+    }
+    out.sign_count = (static_cast<std::uint64_t>(static_cast<unsigned char>(authenticator_data[33])) << 24) |
+                     (static_cast<std::uint64_t>(static_cast<unsigned char>(authenticator_data[34])) << 16) |
+                     (static_cast<std::uint64_t>(static_cast<unsigned char>(authenticator_data[35])) << 8) |
+                     static_cast<std::uint64_t>(static_cast<unsigned char>(authenticator_data[36]));
+    // The signature is over authenticatorData || SHA-256(clientDataJSON), with the passkey's public key (ES256, DER sig).
+    const std::string message = authenticator_data + sha256_bytes(client_data_json);
+    if (!verify_es256(pubkey_spki_b64url, message, signature)) {
+        out.why = "the assertion signature does not verify";
+        return out;
+    }
+    out.ok = true;
+    return out;
 }
 
 namespace {

@@ -223,3 +223,103 @@ describe("the mobile ask tier asks the model with the hub's own authority", () =
     assert.ok(!("project" in asked[0]) && !("files" in asked[0]), "the question reached the model without any project");
   });
 });
+
+describe("the mobile approve tier releases a waiting role request with a WebAuthn confirmation", () => {
+  const MODERN = "2026-07-28";
+  const META = {
+    "io.modelcontextprotocol/protocolVersion": MODERN,
+    "io.modelcontextprotocol/clientCapabilities": {},
+    "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" },
+  };
+  let dir;
+  let server;
+  let session;
+  let door;
+  const secrets = {};
+
+  const put = (pathname, body, headers = session) => request(server.port, { method: "PUT", pathname, body, headers });
+  const at = (pathname, { method = "POST", body, headers = {} } = {}) =>
+    request(door, { method, pathname, body, headers: { Host: HOST, ...headers } });
+  // A worker asks for the role over the door via MCP, which creates the request the person (the phone) then approves.
+  const requestRole = (who, to) =>
+    at("/mcp", {
+      body: { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "hub_request_role", arguments: { to }, _meta: META } },
+      headers: { Authorization: `Bearer ${secrets[who]}`, "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/call", "Mcp-Name": "hub_request_role" },
+    });
+
+  // An approve-tier device with a login key and a separately registered WebAuthn passkey.
+  async function approveDevice(id) {
+    const login = await wc.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const passkey = await wc.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    await server.post("/hub/participants/device", { id, pubkey: b64url(await wc.subtle.exportKey("spki", login.publicKey)), tier: "approve" }, session);
+    const hello = await at("/hub/m/hello", { body: { id } });
+    const sig = b64url(await wc.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, login.privateKey, Buffer.from(hello.json.challenge, "base64url")));
+    const token = (await at("/hub/m/login", { body: { id, challenge: hello.json.challenge, signature: sig } })).json.token;
+    const auth = { Authorization: `Bearer ${token}` };
+    await at("/hub/m/passkey", { body: { pubkey: b64url(await wc.subtle.exportKey("spki", passkey.publicKey)) }, headers: auth });
+    // Build and sign a WebAuthn assertion for a given challenge, with optional overrides for the negative cases.
+    const assert1 = async (challenge, { origin = `https://${HOST}`, flags = 0x05, count = 1 } = {}) => {
+      const { createHash } = await import("node:crypto");
+      const rpIdHash = createHash("sha256").update(HOST.split(":")[0]).digest();
+      const authData = Buffer.concat([rpIdHash, Buffer.from([flags]), Buffer.from([0, 0, 0, count])]);
+      const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge, origin }));
+      const clientHash = createHash("sha256").update(clientData).digest();
+      const signature = await wc.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, passkey.privateKey, Buffer.concat([authData, clientHash]));
+      return { clientDataJSON: b64url(clientData), authenticatorData: b64url(authData), signature: b64url(signature) };
+    };
+    return { auth, assert1 };
+  }
+
+  before(async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-mobile-approve-"));
+    server = await startServer({ configDir: dir });
+    session = await server.session();
+    door = await freePort();
+    await put("/hub", { enabled: true });
+    await put("/hub/remote", { open: true, address: ADDRESS, port: door });
+    for (const [id, remote_ok] of [["boss", true], ["worker", true]]) {
+      secrets[id] = (await server.post("/hub/participants", { id, provider: "claude", private_ok: true, remote_ok }, session)).json.secret;
+    }
+    await put("/hub/orchestrator", { participant: "boss", if_term: 0 });
+  });
+  after(async () => {
+    await server?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("moves the role to the request's own target on a verified yes, and the phone names no target", async () => {
+    assert.equal((await requestRole("worker", "worker")).status, 200);
+    const dev = await approveDevice("approver");
+
+    const hello = await at("/hub/m/approve/hello", { body: {}, headers: dev.auth });
+    assert.equal(hello.status, 200, hello.text);
+    assert.equal(hello.json.to, "worker");
+    const a = await dev.assert1(hello.json.challenge);
+    const res = await at("/hub/m/approve", { body: { decision: "yes", challenge: hello.json.challenge, ...a }, headers: dev.auth });
+    assert.equal(res.status, 200, res.text);
+    // The hub acted with its own authority: the role actually moved to the request's target.
+    assert.equal((await server.get("/hub", session)).json.orchestrator, "worker");
+  });
+
+  it("refuses a confirmation for the wrong origin, a spent challenge, and a lower tier", async () => {
+    // Put the role back to boss and have worker ask again.
+    await put("/hub/orchestrator", { participant: "boss", if_term: (await server.get("/hub", session)).json.term });
+    assert.equal((await requestRole("worker", "worker")).status, 200);
+    const dev = await approveDevice("approver2");
+
+    const hello = await at("/hub/m/approve/hello", { body: {}, headers: dev.auth });
+    const wrong = await dev.assert1(hello.json.challenge, { origin: "https://evil.example" });
+    assert.equal((await at("/hub/m/approve", { body: { decision: "yes", challenge: hello.json.challenge, ...wrong }, headers: dev.auth })).status, 403);
+    // The challenge is spent now (one-time): a correct assertion on it is refused too.
+    const good = await dev.assert1(hello.json.challenge);
+    assert.equal((await at("/hub/m/approve", { body: { decision: "yes", challenge: hello.json.challenge, ...good }, headers: dev.auth })).status, 409);
+
+    // A read-tier device may not even ask for an approve challenge.
+    const r = await wc.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    await server.post("/hub/participants/device", { id: "ro", pubkey: b64url(await wc.subtle.exportKey("spki", r.publicKey)), tier: "read" }, session);
+    const h = await at("/hub/m/hello", { body: { id: "ro" } });
+    const s = b64url(await wc.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, r.privateKey, Buffer.from(h.json.challenge, "base64url")));
+    const tok = (await at("/hub/m/login", { body: { id: "ro", challenge: h.json.challenge, signature: s } })).json.token;
+    assert.equal((await at("/hub/m/approve/hello", { body: {}, headers: { Authorization: `Bearer ${tok}` } })).status, 403);
+  });
+});

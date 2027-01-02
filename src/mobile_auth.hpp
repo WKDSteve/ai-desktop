@@ -40,6 +40,31 @@ bool verify_es256(const std::string& pubkey_spki_b64url, const std::string& mess
 bool b64url_decode(const std::string& in, std::string& out);
 std::string b64url_encode(const std::string& bytes);
 
+// The raw SHA-256 (32 bytes) of `bytes`. For the rpIdHash and the clientDataJSON hash of a WebAuthn assertion.
+std::string sha256_bytes(const std::string& bytes);
+
+// The outcome of verifying a WebAuthn assertion (navigator.credentials.get). `ok` with the authenticator's signature
+// counter, or `why` saying what failed. Never throws.
+struct Assertion {
+    bool ok = false;
+    std::string why;
+    std::uint64_t sign_count = 0;
+};
+
+// Verify a WebAuthn assertion for an approval (MOB-03, AND-05): the signature of the passkey over
+// authenticatorData || SHA-256(clientDataJSON), plus the checks that make it this approval and no other --
+//   * clientDataJSON: type == "webauthn.get", challenge == `expected_challenge_b64url`, origin == `expected_origin`;
+//   * authenticatorData: rpIdHash == SHA-256(`rp_id`), the user-present and user-verified flags both set (real
+//     presence/biometry, not a silent signature);
+// and returns the signature counter so the caller can reject a replay or a cloned authenticator (non-monotonic). The
+// caller has already bound the challenge to the one waiting request ({by, term}). `pubkey_spki_b64url` is the passkey's
+// public key; `signature` is the assertion signature (DER, as WebAuthn gives it). Inputs that cross the wire as
+// base64url (clientDataJSON, authenticatorData, signature) are passed here already decoded to raw bytes.
+Assertion verify_webauthn_assertion(const std::string& pubkey_spki_b64url, const std::string& expected_challenge_b64url,
+                                    const std::string& expected_origin, const std::string& rp_id,
+                                    const std::string& client_data_json, const std::string& authenticator_data,
+                                    const std::string& signature);
+
 // A purpose keeps a challenge for one use only: a login challenge cannot stand in for an approve challenge, and an
 // approve challenge is bound to the one waiting request it may release.
 enum class Purpose { Login, Approve };

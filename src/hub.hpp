@@ -156,6 +156,17 @@ public:
     // The recent messages a device may read (read tier): the non-private ones only; a private message never leaves the
     // hub (MOB-02), not even its presence.
     nlohmann::json mobile_history();
+    // Register (or replace) a device's WebAuthn passkey for approvals; the device does this after login. `pubkey` is the
+    // credential public key (SPKI base64url). Resets the signature counter. 404 if the id is not a device.
+    config::Status set_device_passkey(const std::string& id, const std::string& pubkey);
+    // The device's passkey public key and the last signature counter seen, or 404 if it has none yet.
+    config::Status device_passkey(const std::string& id, std::string& pubkey, std::uint64_t& sign_count);
+    // Record a later signature counter after a verified assertion (kept monotonic; the caller has checked it is greater).
+    config::Status advance_sign_count(const std::string& id, std::uint64_t sign_count);
+    // The role request waiting for the person, if one stands: who asked, who would hold the role, and the term it is
+    // bound to. The approve flow reads this so the hub assigns to the request's OWN target, never to an id the phone
+    // names. 404 if none waits.
+    config::Status pending_request(std::string& by, std::string& to, std::uint64_t& term);
 
     // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
     // provider and account label share an account; one without a label is an account of its own.
@@ -214,6 +225,12 @@ private:
         // it never matches known(); it reaches only the door's mobile routes, through a token it signs for (mobile_auth).
         std::string device_pubkey;
         std::string mobile_tier;
+        // The device's WebAuthn passkey for approvals (MOB-03): a SEPARATE credential from the login key, registered
+        // after login. `passkey_pubkey` is its public key (SPKI base64url, ES256); `passkey_sign_count` is the last
+        // signature counter seen, kept monotonic to catch a replayed or cloned authenticator. Empty until registered:
+        // a device cannot approve before it has a passkey.
+        std::string passkey_pubkey;
+        std::uint64_t passkey_sign_count = 0;
         bool is_device() const { return !device_pubkey.empty(); }
     };
     struct Preset {

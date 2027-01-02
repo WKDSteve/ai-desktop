@@ -294,6 +294,10 @@ Hub::State Hub::read(const json& document) {
             p.remote_ok = bool_of(item, "remote_ok", false);
             p.device_pubkey = text_of(item, "device_pubkey");
             p.mobile_tier = text_of(item, "mobile_tier");
+            p.passkey_pubkey = text_of(item, "passkey_pubkey");
+            if (const auto sc = item.find("passkey_sign_count"); sc != item.end() && sc->is_number_unsigned()) {
+                p.passkey_sign_count = sc->get<std::uint64_t>();
+            }
             if (!valid_id(p.id) || p.id == kOrchestrator || state.find(p.id)) continue;
             if (p.device_pubkey.empty()) {
                 // An ordinary participant: it must carry a usable bearer secret, and no device fields.
@@ -306,6 +310,14 @@ Hub::State Hub::read(const json& document) {
                 std::string spki;
                 if (!mobile_auth::b64url_decode(p.device_pubkey, spki) || spki.empty()) continue;
                 if (!one_of(kMobileTiers, p.mobile_tier)) p.mobile_tier = "read";
+                // A passkey that does not decode cannot verify an assertion, so forget it (the device re-registers one);
+                // do not drop the whole device for it.
+                std::string pk;
+                if (!p.passkey_pubkey.empty() &&
+                    (p.passkey_pubkey.size() > kMaxPubkeyBytes || !mobile_auth::b64url_decode(p.passkey_pubkey, pk) || pk.empty())) {
+                    p.passkey_pubkey.clear();
+                    p.passkey_sign_count = 0;
+                }
             }
             state.participants.push_back(std::move(p));
         }
@@ -350,7 +362,9 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
                             {"private_ok", p.private_ok},
                             {"remote_ok", p.remote_ok},
                             {"device_pubkey", p.device_pubkey},
-                            {"mobile_tier", p.mobile_tier}});
+                            {"mobile_tier", p.mobile_tier},
+                            {"passkey_pubkey", p.passkey_pubkey},
+                            {"passkey_sign_count", p.passkey_sign_count}});
         }
         // The rule of an account nobody uses any more goes with its last participant.
         json rules = json::object();
@@ -862,6 +876,53 @@ Status Hub::device_auth(const std::string& id, std::string& pubkey, std::string&
     if (!p || !p->is_device()) return {404, "no device of this id"};
     pubkey = p->device_pubkey;
     tier = p->mobile_tier;
+    return {};
+}
+
+Status Hub::set_device_passkey(const std::string& id, const std::string& pubkey) {
+    std::string pk;
+    if (pubkey.empty() || pubkey.size() > kMaxPubkeyBytes || !mobile_auth::b64url_decode(pubkey, pk) || pk.empty()) {
+        return {400, "'pubkey' must be a passkey public key (SPKI, base64url)"};
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto st = store([&](State& state) -> Status {
+        auto* p = const_cast<Participant*>(state.find(id));
+        if (!p || !p->is_device()) return {404, "no device of this id"};
+        p->passkey_pubkey = pubkey;
+        p->passkey_sign_count = 0;
+        return {};
+    });
+    if (st.ok()) log_or_say({{"event", "passkey_set"}, {"id", id}});
+    return st;
+}
+
+Status Hub::device_passkey(const std::string& id, std::string& pubkey, std::uint64_t& sign_count) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    const Participant* p = state.find(id);
+    if (!p || !p->is_device() || p->passkey_pubkey.empty()) return {404, "this device has no passkey; register one first"};
+    pubkey = p->passkey_pubkey;
+    sign_count = p->passkey_sign_count;
+    return {};
+}
+
+Status Hub::advance_sign_count(const std::string& id, std::uint64_t sign_count) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return store([&](State& state) -> Status {
+        auto* p = const_cast<Participant*>(state.find(id));
+        if (!p || !p->is_device()) return {404, "no device of this id"};
+        if (sign_count > p->passkey_sign_count) p->passkey_sign_count = sign_count;
+        return {};
+    });
+}
+
+Status Hub::pending_request(std::string& by, std::string& to, std::uint64_t& term) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    if (!stands(state)) return {404, "no role request is waiting"};
+    by = request_.by;
+    to = request_.to;
+    term = request_.term;
     return {};
 }
 

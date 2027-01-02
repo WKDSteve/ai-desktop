@@ -273,7 +273,7 @@ static void participant_routes(httplib::Server& server, const Gate& gate, const 
 // non-exportable key, and gets a short-lived token (mobile_auth). The token reaches only these routes, never the
 // management API. hello/login carry no token yet, so they are open behind the door's host check and the same-origin
 // gate; a wrong id, challenge or signature all answer a uniform 401, so the id is no enumeration oracle.
-static void mobile_routes(httplib::Server& server, int port) {
+static void mobile_routes(httplib::Server& server, int port, const std::function<void(const std::string&)>& changed) {
     server.Post("/hub/m/hello", [](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!mobile_origin_ok(req, res) || !parse(req, res, body)) return;
@@ -375,6 +375,96 @@ static void mobile_routes(httplib::Server& server, int port) {
             return;
         }
         answer(res, {}, 200, {{"text", reply.value("text", "")}});
+    });
+    // A device registers its WebAuthn passkey (a separate credential from the login key) after signing in. Any tier may
+    // hold a passkey, but only the approve tier ever uses it.
+    server.Post("/hub/m/passkey", [](const httplib::Request& req, httplib::Response& res) {
+        std::string device, tier;
+        if (!mobile_token(req, res, "read", device, tier)) return;
+        json body;
+        if (!parse(req, res, body)) return;
+        const auto st = g_hub->set_device_passkey(device, body.value("pubkey", std::string()));
+        answer(res, st, 200, st.ok() ? json{{"registered", true}} : json());
+    });
+    // The approve tier. The hub reads the waiting request ITSELF and binds the challenge to its {by, term}; the phone
+    // names no target, so a tampered body cannot move the role to another participant. hello returns what waits so the
+    // phone can show it.
+    server.Post("/hub/m/approve/hello", [](const httplib::Request& req, httplib::Response& res) {
+        std::string device, tier;
+        if (!mobile_token(req, res, "approve", device, tier)) return;
+        std::string by, to;
+        std::uint64_t term = 0;
+        if (const auto st = g_hub->pending_request(by, to, term); !st.ok()) {
+            api::send_error(res, st.http, st.message);
+            return;
+        }
+        const std::string scope = by + "\n" + std::to_string(term);
+        const std::string challenge = g_mobile.issue_challenge(device, mobile_auth::Purpose::Approve, scope);
+        if (challenge.empty()) {
+            api::send_error(res, 503, "no random source for a challenge");
+            return;
+        }
+        answer(res, {}, 200, {{"challenge", challenge}, {"by", by}, {"to", to}, {"term", term}});
+    });
+    server.Post("/hub/m/approve", [changed](const httplib::Request& req, httplib::Response& res) {
+        std::string device, tier;
+        if (!mobile_token(req, res, "approve", device, tier)) return;
+        json body;
+        if (!parse(req, res, body)) return;
+        const std::string decision = body.value("decision", std::string());
+        if (decision != "yes" && decision != "no") {
+            api::send_error(res, 400, "'decision' must be 'yes' or 'no'");
+            return;
+        }
+        // The hub decides what is being approved from its OWN state, not from the body.
+        std::string by, to;
+        std::uint64_t term = 0;
+        if (const auto st = g_hub->pending_request(by, to, term); !st.ok()) {
+            api::send_error(res, st.http, st.message);
+            return;
+        }
+        const std::string scope = by + "\n" + std::to_string(term);
+        // Take the challenge bound to this device and the request that waits now; one-time, and if the request changed
+        // since the phone asked, the scope no longer matches and the confirmation is refused.
+        const std::string challenge = body.value("challenge", std::string());
+        std::string challenge_bytes;
+        if (challenge.empty() || !g_mobile.take_challenge(device, mobile_auth::Purpose::Approve, scope, challenge, challenge_bytes)) {
+            api::send_error(res, 409, "no fresh confirmation for the request that waits now; ask for a challenge again");
+            return;
+        }
+        std::string pubkey;
+        std::uint64_t stored_count = 0;
+        if (const auto st = g_hub->device_passkey(device, pubkey, stored_count); !st.ok()) {
+            api::send_error(res, st.http, st.message);
+            return;
+        }
+        std::string client_data, auth_data, signature;
+        if (!mobile_auth::b64url_decode(body.value("clientDataJSON", std::string()), client_data) ||
+            !mobile_auth::b64url_decode(body.value("authenticatorData", std::string()), auth_data) ||
+            !mobile_auth::b64url_decode(body.value("signature", std::string()), signature)) {
+            api::send_error(res, 400, "clientDataJSON, authenticatorData and signature must be base64url");
+            return;
+        }
+        const std::string host = req.get_header_value("Host");
+        const std::string origin = "https://" + host;
+        const std::string rp_id = host.substr(0, host.find(':'));  // the rpId is the host without the port
+        const auto checked = mobile_auth::verify_webauthn_assertion(pubkey, challenge, origin, rp_id, client_data, auth_data, signature);
+        if (!checked.ok) {
+            api::send_error(res, 403, "the device confirmation did not verify");
+            return;
+        }
+        // A counter that did not advance means a replayed or cloned authenticator (unless the authenticator keeps none).
+        if (!(checked.sign_count == 0 && stored_count == 0) && checked.sign_count <= stored_count) {
+            api::send_error(res, 403, "the device confirmation was already used");
+            return;
+        }
+        g_hub->advance_sign_count(device, checked.sign_count);
+        // Only now, with a verified fresh user-verified confirmation, does the hub act -- with its OWN authority, not
+        // the phone's: it calls assign()/decline_role() directly, never the management API, so the phone holds no
+        // session token and no control secret. `term` guards against a role that moved since (MOB-07).
+        const auto st = decision == "yes" ? g_hub->assign({{"participant", to}, {"if_term", term}}) : g_hub->decline_role();
+        if (st.ok()) changed("role");
+        answer(res, st, 200, {{"decision", decision}, {"by", by}, {"to", to}});
     });
 }
 
@@ -543,7 +633,7 @@ void register_routes(httplib::Server& server, Hooks hooks) {
 
     g_open_door = [changed, version = hooks.version, port](httplib::Server& door) {
         participant_routes(door, remote_program, changed, version);
-        mobile_routes(door, port);  // ai mobil: door-only, browser-facing
+        mobile_routes(door, port, changed);  // ai mobil: door-only, browser-facing
     };
 }
 

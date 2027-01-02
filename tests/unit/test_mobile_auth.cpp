@@ -128,6 +128,51 @@ TEST(mobile_auth_approve_challenge_bound_to_request) {
     CHECK(store.take_challenge("phone", mobile_auth::Purpose::Approve, "worker\n7", c, msg));    // the bound one
 }
 
+namespace {
+// SHA-256 as raw bytes, to build an authenticatorData and to hash clientDataJSON in the test.
+std::string sha(const std::string& s) { return mobile_auth::sha256_bytes(s); }
+
+// A minimal authenticatorData: rpIdHash(32) + flags(1) + signCount(4, big-endian). No extensions.
+std::string auth_data(const std::string& rp_id, unsigned char flags, std::uint32_t count) {
+    std::string a = sha(rp_id);
+    a.push_back(static_cast<char>(flags));
+    a.push_back(static_cast<char>((count >> 24) & 0xff));
+    a.push_back(static_cast<char>((count >> 16) & 0xff));
+    a.push_back(static_cast<char>((count >> 8) & 0xff));
+    a.push_back(static_cast<char>(count & 0xff));
+    return a;
+}
+}  // namespace
+
+TEST(mobile_auth_webauthn_assertion) {
+    Key k;
+    k.pkey = gen_p256();
+    const std::string pub = spki_b64url(k.pkey);
+    const std::string challenge = mobile_auth::b64url_encode("a 32-byte approval challenge....");
+    const std::string origin = "https://pc.example-net.ts.net:8444";
+    const std::string rp = "pc.example-net.ts.net";
+    const std::string client =
+        std::string("{\"type\":\"webauthn.get\",\"challenge\":\"") + challenge + "\",\"origin\":\"" + origin + "\"}";
+    const unsigned char UP_UV = 0x01 | 0x04;
+    const std::string ad = auth_data(rp, UP_UV, 7);
+    const std::string sig = sign_der(k.pkey, ad + sha(client));  // signature is over authData || SHA-256(clientData)
+
+    const auto ok = mobile_auth::verify_webauthn_assertion(pub, challenge, origin, rp, client, ad, sig);
+    CHECK(ok.ok);
+    CHECK_EQ(ok.sign_count, static_cast<std::uint64_t>(7));
+
+    // Each guard, one at a time.
+    CHECK(!mobile_auth::verify_webauthn_assertion(pub, "another-challenge", origin, rp, client, ad, sig).ok);  // bound challenge
+    CHECK(!mobile_auth::verify_webauthn_assertion(pub, challenge, "https://evil.example", rp, client, ad, sig).ok);  // origin
+    CHECK(!mobile_auth::verify_webauthn_assertion(pub, challenge, origin, "evil.example", client, ad, sig).ok);  // rpId
+    const std::string no_uv = auth_data(rp, 0x01, 7);  // present but not user-verified
+    const std::string sig_no_uv = sign_der(k.pkey, no_uv + sha(client));
+    CHECK(!mobile_auth::verify_webauthn_assertion(pub, challenge, origin, rp, client, no_uv, sig_no_uv).ok);  // UV required
+    std::string bad_sig = sig;
+    bad_sig[10] ^= 0x01;
+    CHECK(!mobile_auth::verify_webauthn_assertion(pub, challenge, origin, rp, client, ad, bad_sig).ok);  // signature
+}
+
 TEST(mobile_auth_token_lifecycle) {
     mobile_auth::Store store;
     const std::string t = store.issue_token("phone", "approve");
