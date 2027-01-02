@@ -192,6 +192,13 @@ private:
         std::string created;
         bool private_ok = false;
         bool remote_ok = false;  // may come from another computer
+        // A mobile device (ai mobil) is a participant that holds a non-exportable WebCrypto key instead of a bearer
+        // secret: `device_pubkey` is that key (SPKI, base64url), and `mobile_tier` is how far it may reach at the door
+        // ("read" < "ask" < "approve"). Both empty for an ordinary participant. A device never has a bearer secret, so
+        // it never matches known(); it reaches only the door's mobile routes, through a token it signs for (mobile_auth).
+        std::string device_pubkey;
+        std::string mobile_tier;
+        bool is_device() const { return !device_pubkey.empty(); }
     };
     struct Preset {
         std::string strategy = limits::kDefaultStrategy;

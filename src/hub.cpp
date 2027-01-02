@@ -14,6 +14,7 @@
 
 #include "control_secret.hpp"
 #include "local_time.hpp"
+#include "mobile_auth.hpp"
 #include "replace_file.hpp"
 #include "usage.hpp"
 
@@ -26,6 +27,9 @@ using config::Status;
 namespace {
 
 constexpr const char* kProviders[] = {"claude", "openai", "gemini", "local", "other"};
+// The reach of a mobile device at the door, least first. A device's tier is set only by the person at the dashboard.
+constexpr const char* kMobileTiers[] = {"read", "ask", "approve"};
+constexpr std::size_t kMaxPubkeyBytes = 512;  // a P-256 SPKI is ~120 bytes; the cap is generous but bounded
 constexpr const char* kKinds[] = {"task", "report", "question", "answer", "blocked", "note"};
 
 template <std::size_t N>
@@ -288,7 +292,21 @@ Hub::State Hub::read(const json& document) {
             p.created = text_of(item, "created");
             p.private_ok = bool_of(item, "private_ok", false);
             p.remote_ok = bool_of(item, "remote_ok", false);
-            if (!valid_id(p.id) || p.id == kOrchestrator || !is_hex64(p.secret_sha256) || state.find(p.id)) continue;
+            p.device_pubkey = text_of(item, "device_pubkey");
+            p.mobile_tier = text_of(item, "mobile_tier");
+            if (!valid_id(p.id) || p.id == kOrchestrator || state.find(p.id)) continue;
+            if (p.device_pubkey.empty()) {
+                // An ordinary participant: it must carry a usable bearer secret, and no device fields.
+                if (!is_hex64(p.secret_sha256)) continue;
+                p.mobile_tier.clear();
+            } else {
+                // A device: a bounded public key and no bearer secret (so known() can never match it); an unreadable
+                // key or an unknown tier is not trusted -- drop the key's privileges to the least, or the record.
+                if (p.device_pubkey.size() > kMaxPubkeyBytes || !p.secret_sha256.empty()) continue;
+                std::string spki;
+                if (!mobile_auth::b64url_decode(p.device_pubkey, spki) || spki.empty()) continue;
+                if (!one_of(kMobileTiers, p.mobile_tier)) p.mobile_tier = "read";
+            }
             state.participants.push_back(std::move(p));
         }
     }
@@ -330,7 +348,9 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
                             {"secret_sha256", p.secret_sha256},
                             {"created", p.created},
                             {"private_ok", p.private_ok},
-                            {"remote_ok", p.remote_ok}});
+                            {"remote_ok", p.remote_ok},
+                            {"device_pubkey", p.device_pubkey},
+                            {"mobile_tier", p.mobile_tier}});
         }
         // The rule of an account nobody uses any more goes with its last participant.
         json rules = json::object();
