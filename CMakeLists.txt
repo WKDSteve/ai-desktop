@@ -78,6 +78,7 @@ add_library(ai_desktop_server STATIC
     src/hub_door.cpp
     src/hub_limits.cpp
     src/hub_local.cpp
+    src/mobile_auth.cpp  # ES256 device login, in the server lib because it uses OpenSSL
     src/jobs_api.cpp
     src/mcp.cpp
     src/ollama_client.cpp
@@ -153,6 +154,7 @@ if(AI_DESKTOP_BUILD_TESTS)
         tests/unit/test_hub_door.cpp
         tests/unit/test_hub_limits.cpp
         tests/unit/test_hub_local.cpp
+        tests/unit/test_mobile_auth.cpp
         tests/unit/test_jobs.cpp
         tests/unit/test_model_choice.cpp
         tests/unit/test_model_rule.cpp

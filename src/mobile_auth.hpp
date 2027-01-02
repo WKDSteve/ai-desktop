@@ -1,0 +1,96 @@
+// The door-only login of a mobile device (ai mobil): challenge/signature with a non-exportable WebCrypto key, and a
+// short-lived token that is accepted ONLY on the three mobile routes of the door -- never by the management API.
+//
+// Why this is its own module, not part of session.hpp: session.hpp is the login of the management API (the control
+// secret and the dashboard session, the general keys of the machine). A mobile device must reach neither. So its proof
+// is a third, door-restricted path that lives here; nothing in this file is ever consulted by session::token_matches or
+// session::needs_proof. The rules this serves: MOB-03 (tiers per device, device confirmation to act), MOB-04 (one
+// device, one key, revocable), PWA-03/MSEC-01 (the device holds a non-exportable key, no bearer secret), MTST-01.
+//
+// The device holds an ECDSA P-256 private key as a non-exportable WebCrypto CryptoKey; the hub keeps only the public
+// key (SPKI, base64url). Login: the hub hands a random challenge, the device signs it (ES256), the hub verifies against
+// the stored public key and hands back a token that lives a short while in memory. A privileged action (freigeben) is
+// not this token alone: it also needs a fresh signature over a challenge bound to exactly the waiting request it acts
+// on (MOB-03, MUI-01), so a stolen token cannot release a job on its own.
+
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+
+namespace ai_desktop::mobile_auth {
+
+// How long a challenge waits for its signature, and how long a door token lives without use. Short: a mobile tunnel
+// reconnects often, so the device signs in again rather than holding a long-lived credential (MSEC-01).
+constexpr std::chrono::seconds kChallengeLifetime{120};
+constexpr std::chrono::seconds kTokenLifetime{15 * 60};
+constexpr std::size_t kMaxChallenges = 256;
+constexpr std::size_t kMaxTokens = 64;
+
+// Verify an ES256 (ECDSA P-256 + SHA-256) signature of `message` against `pubkey_spki_b64url`, the device's public key
+// as WebCrypto exports it (SubjectPublicKeyInfo DER, base64url). `signature` is the raw r||s of WebCrypto (64 bytes,
+// IEEE P1363) or DER. False on any parse error, wrong curve, wrong length or bad signature -- never throws. Constant
+// time is not a concern here: a public key and a signature are not secrets.
+bool verify_es256(const std::string& pubkey_spki_b64url, const std::string& message, const std::string& signature);
+
+// base64url (no padding) decode/encode, for the pubkey, the challenge and the signature as they cross the wire.
+bool b64url_decode(const std::string& in, std::string& out);
+std::string b64url_encode(const std::string& bytes);
+
+// A purpose keeps a challenge for one use only: a login challenge cannot stand in for an approve challenge, and an
+// approve challenge is bound to the one waiting request it may release.
+enum class Purpose { Login, Approve };
+
+// The challenges a device has open, and the tokens it holds. One instance lives in the hub layer (in memory only;
+// nothing here is written to disk). Every method takes the lock itself.
+class Store {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    // A fresh random challenge (32 bytes, base64url) for `device` and `purpose`, bound to `scope` (for Approve the
+    // "<by>\n<term>" of the waiting request; "" for Login). Returns "" when the system gives no random bytes. The
+    // oldest challenge is dropped once kMaxChallenges stand open.
+    std::string issue_challenge(const std::string& device, Purpose purpose, const std::string& scope);
+
+    // Consume the challenge of `device`/`purpose`/`scope` whose base64url is `challenge`: true and the raw bytes in
+    // `message` when it is open and not expired; it is used up whether or not the caller's signature later verifies
+    // (a challenge is one-time). False for an unknown, expired or mismatched challenge.
+    bool take_challenge(const std::string& device, Purpose purpose, const std::string& scope, const std::string& challenge,
+                        std::string& message);
+
+    // A new door token for `device` at tier `tier`; the old token of that device, if any, is dropped (one per device).
+    std::string issue_token(const std::string& device, const std::string& tier);
+
+    // The device and tier behind a token ("Bearer <hex>"), or false for an unknown or expired one. Compared in constant
+    // time. A use refreshes the token's life.
+    bool token_holder(const std::string& authorization, std::string& device, std::string& tier);
+
+    // Drop every token and challenge of a device: on revoke, on a tier change, or when the device is removed. So a
+    // revoke at the dashboard ends the device's session at once (MSEC-12, MOB-04).
+    void forget_device(const std::string& device);
+
+    // Tests only.
+    void reset_for_tests();
+
+private:
+    struct Challenge {
+        std::string bytes;  // the raw challenge
+        Purpose purpose;
+        std::string scope;
+        Clock::time_point at;
+    };
+    struct Token {
+        std::string device;
+        std::string tier;
+        Clock::time_point at;
+    };
+    std::mutex mutex_;
+    // by device id -> its one open challenge per (purpose,scope) keyed by the base64url of the challenge
+    std::unordered_map<std::string, Challenge> challenges_;  // key: device "\0" purpose "\0" scope "\0" challenge
+    std::unordered_map<std::string, Token> tokens_;          // key: sha256_hex(token)
+};
+
+}  // namespace ai_desktop::mobile_auth
