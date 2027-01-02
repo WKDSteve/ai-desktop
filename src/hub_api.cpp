@@ -290,6 +290,34 @@ static void mobile_routes(httplib::Server& server, int port, const std::function
         }
         answer(res, {}, 200, {{"challenge", challenge}});
     });
+    // The device redeems a pairing code (MOB-04): it was made at the dashboard for this device's id, name and tier, so
+    // the device supplies only its own public key. No token yet -- the code is the proof, once and for a minute; after
+    // this the device signs in (hello/login) and registers its passkey.
+    server.Post("/hub/m/pair", [changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!mobile_origin_ok(req, res) || !parse(req, res, body)) return;
+        const std::string code = body.value("code", std::string());
+        const std::string pubkey = body.value("pubkey", std::string());
+        if (code.empty() || pubkey.empty()) {
+            api::send_error(res, 400, "'code' and 'pubkey' are required");
+            return;
+        }
+        std::string id, name, tier;
+        if (!g_mobile.take_pairing(code, id, name, tier)) {
+            api::send_error(res, 401, "pairing failed: the code is unknown, already used, or expired");
+            return;
+        }
+        // The id, name and tier come from the code the person made, never from the device: the device cannot name
+        // itself or pick its own tier. Only the public key is the device's.
+        json make = {{"id", id}, {"pubkey", pubkey}, {"tier", tier}};
+        if (!name.empty()) make["name"] = name;
+        const auto st = g_hub->set_device(make);
+        if (st.ok()) {
+            g_mobile.forget_device(id);
+            changed("participants");
+        }
+        answer(res, st, 201, {{"paired", true}, {"id", id}});
+    });
     server.Post("/hub/m/login", [](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!mobile_origin_ok(req, res) || !parse(req, res, body)) return;
@@ -595,6 +623,29 @@ void register_routes(httplib::Server& server, Hooks hooks) {
             changed("participants");
         }
         answer(res, st, 201, overview());
+    });
+    // The person opens a pairing (MOB-04): names the new device's id, display name and tier, gets a one-time code to
+    // show as a QR. The participant is created only when the device redeems it at the door with its public key.
+    server.Post("/hub/pair", [port](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!person(req, res, port) || !parse(req, res, body)) return;
+        const std::string id = body.value("id", std::string());
+        const std::string name = body.value("name", std::string());
+        std::string tier = body.value("tier", std::string("read"));  // least privilege when the person names none
+        if (id.empty()) {
+            api::send_error(res, 400, "'id' is required: the device's id");
+            return;
+        }
+        if (tier != "read" && tier != "ask" && tier != "approve") {
+            api::send_error(res, 400, "'tier' must be 'read', 'ask' or 'approve'");
+            return;
+        }
+        const std::string code = g_mobile.issue_pairing(id, name, tier);
+        if (code.empty()) {
+            api::send_error(res, 503, "no random source for a pairing code");
+            return;
+        }
+        answer(res, {}, 200, {{"code", code}, {"id", id}, {"tier", tier}, {"expires_in", mobile_auth::kPairingLifetime.count()}});
     });
     server.Delete(kParticipant, [port, changed](const httplib::Request& req, httplib::Response& res) {
         if (!person(req, res, port)) return;

@@ -27,8 +27,12 @@ namespace ai_desktop::mobile_auth {
 // reconnects often, so the device signs in again rather than holding a long-lived credential (MSEC-01).
 constexpr std::chrono::seconds kChallengeLifetime{120};
 constexpr std::chrono::seconds kTokenLifetime{15 * 60};
+// A pairing code (MOB-04) is shown to the person as a QR and typed/scanned by the new device right away, so it lives
+// only a minute and is used once.
+constexpr std::chrono::seconds kPairingLifetime{60};
 constexpr std::size_t kMaxChallenges = 256;
 constexpr std::size_t kMaxTokens = 64;
+constexpr std::size_t kMaxPairings = 64;
 
 // Verify an ES256 (ECDSA P-256 + SHA-256) signature of `message` against `pubkey_spki_b64url`, the device's public key
 // as WebCrypto exports it (SubjectPublicKeyInfo DER, base64url). `signature` is the raw r||s of WebCrypto (64 bytes,
@@ -97,6 +101,16 @@ public:
     // revoke at the dashboard ends the device's session at once (MSEC-12, MOB-04).
     void forget_device(const std::string& device);
 
+    // Open a pairing (MOB-04): the person names the new device's id, display name and tier; the hub hands back a
+    // 128-bit one-time code (base64url) to show as a QR. Returns "" when the system gives no random bytes. The oldest
+    // pairing is dropped once kMaxPairings stand open.
+    std::string issue_pairing(const std::string& id, const std::string& name, const std::string& tier);
+
+    // Redeem a pairing code: true and the device's id/name/tier when the code is open and not expired; it is used up on
+    // the first redemption (one-time). False for an unknown, expired or spent code -- the caller answers all three the
+    // same, so the code is no enumeration oracle.
+    bool take_pairing(const std::string& code, std::string& id, std::string& name, std::string& tier);
+
     // Tests only.
     void reset_for_tests();
 
@@ -112,10 +126,17 @@ private:
         std::string tier;
         Clock::time_point at;
     };
+    struct Pairing {
+        std::string id;
+        std::string name;
+        std::string tier;
+        Clock::time_point at;
+    };
     std::mutex mutex_;
     // by device id -> its one open challenge per (purpose,scope) keyed by the base64url of the challenge
     std::unordered_map<std::string, Challenge> challenges_;  // key: device "\0" purpose "\0" scope "\0" challenge
     std::unordered_map<std::string, Token> tokens_;          // key: sha256_hex(token)
+    std::unordered_map<std::string, Pairing> pairings_;      // key: sha256_hex(code), so the raw code is not kept
 };
 
 }  // namespace ai_desktop::mobile_auth

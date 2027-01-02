@@ -323,3 +323,75 @@ describe("the mobile approve tier releases a waiting role request with a WebAuth
     assert.equal((await at("/hub/m/approve/hello", { body: {}, headers: { Authorization: `Bearer ${tok}` } })).status, 403);
   });
 });
+
+describe("the mobile pairing by one-time code (MOB-04)", () => {
+  let dir;
+  let server;
+  let session;
+  let door;
+
+  const put = (pathname, body, headers = session) => request(server.port, { method: "PUT", pathname, body, headers });
+  const at = (pathname, { method = "POST", body, headers = {} } = {}) =>
+    request(door, { method, pathname, body, headers: { Host: HOST, ...headers } });
+
+  before(async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-mobile-pair-"));
+    server = await startServer({ configDir: dir });
+    session = await server.session();
+    door = await freePort();
+    await put("/hub", { enabled: true });
+    await put("/hub/remote", { open: true, address: ADDRESS, port: door });
+  });
+  after(async () => {
+    await server?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("only the dashboard session opens a pairing, and the code carries the id and tier the person chose", async () => {
+    const body = { id: "tablet", name: "Kitchen tablet", tier: "ask" };
+    assert.equal((await server.post("/hub/pair", body)).status, 401); // the control secret is not the session
+    assert.equal((await server.post("/hub/pair", body, NO_AUTH)).status, 401); // a page is refused
+    assert.equal((await server.post("/hub/pair", { id: "x", tier: "root" }, session)).status, 400); // a made-up tier
+    assert.equal((await server.post("/hub/pair", { tier: "read" }, session)).status, 400); // the id is required
+    const made = await server.post("/hub/pair", body, session);
+    assert.equal(made.status, 200, made.text);
+    assert.deepEqual([made.json.id, made.json.tier, made.json.expires_in], ["tablet", "ask", 60]);
+    assert.ok(typeof made.json.code === "string" && made.json.code.length >= 16);
+  });
+
+  it("a device redeems the code with only its public key; the hub sets id, name and tier, not the device", async () => {
+    const made = await server.post("/hub/pair", { id: "tablet2", name: "Tablet", tier: "ask" }, session);
+    const code = made.json.code;
+    const d = await device();
+    // A browser page cannot redeem; a missing field is refused.
+    assert.equal(
+      (await at("/hub/m/pair", { body: { code, pubkey: d.spki }, headers: { Origin: "https://evil.example" } })).status,
+      403,
+    );
+    assert.equal((await at("/hub/m/pair", { body: { code } })).status, 400); // pubkey required
+    // The device tries to name itself "hacker" at tier "approve": both are ignored, the code decides.
+    const paired = await at("/hub/m/pair", { body: { code, pubkey: d.spki, id: "hacker", tier: "approve" } });
+    assert.equal(paired.status, 201, paired.text);
+    assert.equal(paired.json.id, "tablet2");
+    // It is a real device now: it signs in, and its tier is the person's "ask" (read passes, approve does not).
+    const hello = await at("/hub/m/hello", { body: { id: "tablet2" } });
+    const login = await at("/hub/m/login", {
+      body: { id: "tablet2", challenge: hello.json.challenge, signature: await d.sign(hello.json.challenge) },
+    });
+    const auth = { Authorization: `Bearer ${login.json.token}` };
+    assert.equal((await at("/hub/m/overview", { method: "GET", headers: auth })).status, 200);
+    assert.equal((await at("/hub/m/approve/hello", { body: {}, headers: auth })).status, 403);
+  });
+
+  it("a code works once; an unknown, used or expired code fails the same way (no oracle)", async () => {
+    const made = await server.post("/hub/pair", { id: "tablet3", tier: "read" }, session);
+    const code = made.json.code;
+    const d = await device();
+    assert.equal((await at("/hub/m/pair", { body: { code, pubkey: d.spki } })).status, 201); // first use
+    const again = await at("/hub/m/pair", { body: { code, pubkey: d.spki } }); // spent
+    const unknown = await at("/hub/m/pair", { body: { code: "ZmFrZS1jb2Rl", pubkey: d.spki } }); // never issued
+    assert.equal(again.status, 401);
+    assert.equal(unknown.status, 401);
+    assert.equal(again.text, unknown.text); // the same refusal for spent and unknown
+  });
+});

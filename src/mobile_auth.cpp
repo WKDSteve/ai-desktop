@@ -308,10 +308,43 @@ void Store::forget_device(const std::string& device) {
     }
 }
 
+std::string Store::issue_pairing(const std::string& id, const std::string& name, const std::string& tier) {
+    const std::string bytes = random_bytes(16);  // 128-bit, MOB-04
+    if (bytes.empty()) return "";
+    const std::string code = b64url_encode(bytes);
+    const auto now = Clock::now();
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = pairings_.begin(); it != pairings_.end();) {
+        it = (now - it->second.at > kPairingLifetime) ? pairings_.erase(it) : std::next(it);
+    }
+    if (pairings_.size() >= kMaxPairings) {
+        auto oldest = std::min_element(pairings_.begin(), pairings_.end(),
+                                       [](const auto& a, const auto& b) { return a.second.at < b.second.at; });
+        if (oldest != pairings_.end()) pairings_.erase(oldest);
+    }
+    pairings_[sha256_hex(code)] = {id, name, tier, now};
+    return code;
+}
+
+bool Store::take_pairing(const std::string& code, std::string& id, std::string& name, std::string& tier) {
+    const auto now = Clock::now();
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = pairings_.find(sha256_hex(code));
+    if (it == pairings_.end()) return false;
+    const Pairing p = it->second;
+    pairings_.erase(it);  // one-time
+    if (now - p.at > kPairingLifetime) return false;
+    id = p.id;
+    name = p.name;
+    tier = p.tier;
+    return true;
+}
+
 void Store::reset_for_tests() {
     std::lock_guard<std::mutex> lock(mutex_);
     challenges_.clear();
     tokens_.clear();
+    pairings_.clear();
 }
 
 }  // namespace ai_desktop::mobile_auth
