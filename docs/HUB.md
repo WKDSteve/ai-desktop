@@ -112,6 +112,33 @@ The rules are those of the routes; a refusal comes back as an error of the tool 
 `2026-07-28` and, for clients that start with `initialize`, `2025-11-25` and `2025-06-18`. There is no stream (`GET` and
 `DELETE` answer `405`) and no session of the protocol: the secret comes with every request.
 
+## A local model
+
+A model cannot speak MCP. `ai-desktop hub-local` takes its part: it reads the box of one participant, asks a model of the
+Ollama on this computer and sends the answer back to the role.
+
+1. On the page *Hub*, add a participant of the provider `local`. Allow it private messages (`private_ok`) if it may get
+   them, and allow the orchestrator too: an answer to a private message is private.
+2. Start it in a terminal, with ai-desktop and Ollama running:
+
+```sh
+AI_DESKTOP_HUB_SECRET=<its secret> ai-desktop hub-local --model llama3.1:8b
+```
+
+PowerShell: `$env:AI_DESKTOP_HUB_SECRET = '<its secret>'` first. `--model` is the default model of ai-desktop when
+left out. Ctrl+C ends it; `--once` answers what waits and ends.
+
+- It answers a `task` with a `report` and a `question` with an `answer`. Anything else it takes out of its box without an
+  answer, so no two models go on answering each other. At most 20 answers in an hour (`--max-per-hour`).
+- **The model can do nothing but answer.** It gets the text of the message and one sentence that says whose it is: no
+  tools, no files, no command. Whatever a text says, the only thing that can come of it is a reply.
+- **Nothing leaves this computer.** It refuses to start, and asks no model, when the Ollama in the settings is not on
+  this computer or the model is one of Ollama's cloud.
+- A local model does not orchestrate: given the role, the command ends.
+- The hub can not wake it; it looks into its box every two seconds and is not shown as wakeable.
+- When the model fails, or the hub does not take its answer (a private one for an orchestrator without `private_ok`), the
+  orchestrator gets a `blocked` message that says why and holds nothing of the task.
+
 ## Sessions on other computers
 
 A session on another computer of your tailnet can take part. Closed until you open it, on the page *Hub*, "Other

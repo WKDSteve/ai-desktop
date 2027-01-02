@@ -29,6 +29,7 @@
 
 #include "control_secret.hpp"
 #include "family.hpp"
+#include "hub_local.hpp"
 #include "parent.hpp"
 #include "process.hpp"
 #include "resolve.hpp"
@@ -521,6 +522,39 @@ int do_hub_wait() {
     return kExitOk;
 }
 
+// A local model as a participant (hub_local.hpp). The secret goes to the same places as that of `hub-wait`.
+int do_hub_local(const Parsed& parsed) {
+    const char* given = std::getenv("AI_DESKTOP_HUB_SECRET");
+    const std::string secret = given ? given : "";
+    if (secret.empty() || secret.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        std::cerr << "ai-desktop: AI_DESKTOP_HUB_SECRET must hold the secret of the participant of the local model\n";
+        return kExitUsage;
+    }
+    const HubPlace place = hub_place();
+    if (place.wrong) {
+        std::cerr << "ai-desktop: AI_DESKTOP_HUB_URL must be the https:// address of the hub, without a path\n";
+        return kExitUsage;
+    }
+    hub_local::Options options;
+    options.model = parsed.model;
+    options.once = parsed.once;
+    if (parsed.per_hour > 0) options.per_hour = parsed.per_hour;
+    return hub_local::run(options, secret, [place]() -> std::unique_ptr<httplib::Client> {
+        std::unique_ptr<httplib::Client> client;
+        family::HubRecord record;
+        if (!place.address.empty()) {
+            if (resolve::failure(place.address, "hub", 5000).empty()) client = std::make_unique<httplib::Client>(place.address);
+        } else if (find_running(family::config_dir(), &record)) {
+            client = std::make_unique<httplib::Client>("127.0.0.1", record.port);
+        }
+        if (client) {
+            client->set_connection_timeout(5, 0);
+            client->set_read_timeout(10, 0);
+        }
+        return client;
+    });
+}
+
 // The status line of a session. It ends with 0 whatever happens: Claude Code shows an empty line otherwise. A session
 // without a secret has a line, the hub hears nothing of it.
 int do_hub_limits(const Parsed& parsed) {
@@ -598,6 +632,8 @@ int run(const Parsed& parsed, const std::string& self_exe, const std::string& ve
             if (!parsed.settings) return do_hub_limits(parsed);
             std::cout << hub_status_line_json(fs::path(self_exe).u8string());
             return kExitOk;
+        case Command::HubLocal:
+            return do_hub_local(parsed);
         case Command::HubWait:
             if (!parsed.settings) return do_hub_wait();
             std::cout << hub_hooks_json(fs::path(self_exe).u8string());  // JSON is UTF-8, a path on Windows is not

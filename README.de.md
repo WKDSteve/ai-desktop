@@ -211,6 +211,8 @@ ai-desktop hub-wait [--settings]
                               ein Hook von Claude Code: weckt die Sitzung, wenn im Hub eine Nachricht kommt (docs/HUB.md)
 ai-desktop hub-limits [--quiet] [--settings]
                               eine Statuszeile von Claude Code: meldet dem Hub die Limits des Kontos (docs/HUB.md)
+ai-desktop hub-local [--model <name>] [--once] [--max-per-hour <n>]
+                              ein lokales Modell als Teilnehmer des Hubs: es antwortet nur mit Text (docs/HUB.md)
 ai-desktop --version | --help
 ```
 

@@ -118,6 +118,8 @@ Parsed parse(const std::vector<std::string>& args) {
         parsed.command = Command::HubLimits;
     } else if (first == "hub-wait") {
         parsed.command = Command::HubWait;
+    } else if (first == "hub-local") {
+        parsed.command = Command::HubLocal;
     } else {
         return invalid(starts_with(first, "-") ? "unknown argument '" + first + "' (supported: --port N)"
                                                 : "unknown command '" + first + "'");
@@ -144,6 +146,18 @@ Parsed parse(const std::vector<std::string>& args) {
             parsed.settings = true;
         } else if (parsed.command == Command::HubLimits && arg == "--quiet") {
             parsed.quiet = true;
+        } else if (parsed.command == Command::HubLocal && arg == "--once") {
+            parsed.once = true;
+        } else if (parsed.command == Command::HubLocal && arg == "--model") {
+            if (i + 1 >= args.size()) return invalid("--model needs a value");
+            parsed.model = args[++i];
+        } else if (parsed.command == Command::HubLocal && arg == "--max-per-hour") {
+            const std::string value = i + 1 < args.size() ? args[++i] : "";
+            if (value.empty() || value.size() > 4 || value.find_first_not_of("0123456789") != std::string::npos ||
+                std::stoi(value) < 1) {
+                return invalid("--max-per-hour needs a number from 1 to 9999");
+            }
+            parsed.per_hour = std::stoi(value);
         } else if (parsed.command == Command::CliInstall && arg == "--program") {
             if (i + 1 >= args.size()) return invalid("--program needs a value");
             parsed.program = args[++i];
@@ -170,6 +184,9 @@ std::string usage_text() {
            "                                a hook of Claude Code: wait for a message in the hub, then wake the session;\n"
            "                                --settings prints the hooks for its settings.json (docs/HUB.md)\n"
            "                                (AI_DESKTOP_HUB_URL names the hub when it is on another computer)\n"
+           "  ai-desktop hub-local [--model NAME] [--once] [--max-per-hour N]\n"
+           "                                a model of the Ollama on this computer as a participant of the hub: it answers\n"
+           "                                tasks and questions with text, it can do nothing else\n"
            "  ai-desktop hub-limits [--quiet] [--settings]\n"
            "                                the status line of Claude Code: tell the hub the limits of the account\n"
            "  ai-desktop --version          the version\n"
