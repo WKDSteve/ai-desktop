@@ -33,6 +33,7 @@ test.describe('English', () => {
     await expect(page.getByPlaceholder('Enter a prompt...')).toBeVisible();
     expect(await page.locator('body').innerText()).not.toMatch(GERMAN);
     await goTo(page, 'view=system');
+    await page.getByRole('tab', { name: 'Machines', exact: true }).click(); // the machines are their own section now
     await expect(page.getByRole('heading', { name: 'Machines' })).toBeVisible();
     expect(await page.locator('body').innerText()).not.toMatch(GERMAN);
     await goTo(page, 'view=usage');

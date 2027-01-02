@@ -301,6 +301,9 @@
     <div class="bar">
       <Brand label="{t('app_name')} Dashboard" hint={t('app_name')} onclick={() => router.go(lastWork)}>
         <span class="brand-mark"><img src={icon} alt="" width="20" height="20" /></span>
+        <!-- The name of the app, for a reader and the page's language; the logo stands for it by sight. The app name
+             itself is a name, not a word to translate (`translate="no"`), the word next to it is. -->
+        <strong id="app-title" class="sr-only"><span translate="no">{t('app_name')}</span> Dashboard</strong>
       </Brand>
       <MenuBar {menus} label={t('menu_label')} />
       <span class="spacer"></span>
@@ -390,6 +393,15 @@
   .brand-mark {
     display: inline-flex;
     vertical-align: middle;
+  }
+  /* The brand is a tap target (WCAG 2.5.8): the logo alone is only 20 px, so the button keeps at least 24 px each way.
+     Centring the logo inside keeps the look the same. */
+  :global(.bar .kit-brand) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.75rem;
+    min-block-size: 1.75rem;
   }
   .notice {
     margin: 0.75rem 1.25rem 0;
