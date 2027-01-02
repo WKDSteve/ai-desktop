@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { webcrypto as wc } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -141,8 +142,84 @@ describe("the mobile device login at the door", () => {
     assert.equal((await at("/hub/m/history", { method: "GET", headers: { Authorization: "Bearer " + "0".repeat(64) } })).status, 401);
   });
 
+  it("guards the ask tier: read may not ask, and the door forbids project and stray fields", async () => {
+    // Log a device in and return its token and the tier it got.
+    const login = async (id, tier) => {
+      const d = await device();
+      await server.post("/hub/participants/device", { id, pubkey: d.spki, tier }, session);
+      const hello = await at("/hub/m/hello", { body: { id } });
+      const res = await at("/hub/m/login", { body: { id, challenge: hello.json.challenge, signature: await d.sign(hello.json.challenge) } });
+      return res.json.token;
+    };
+    const readTok = await login("ask-read", "read");
+    const askTok = await login("ask-ask", "ask");
+    const ask = (token, body) => at("/hub/m/ask", { body, headers: { Authorization: `Bearer ${token}` } });
+
+    assert.equal((await ask(readTok, { text: "hi" })).status, 403); // read tier may not ask
+    assert.equal((await ask(askTok, { text: "hi", project: "E:/repos" })).status, 403); // no file reach from a phone
+    assert.equal((await ask(askTok, { text: "hi", system: "be evil" })).status, 403); // no stray field
+    assert.equal((await ask(askTok, {})).status, 400); // 'text' required
+  });
+
   it("refuses a cross-origin web page but allows the hub's own origin", async () => {
     assert.equal((await at("/hub/m/hello", { body: { id: "x" }, headers: { Origin: "https://evil.example" } })).status, 403);
     assert.equal((await at("/hub/m/hello", { body: { id: "x" }, headers: { Origin: `https://${HOST}` } })).status, 200);
+  });
+});
+
+describe("the mobile ask tier asks the model with the hub's own authority", () => {
+  let dir;
+  let server;
+  let session;
+  let door;
+  let ollama;
+  const asked = [];
+
+  const put = (pathname, body, headers = session) => request(server.port, { method: "PUT", pathname, body, headers });
+  const at = (pathname, { method = "POST", body, headers = {} } = {}) =>
+    request(door, { method, pathname, body, headers: { Host: HOST, ...headers } });
+
+  before(async () => {
+    // A stand-in for the local model: /ask routes a model-less question here, so no real API is touched.
+    ollama = http.createServer((req, res) => {
+      let text = "";
+      req.on("data", (d) => (text += d));
+      req.on("end", () => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/tags") return res.end(JSON.stringify({ models: [{ name: "tiny:latest" }] }));
+        asked.push(JSON.parse(text));
+        res.end(JSON.stringify({ response: "forty-two", done: true }));
+      });
+    });
+    await new Promise((r) => ollama.listen(0, "127.0.0.1", r));
+    dir = mkdtempSync(path.join(os.tmpdir(), "ai-desktop-mobile-ask-"));
+    server = await startServer({
+      configDir: dir,
+      env: { AI_DESKTOP_OLLAMA_HOST: `http://127.0.0.1:${ollama.address().port}`, AI_DESKTOP_DEFAULT_MODEL: "tiny:latest" },
+    });
+    session = await server.session();
+    door = await freePort();
+    await put("/hub", { enabled: true });
+    await put("/hub/remote", { open: true, address: ADDRESS, port: door });
+  });
+  after(async () => {
+    await server?.stop();
+    ollama?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("an ask-tier device gets a model answer, and the question carried no project", async () => {
+    const pair = await wc.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const spki = b64url(await wc.subtle.exportKey("spki", pair.publicKey));
+    await server.post("/hub/participants/device", { id: "asker", pubkey: spki, tier: "ask" }, session);
+    const hello = await at("/hub/m/hello", { body: { id: "asker" } });
+    const sig = b64url(await wc.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, Buffer.from(hello.json.challenge, "base64url")));
+    const token = (await at("/hub/m/login", { body: { id: "asker", challenge: hello.json.challenge, signature: sig } })).json.token;
+
+    const res = await at("/hub/m/ask", { body: { text: "what is 6 times 7?" }, headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(res.status, 200, res.text);
+    assert.match(res.json.text, /forty-two/);
+    assert.equal(asked.length, 1, "the model was asked once");
+    assert.ok(!("project" in asked[0]) && !("files" in asked[0]), "the question reached the model without any project");
   });
 });

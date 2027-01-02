@@ -9,6 +9,7 @@
 
 #include "api.hpp"
 #include "config.hpp"
+#include "control_secret.hpp"
 #include "hub.hpp"
 #include "hub_archive.hpp"
 #include "hub_door.hpp"
@@ -272,7 +273,7 @@ static void participant_routes(httplib::Server& server, const Gate& gate, const 
 // non-exportable key, and gets a short-lived token (mobile_auth). The token reaches only these routes, never the
 // management API. hello/login carry no token yet, so they are open behind the door's host check and the same-origin
 // gate; a wrong id, challenge or signature all answer a uniform 401, so the id is no enumeration oracle.
-static void mobile_routes(httplib::Server& server) {
+static void mobile_routes(httplib::Server& server, int port) {
     server.Post("/hub/m/hello", [](const httplib::Request& req, httplib::Response& res) {
         json body;
         if (!mobile_origin_ok(req, res) || !parse(req, res, body)) return;
@@ -330,6 +331,50 @@ static void mobile_routes(httplib::Server& server) {
         std::string device, tier;
         if (!mobile_token(req, res, "read", device, tier)) return;
         answer(res, {}, 200, g_hub->mobile_history());
+    });
+    // Ask tier: the hub asks its model with its OWN authority (the control secret). Only 'text' and an optional 'model'
+    // are allowed -- 'project' (and anything else) is forbidden at the door, so the phone can never make the model read
+    // or write a file. Usage is counted on the /ask path. The phone never learns the control secret.
+    server.Post("/hub/m/ask", [port](const httplib::Request& req, httplib::Response& res) {
+        std::string device, tier;
+        if (!mobile_token(req, res, "ask", device, tier)) return;
+        json body;
+        if (!parse(req, res, body)) return;
+        for (const auto& field : body.items()) {
+            if (field.key() != "text" && field.key() != "model") {
+                api::send_error(res, 403, "a phone may only send 'text' (and an optional 'model'); '" + field.key() +
+                                              "' is not allowed at the door");
+                return;
+            }
+        }
+        const auto t = body.find("text");
+        if (t == body.end() || !t->is_string() || t->get<std::string>().empty()) {
+            api::send_error(res, 400, "'text' is required");
+            return;
+        }
+        const std::string text = t->get<std::string>();
+        if (text.size() > hub::kMaxTextBytes) {
+            api::send_error(res, 413, "the question is too long");
+            return;
+        }
+        json ask = {{"prompt", text}, {"timeout_ms", 300000}};
+        if (const auto m = body.find("model"); m != body.end() && m->is_string()) ask["model"] = *m;
+        httplib::Client client("127.0.0.1", port);
+        client.set_connection_timeout(2, 0);
+        client.set_read_timeout(310, 0);
+        const auto up = client.Post("/ask", {{"Authorization", "Bearer " + control_secret::read(std::filesystem::u8path(config::directory()))}},
+                                    ask.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+        if (!up) {
+            api::send_error(res, 502, "the model could not be reached");
+            return;
+        }
+        const json reply = json::parse(up->body, nullptr, false);
+        if (up->status != 200 || !reply.is_object()) {
+            const std::string why = reply.is_object() ? reply.value("error", json::object()).value("message", "") : "";
+            api::send_error(res, up->status == 0 ? 502 : up->status, why.empty() ? "the model did not answer" : why);
+            return;
+        }
+        answer(res, {}, 200, {{"text", reply.value("text", "")}});
     });
 }
 
@@ -496,9 +541,9 @@ void register_routes(httplib::Server& server, Hooks hooks) {
     participant_routes(server, [port](const httplib::Request& req, httplib::Response& res) { return program(req, res, port); },
                        changed, hooks.version);
 
-    g_open_door = [changed, version = hooks.version](httplib::Server& door) {
+    g_open_door = [changed, version = hooks.version, port](httplib::Server& door) {
         participant_routes(door, remote_program, changed, version);
-        mobile_routes(door);  // ai mobil: door-only, browser-facing
+        mobile_routes(door, port);  // ai mobil: door-only, browser-facing
     };
 }
 
