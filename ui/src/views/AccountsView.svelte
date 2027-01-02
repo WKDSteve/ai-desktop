@@ -12,9 +12,23 @@
   let picked = $state<string | null>(null);
   const strategy = $derived(picked ?? plan?.strategy ?? '');
   const next = $derived(plan?.accounts.find((one) => one.usable));
+  // The preset chosen in the list: the one in use until the person picks another.
+  let chosen = $state<string | null>(null);
+  const preset = $derived(
+    chosen !== null && plan?.presets.includes(chosen) ? chosen : (plan?.preset ?? plan?.presets[0] ?? ''),
+  );
+  let name = $state('');
   /** One without a label is the account of its only participant. */
   const nameOf = (one: Account): string => one.account || one.participants[0]!.id;
 
+  async function keep(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (name.trim() && (await hub.preset('save', name.trim()))) name = '';
+  }
+  function apply(): void {
+    picked = null;
+    void hub.preset('apply', preset);
+  }
   async function save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     await hub.setStrategy(strategy);
@@ -50,6 +64,24 @@
         </select>
       </div>
       <button class="btn" disabled={strategy === plan.strategy}>{t('acc_strategy_save')}</button>
+    </form>
+
+    <form class="actions" id="presets" onsubmit={(e) => void keep(e)}>
+      {#if plan.presets.length}
+        <div class="field">
+          <label for="preset-pick">{t('acc_preset')}</label>
+          <select id="preset-pick" value={preset} onchange={(e) => (chosen = e.currentTarget.value)}>
+            {#each plan.presets as one (one)}<option value={one}>{one}</option>{/each}
+          </select>
+        </div>
+        <button class="btn" type="button" onclick={apply}>{t('acc_preset_apply')}</button>
+        <button class="btn" type="button" onclick={() => void hub.preset('delete', preset)}>{t('acc_preset_delete')}</button>
+      {/if}
+      <div class="field">
+        <label for="preset-name">{t('acc_preset_new')}</label>
+        <input id="preset-name" bind:value={name} maxlength="40" required />
+      </div>
+      <button class="btn">{t('acc_preset_save')}</button>
     </form>
 
     <ol id="account-list">

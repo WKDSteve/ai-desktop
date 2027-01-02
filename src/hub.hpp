@@ -144,7 +144,8 @@ public:
     // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
     // provider and account label share an account; one without a label is an account of its own.
     nlohmann::json accounts();
-    // {"strategy": "most-free-first" | "fill-first" | "mixed"}
+    // One of {"strategy": "most-free-first" | "fill-first" | "mixed"}, {"save_preset": name}, {"apply_preset": name} or
+    // {"delete_preset": name}. A preset is the strategy with the rules of all accounts, kept under a name.
     config::Status plan(const nlohmann::json& body);
     // The rule of the account of this participant (limits::change).
     config::Status rule(const std::string& id, const nlohmann::json& body);
@@ -192,6 +193,10 @@ private:
         bool private_ok = false;
         bool remote_ok = false;  // may come from another computer
     };
+    struct Preset {
+        std::string strategy = limits::kDefaultStrategy;
+        std::map<std::string, limits::Rule> rules;  // by the key of the account; only those that are not the default
+    };
     struct State {
         bool enabled = false;
         bool log_text = true;
@@ -206,6 +211,8 @@ private:
         std::vector<Participant> participants;
         std::string strategy = limits::kDefaultStrategy;
         std::map<std::string, limits::Rule> rules;  // by the key of the account
+        std::map<std::string, Preset> presets;      // by name
+        Preset current() const;                     // the strategy and the rules as they are now
         const Participant* find(const std::string& id) const;
         // The one whose secret this is; null for anybody else.
         const Participant* known(const std::string& authorization) const;

@@ -1,5 +1,5 @@
 // The hub between sessions of different accounts (docs/HUB.md): its switches, participants, the role, the last messages.
-import type { Account, Archive, Door, Message, Participant, Rule } from './hub.ts';
+import type { Archive, Door, Message, Participant, Plan, Rule } from './hub.ts';
 import { t } from './i18n.ts';
 import { note, type Note } from './note.ts';
 import { call, CallError, errorText } from './session.svelte.ts';
@@ -24,7 +24,7 @@ interface Overview {
 class Hub {
   data = $state.raw<Overview | null>(null);
   messages = $state.raw<readonly Message[]>([]);
-  plan = $state.raw<{ strategy: string; accounts: Account[] } | null>(null);
+  plan = $state.raw<Plan | null>(null);
   archive = $state.raw<Archive | null>(null);
   status = $state.raw<Note>(note(''));
   /** A secret just made: shown until the person is done with it, kept nowhere else. */
@@ -53,7 +53,7 @@ class Hub {
       const [data, recent, plan, archive] = await Promise.all([
         call<Overview>('GET', '/hub'),
         call<{ messages: Message[] }>('GET', '/hub/recent'),
-        call<{ strategy: string; accounts: Account[] }>('GET', '/hub/accounts'),
+        call<Plan>('GET', '/hub/accounts'),
         call<Archive>('GET', '/hub/archive'),
       ]);
       this.data = data;
@@ -96,6 +96,10 @@ class Hub {
   }
   async setStrategy(strategy: string): Promise<void> {
     await this.#change('PUT', '/accounts', { strategy }, t('job_settings_saved'));
+  }
+  /** A preset is the strategy with the rules of all accounts. Resolves to whether it went well. */
+  async preset(what: 'save' | 'apply' | 'delete', name: string): Promise<boolean> {
+    return (await this.#change('PUT', '/accounts', { [what + '_preset']: name }, t('job_settings_saved'))) !== null;
   }
   /** Resolves to whether it was saved. */
   async setRule(id: string, rule: Rule): Promise<boolean> {

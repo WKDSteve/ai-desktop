@@ -246,4 +246,45 @@ describe("the hub", () => {
       assert.ok(!readFileSync(path.join(dir, "config.json"), "utf8").includes(secret));
     }
   });
+
+  it("keeps the strategy and the rules as presets, which only the dashboard touches", async () => {
+    const plan = async () => (await server.get("/hub/accounts", session)).json;
+    const id = (await server.get("/hub")).json.participants[0].id;
+    const rule = (body) => put(`/hub/participants/${id}/rule`, body);
+    assert.equal((await rule({ threshold: 60 })).status, 200);
+    assert.equal((await put("/hub/accounts", { strategy: "fill-first" })).status, 200);
+    assert.equal((await put("/hub/accounts", { save_preset: "careful" })).status, 200);
+    assert.deepEqual([(await plan()).presets, (await plan()).preset], [["careful"], "careful"]);
+
+    assert.equal((await rule({ threshold: 100 })).status, 200);
+    assert.equal((await put("/hub/accounts", { strategy: "mixed" })).status, 200);
+    assert.equal((await plan()).preset, null);
+    assert.equal((await put("/hub/accounts", { apply_preset: "careful" })).status, 200);
+    const back = await plan();
+    assert.deepEqual([back.strategy, back.preset], ["fill-first", "careful"]);
+    assert.equal(back.accounts.find((a) => a.participants.some((p) => p.id === id)).rule.threshold, 60);
+
+    // A rule of an account that is gone since does not keep a preset from being the one in use.
+    const added = await server.post("/hub/participants", { id: "passing", provider: "claude" }, session);
+    assert.equal(added.status, 201, added.text);
+    assert.equal((await put("/hub/participants/passing/rule", { threshold: 30 })).status, 200);
+    assert.equal((await put("/hub/accounts", { save_preset: "careful" })).status, 200);
+    assert.equal((await request(server.port, { method: "DELETE", pathname: "/hub/participants/passing", headers: session })).status, 204);
+    assert.equal((await plan()).preset, "careful");
+
+    for (const [body, status] of [
+      [{ apply_preset: "none" }, 404],
+      [{ save_preset: "  " }, 400],
+      [{ save_preset: "a\nb" }, 400],
+      [{ save_preset: "x", strategy: "mixed" }, 400],
+      [{}, 400],
+    ]) {
+      assert.equal((await put("/hub/accounts", body)).status, status, JSON.stringify(body));
+    }
+    for (let i = 0; i < 9; i++) assert.equal((await put("/hub/accounts", { save_preset: `p${i}` })).status, 200);
+    assert.equal((await put("/hub/accounts", { save_preset: "one too many" })).status, 409);
+    assert.equal((await put("/hub/accounts", { save_preset: "careful" })).status, 200); // over itself
+    assert.equal((await put("/hub/accounts", { delete_preset: "careful" })).status, 200);
+    assert.equal((await plan()).presets.includes("careful"), false);
+  });
 });

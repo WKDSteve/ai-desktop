@@ -95,6 +95,13 @@ export interface Account {
   rule: Rule;
 }
 
+/** What GET /hub/accounts says. `preset`: the one whose strategy and rules are those of now. */
+export interface Plan {
+  strategy: string;
+  presets: string[];
+  preset: string | null;
+  accounts: Account[];
+}
 export const STRATEGIES = ['most-free-first', 'fill-first', 'mixed'];
 export const DAYS = [1, 2, 3, 4, 5, 6, 7];
 

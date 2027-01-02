@@ -247,6 +247,13 @@ Of the two windows of an account the fuller one counts.
   day. Three accounts: one on Mondays (`[1]`, `00:00`–`00:00`), one on Tuesdays from 12 to 13 (`[2]`, `12:00`–`13:00`),
   one every night but Sunday's (`[1,2,3,4,5,6]`, `00:00`–`05:00`).
 
+### Presets
+
+A preset keeps the strategy and the rules of all accounts under a name, up to ten: one for the week and one for the
+weekend, say. On the page *Accounts*, save what is set now under a new name, and *Apply* one to switch. Applying replaces the strategy and
+every rule; an account the preset does not name gets the rule without threshold and times. Saving under a name that is
+there writes over it. The same goes over `PUT /hub/accounts` with `save_preset`, `apply_preset` or `delete_preset`.
+
 ### States
 
 | State | Usable | What |
@@ -341,7 +348,7 @@ With a session of the dashboard (`GET /hub` also with the control secret), `401`
 | `POST /hub/archive` | archive now: `202`, `409` while it is turned off |
 | `PUT /hub/orchestrator` | `{"participant": "<id>" or null, "if_term": n}` |
 | `GET /hub/accounts` | the strategy and the accounts, the next one first, with labels and rules |
-| `PUT /hub/accounts` | `{"strategy"}`; answers as `GET` |
+| `PUT /hub/accounts` | one of `{"strategy"}`, `{"save_preset"}`, `{"apply_preset"}`, `{"delete_preset"}`; answers as `GET` |
 | `PUT /hub/participants/<id>/rule` | `{"threshold"?, "order"?, "times"?: [{"days", "from", "to"}]}` for the account of this participant; answers as `GET /hub/accounts` |
 | `PUT /hub/handover` | the same fields: ask the orchestrator to hand over to this one, `null` takes that back |
 | `DELETE /hub/request` | no to the change of the role a session asked for (`request` in `GET /hub`); the yes is one of the two above |

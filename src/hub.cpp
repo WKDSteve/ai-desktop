@@ -212,6 +212,50 @@ const Hub::Participant* Hub::State::known(const std::string& authorization) cons
     return found;
 }
 
+namespace {
+
+constexpr std::size_t kMaxPresets = 10;
+
+std::map<std::string, limits::Rule> rules_of(const json& doc) {
+    std::map<std::string, limits::Rule> out;
+    if (const auto rules = doc.find("rules"); rules != doc.end() && rules->is_object()) {
+        for (const auto& item : rules->items()) {
+            limits::Rule rule;
+            if (limits::change(item.value(), rule).ok()) out[item.key()] = std::move(rule);
+        }
+    }
+    return out;
+}
+
+json rules_json(const std::map<std::string, limits::Rule>& rules) {
+    json out = json::object();
+    for (const auto& [key, rule] : rules) out[key] = limits::to_json(rule);
+    return out;
+}
+
+template <class Presets>
+json presets_json(const Presets& presets) {
+    json out = json::object();
+    for (const auto& [name, preset] : presets) {
+        out[name] = {{"strategy", preset.strategy}, {"rules", rules_json(preset.rules)}};
+    }
+    return out;
+}
+
+}  // namespace
+
+Hub::Preset Hub::State::current() const {
+    Preset now;
+    now.strategy = strategy;
+    const json standard = limits::to_json(limits::Rule{});
+    for (const auto& p : participants) {
+        const std::string key = account_of(p);
+        const auto it = rules.find(key);
+        if (it != rules.end() && limits::to_json(it->second) != standard) now.rules[key] = it->second;
+    }
+    return now;
+}
+
 // What cannot be read counts as not there: a participant without a usable secret cannot log in, a role without its
 // participant is held by nobody.
 Hub::State Hub::read(const json& document) {
@@ -249,10 +293,12 @@ Hub::State Hub::read(const json& document) {
         }
     }
     if (const std::string strategy = text_of(doc, "strategy"); one_of(limits::kStrategies, strategy)) state.strategy = strategy;
-    if (const auto rules = doc.find("rules"); rules != doc.end() && rules->is_object()) {
-        for (const auto& item : rules->items()) {
-            limits::Rule rule;
-            if (limits::change(item.value(), rule).ok()) state.rules[item.key()] = std::move(rule);
+    state.rules = rules_of(doc);
+    if (const auto presets = doc.find("presets"); presets != doc.end() && presets->is_object()) {
+        for (const auto& item : presets->items()) {
+            const std::string kind = text_of(item.value(), "strategy");
+            if (!item.value().is_object() || !one_of(limits::kStrategies, kind)) continue;
+            state.presets[item.key()] = {kind, rules_of(item.value())};
         }
     }
     const std::string holder = text_of(doc, "orchestrator");
@@ -303,6 +349,7 @@ Status Hub::store(const std::function<Status(State&)>& edit) {
                            {"handover_since", state.handover_since},
                            {"strategy", state.strategy},
                            {"rules", std::move(rules)},
+                           {"presets", presets_json(state.presets)},
                            {"participants", std::move(list)}};
         return {};
     });
@@ -451,7 +498,22 @@ json Hub::ranked(const State& state, bool person) const {
 json Hub::accounts() {
     std::lock_guard<std::mutex> lock(mutex_);
     const State state = load();
-    return {{"strategy", state.strategy}, {"accounts", ranked(state, true)}};
+    const Preset now = state.current();
+    json names = json::array();
+    json active = nullptr;
+    for (const auto& [name, preset] : state.presets) {
+        names.push_back(name);
+        // The one whose strategy and rules are those of now, for the accounts there are now.
+        State applied = state;
+        applied.rules = preset.rules;
+        if (active.is_null() && preset.strategy == now.strategy && rules_json(applied.current().rules) == rules_json(now.rules)) {
+            active = name;
+        }
+    }
+    return {{"strategy", state.strategy},
+            {"presets", std::move(names)},
+            {"preset", std::move(active)},
+            {"accounts", ranked(state, true)}};
 }
 
 json Hub::recent() {
@@ -567,6 +629,7 @@ json Hub::durable() {
             {"handover", handover_json(state)},
             {"strategy", state.strategy},
             {"rules", std::move(rules)},
+            {"presets", presets_json(state.presets)},
             {"participants", std::move(list)}};
 }
 
@@ -640,15 +703,37 @@ Status Hub::change(const std::string& id, const json& body) {
 }
 
 Status Hub::plan(const json& body) {
-    if (const auto st = only(body, {"strategy"}); !st.ok()) return st;
-    const std::string strategy = text_of(body, "strategy");
-    if (!one_of(limits::kStrategies, strategy)) return {400, "'strategy' must be one of " + names(limits::kStrategies)};
+    if (const auto st = only(body, {"strategy", "save_preset", "apply_preset", "delete_preset"}); !st.ok()) return st;
+    if (body.size() != 1) return {400, "name one of 'strategy', 'save_preset', 'apply_preset', 'delete_preset'"};
+    const std::string what = body.begin().key();
+    std::string value;
+    if (const auto st = take_line(body, what.c_str(), value); !st.ok()) return st;
+    if (what == "strategy" && !one_of(limits::kStrategies, value)) {
+        return {400, "'strategy' must be one of " + names(limits::kStrategies)};
+    }
+    if (value.find_first_not_of(' ') == std::string::npos) return {400, "the name of a preset must not be empty"};
     std::lock_guard<std::mutex> lock(mutex_);
     const auto st = store([&](State& state) -> Status {
-        state.strategy = strategy;
+        if (what == "strategy") {
+            state.strategy = value;
+        } else if (what == "save_preset") {
+            if (!state.presets.count(value) && state.presets.size() >= kMaxPresets) {
+                return {409, "at most " + std::to_string(kMaxPresets) + " presets; delete one first"};
+            }
+            state.presets[value] = state.current();
+        } else {
+            const auto it = state.presets.find(value);
+            if (it == state.presets.end()) return {404, "there is no preset of this name"};
+            if (what == "delete_preset") {
+                state.presets.erase(it);
+            } else {
+                state.strategy = it->second.strategy;
+                state.rules = it->second.rules;  // an account it does not name gets the default rule
+            }
+        }
         return {};
     });
-    if (st.ok()) log_or_say({{"event", "strategy"}, {"strategy", strategy}});
+    if (st.ok()) log_or_say({{"event", what == "strategy" ? "strategy" : what}, {what == "strategy" ? "strategy" : "preset", value}});
     return st;
 }
 

@@ -426,6 +426,28 @@ test('a rule is set with the keyboard, and is not overwritten while it is typed'
   await expect(one).toContainText('waits until others have caught up'); // 80 % of 75, always in its time
 });
 
+test('the strategy and the rules are kept as a preset, applied and deleted', async ({ page }) => {
+  await accounts(page);
+  const name = page.getByLabel('New name');
+  const preset = page.getByRole('combobox', { name: 'Preset' });
+  await name.fill('weekdays');
+  await page.getByRole('button', { name: 'Save as preset' }).click();
+  await expect(preset).toHaveValue('weekdays');
+  await expect(name).toHaveValue('');
+
+  await page.getByLabel('Strategy').selectOption({ label: 'Fill one up, then the next' });
+  await page.getByRole('button', { name: 'Save the strategy' }).click();
+  await expect.poll(() => inOrder(page)).toEqual(['one', 'two']);
+
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect.poll(() => inOrder(page)).toEqual(['two', 'one']);
+  await expect(page.getByLabel('Strategy')).toHaveValue('most-free-first');
+  expect(await violations(page)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(preset).toHaveCount(0);
+});
+
 for (const scheme of ['light', 'dark']) {
   test(`the accounts: axe and the width of a phone, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
