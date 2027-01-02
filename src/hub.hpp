@@ -150,6 +150,12 @@ public:
     // The device's public key and tier for a login, or an error (404 unknown/not a device, 403 hub off). The id is not a
     // secret, so the login route answers a uniform 401 on 404 to give no enumeration oracle.
     config::Status device_auth(const std::string& id, std::string& pubkey, std::string& tier);
+    // A device-safe snapshot of the hub for the read tier: no account labels and no private flags (those are the
+    // person's, MOB-02). The role, the term, who is there, what waits.
+    nlohmann::json mobile_overview();
+    // The recent messages a device may read (read tier): the non-private ones only; a private message never leaves the
+    // hub (MOB-02), not even its presence.
+    nlohmann::json mobile_history();
 
     // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
     // provider and account label share an account; one without a label is an account of its own.

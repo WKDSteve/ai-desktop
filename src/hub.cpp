@@ -553,6 +553,44 @@ json Hub::recent() {
     return {{"messages", std::move(list)}};
 }
 
+json Hub::mobile_overview() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    json list = json::array();
+    for (const auto& p : state.participants) {
+        if (p.is_device()) continue;  // a device does not list the other devices
+        const auto it = live_.find(p.id);
+        // No account label, no private_ok: those belong to the person at the dashboard, not to a phone.
+        list.push_back({{"id", p.id},
+                        {"name", p.name},
+                        {"provider", p.provider},
+                        {"last_seen", it == live_.end() ? "" : it->second->last_seen},
+                        {"waiting", it == live_.end() ? 0 : it->second->box.size()}});
+    }
+    return {{"enabled", state.enabled},
+            {"orchestrator", state.orchestrator.empty() ? json(nullptr) : json(state.orchestrator)},
+            {"term", state.term},
+            {"handover", handover_json(state)},
+            {"request", request_json(state)},
+            {"participants", std::move(list)}};
+}
+
+json Hub::mobile_history() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    json list = json::array();
+    for (auto m = recent_.rbegin(); m != recent_.rend(); ++m) {
+        if (m->is_private) continue;  // a private message never leaves the hub, not even that it exists (MOB-02)
+        list.push_back({{"seq", m->seq},
+                        {"from", m->from},
+                        {"to", m->to},
+                        {"kind", m->kind},
+                        {"text", m->text},
+                        {"created", m->created},
+                        {"from_orchestrator", m->term != 0}});
+    }
+    return {{"messages", std::move(list)}};
+}
+
 Status Hub::configure(const json& body) {
     if (const auto st = only(body, {"enabled", "log_text", "chat_confirm"}); !st.ok()) return st;
     if (body.empty()) return {400, "name 'enabled', 'log_text' or 'chat_confirm'"};

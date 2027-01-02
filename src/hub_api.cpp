@@ -93,6 +93,28 @@ bool mobile_origin_ok(const httplib::Request& req, httplib::Response& res) {
     return false;
 }
 
+// The tiers in order; a device at `have` may do what `need` asks when it is that tier or higher.
+bool tier_allows(const std::string& have, const std::string& need) {
+    const auto rank = [](const std::string& t) { return t == "approve" ? 3 : t == "ask" ? 2 : t == "read" ? 1 : 0; };
+    return rank(need) > 0 && rank(have) >= rank(need);
+}
+
+// An authenticated mobile route: same-origin, a valid door token, and at least the tier the route needs. On success
+// `device` and `tier` name the caller. The token is checked by mobile_auth, never against the management API.
+bool mobile_token(const httplib::Request& req, httplib::Response& res, const std::string& need, std::string& device,
+                  std::string& tier) {
+    if (!mobile_origin_ok(req, res)) return false;
+    if (!g_mobile.token_holder(req.get_header_value("Authorization"), device, tier)) {
+        api::send_error(res, 401, "a device token is required; sign in again");
+        return false;
+    }
+    if (!tier_allows(tier, need)) {
+        api::send_error(res, 403, "this device is not allowed to '" + need + "'; the person sets the tier in the dashboard");
+        return false;
+    }
+    return true;
+}
+
 bool is_json(const httplib::Request& req, httplib::Response& res) {
     if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
         api::send_error(res, 415, "Content-Type must be application/json");
@@ -297,6 +319,17 @@ static void mobile_routes(httplib::Server& server) {
             return;
         }
         answer(res, {}, 200, {{"token", token}, {"tier", tier}, {"id", id}});
+    });
+    // Read tier: a device-safe snapshot and the non-private recent messages (MOB-02 filters at the hub).
+    server.Get("/hub/m/overview", [](const httplib::Request& req, httplib::Response& res) {
+        std::string device, tier;
+        if (!mobile_token(req, res, "read", device, tier)) return;
+        answer(res, {}, 200, g_hub->mobile_overview());
+    });
+    server.Get("/hub/m/history", [](const httplib::Request& req, httplib::Response& res) {
+        std::string device, tier;
+        if (!mobile_token(req, res, "read", device, tier)) return;
+        answer(res, {}, 200, g_hub->mobile_history());
     });
 }
 

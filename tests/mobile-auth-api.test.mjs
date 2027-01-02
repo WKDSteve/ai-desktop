@@ -99,6 +99,48 @@ describe("the mobile device login at the door", () => {
     assert.equal((await server.get("/hub/me", { Authorization: `Bearer ${token}` })).status, 401);
   });
 
+  it("reads a device-safe snapshot and only the non-private history", async () => {
+    // A public and a private message in the hub, sent by the orchestrator to a worker through the door.
+    const bearer = (secret) => ({ Authorization: `Bearer ${secret}` });
+    const mk = async (id, remote_ok) =>
+      (await server.post("/hub/participants", { id, provider: "claude", private_ok: true, remote_ok }, session)).json.secret;
+    await mk("boss", true);
+    const hand = await mk("hand", true);
+    await put("/hub/orchestrator", { participant: "boss", if_term: 0 });
+    // A worker's report to the role needs no term, so it is the simplest way to get a public and a private message in.
+    const send = (text, priv) =>
+      at("/hub/messages", { body: { to: "orchestrator", kind: "report", text, private: priv }, headers: bearer(hand) });
+    await send("public task text", false);
+    await send("secret task text", true);
+
+    // A read device signs in and reads.
+    const d = await device();
+    await server.post("/hub/participants/device", { id: "reader", pubkey: d.spki, tier: "read" }, session);
+    const hello = await at("/hub/m/hello", { body: { id: "reader" } });
+    const token = (await at("/hub/m/login", { body: { id: "reader", challenge: hello.json.challenge, signature: await d.sign(hello.json.challenge) } })).json.token;
+    const auth = { Authorization: `Bearer ${token}` };
+
+    const ov = await at("/hub/m/overview", { method: "GET", headers: auth });
+    assert.equal(ov.status, 200, ov.text);
+    assert.equal(ov.json.enabled, true);
+    assert.equal(ov.json.orchestrator, "boss");
+    for (const p of ov.json.participants) {
+      assert.ok(!("account" in p), "the device must not see account labels");
+      assert.ok(!("private_ok" in p), "the device must not see the private flag");
+      assert.notEqual(p.id, "reader"); // a device does not list the devices
+    }
+
+    const hist = await at("/hub/m/history", { method: "GET", headers: auth });
+    assert.equal(hist.status, 200, hist.text);
+    const texts = hist.json.messages.map((m) => m.text);
+    assert.ok(texts.includes("public task text"), "the public message is there");
+    assert.ok(!texts.includes("secret task text"), "a private message never leaves the hub");
+
+    // Read routes need a valid token.
+    assert.equal((await at("/hub/m/overview", { method: "GET" })).status, 401);
+    assert.equal((await at("/hub/m/history", { method: "GET", headers: { Authorization: "Bearer " + "0".repeat(64) } })).status, 401);
+  });
+
   it("refuses a cross-origin web page but allows the hub's own origin", async () => {
     assert.equal((await at("/hub/m/hello", { body: { id: "x" }, headers: { Origin: "https://evil.example" } })).status, 403);
     assert.equal((await at("/hub/m/hello", { body: { id: "x" }, headers: { Origin: `https://${HOST}` } })).status, 200);
