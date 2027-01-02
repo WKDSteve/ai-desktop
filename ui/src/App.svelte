@@ -5,6 +5,8 @@
   import { PinnedTabs, ShellState, tabPanel, type RailItem, type StatusField, type Tab } from 'appkit-ui/shell';
   import StatusBar from 'appkit-ui/StatusBar.svelte';
   import TabStrip from 'appkit-ui/TabStrip.svelte';
+  import Brand from 'appkit-ui/Brand.svelte';
+  import MenuBar, { type Menu, type MenuItem } from 'appkit-ui/MenuBar.svelte';
   import { tick, untrack } from 'svelte';
   import { ask } from './lib/ask.svelte.ts';
   import { backends } from './lib/backends.svelte.ts';
@@ -13,7 +15,7 @@
   import { events } from './lib/events.svelte.ts';
   import { formatCost, formatInt } from './lib/format.ts';
   import { hub } from './lib/hub.svelte.ts';
-  import { shellText, t } from './lib/i18n.ts';
+  import { shellText, t, type Key } from './lib/i18n.ts';
   import { jobs, type Job } from './lib/jobs.svelte.ts';
   import { hrefOf, NEW_ENTRY, parsePlace, router, tabOf, type Place, type ThingKind } from './lib/place.svelte.ts';
   import { modelRule } from './lib/rule.svelte.ts';
@@ -114,6 +116,31 @@
     { id: 'hub', label: t('hub'), icon: hubIcon, at: { area: 'hub', kind: 'hub' } as Place },
     { id: 'system', label: t('system'), icon: systemIcon, at: { area: 'system', kind: 'system' } as Place },
   ].map(({ at, ...item }) => ({ ...item, href: hrefOf(at), current: place.area === item.id, onselect: () => router.go(at) })));
+
+  // The menu bar (appkit `MenuBar`): every view reachable as a link, and the keyboard help. The rail, the "+ question"
+  // button and Options stay as they are; this adds reach, it takes nothing away.
+  const menus: Menu[] = $derived(
+    [
+      {
+        id: 'view',
+        label: t('menu_view'),
+        items: [
+          { id: 'work', at: lastWork },
+          { id: 'usage', at: { area: 'usage', kind: 'overview' } as Place },
+          { id: 'hub', at: { area: 'hub', kind: 'hub' } as Place },
+          { id: 'accounts', at: { area: 'hub', kind: 'accounts' } as Place },
+          { id: 'system', at: { area: 'system', kind: 'system' } as Place },
+        ].map(
+          ({ id, at }): MenuItem => ({ kind: 'action', id, label: t(id as Key), href: hrefOf(at), onselect: () => router.go(at) }),
+        ),
+      },
+      {
+        id: 'help',
+        label: t('menu_help'),
+        items: (['help_f6', 'help_tabs', 'help_escape'] as const).map((id): MenuItem => ({ kind: 'info', id, label: t(id) })),
+      },
+    ].map((menu) => ({ ...menu, mnemonic: menu.label.slice(0, 1) })),
+  );
 
   // ── what the server says ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -272,8 +299,11 @@
 >
   {#snippet bar()}
     <div class="bar">
-      <img src={icon} alt="" width="20" height="20" />
-      <strong id="app-title"><span translate="no">{t('app_name')}</span> Dashboard</strong>
+      <Brand label="{t('app_name')} Dashboard" hint={t('app_name')} onclick={() => router.go(lastWork)}>
+        <span class="brand-mark"><img src={icon} alt="" width="20" height="20" /></span>
+      </Brand>
+      <MenuBar {menus} label={t('menu_label')} />
+      <span class="spacer"></span>
       <button type="button" class="btn main" id="new-question" onclick={() => void newQuestion()}>+ {t('new_question')}</button>
     </div>
   {/snippet}
@@ -353,9 +383,13 @@
     gap: 0.6rem;
     padding: 0.4rem 0.75rem;
   }
-  .bar strong {
+  .spacer {
     flex: 1;
     min-inline-size: 0;
+  }
+  .brand-mark {
+    display: inline-flex;
+    vertical-align: middle;
   }
   .notice {
     margin: 0.75rem 1.25rem 0;
