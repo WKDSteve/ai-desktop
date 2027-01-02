@@ -14,6 +14,7 @@
 #include "hub_door.hpp"
 #include "jobs_api.hpp"
 #include "mcp.hpp"
+#include "mobile_auth.hpp"
 #include "session.hpp"
 
 namespace ai_desktop::hub_api {
@@ -75,6 +76,21 @@ bool remote_program(const httplib::Request& req, httplib::Response& res) {
     const auto st = g_hub->may_be_remote(req.get_header_value("Authorization"));
     if (!st.ok()) api::send_error(res, st.http, st.message);
     return st.ok();
+}
+
+// The door-only login state of mobile devices: challenges and short-lived tokens. In memory; nothing on disk.
+mobile_auth::Store g_mobile;
+
+// A mobile device talks to the door from a PWA -- a web page -- so, unlike a participant program, a browser Origin is
+// allowed here, but only the door's own origin (the PWA the door itself serves; PWA-01, one origin per app). Any other
+// page is refused. A non-browser client (the tests, a native shell) sends no Origin and passes.
+bool mobile_origin_ok(const httplib::Request& req, httplib::Response& res) {
+    const std::string origin = req.get_header_value("Origin");
+    if (origin.empty()) return true;
+    const std::string host = req.get_header_value("Host");
+    if (origin == "https://" + host || origin == "http://" + host) return true;
+    api::send_error(res, 403, "this route serves the ai mobil app of the hub, not another web page");
+    return false;
 }
 
 bool is_json(const httplib::Request& req, httplib::Response& res) {
@@ -230,6 +246,60 @@ static void participant_routes(httplib::Server& server, const Gate& gate, const 
     server.Delete("/mcp", post_only);
 }
 
+// The routes of a mobile device (ai mobil), door-only. Login first: the device asks for a challenge, signs it with its
+// non-exportable key, and gets a short-lived token (mobile_auth). The token reaches only these routes, never the
+// management API. hello/login carry no token yet, so they are open behind the door's host check and the same-origin
+// gate; a wrong id, challenge or signature all answer a uniform 401, so the id is no enumeration oracle.
+static void mobile_routes(httplib::Server& server) {
+    server.Post("/hub/m/hello", [](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!mobile_origin_ok(req, res) || !parse(req, res, body)) return;
+        const std::string id = body.value("id", std::string());
+        if (id.empty()) {
+            api::send_error(res, 400, "'id' is required");
+            return;
+        }
+        // A challenge is handed out for the claimed id whether or not a device of that id exists: login fails uniformly.
+        const std::string challenge = g_mobile.issue_challenge(id, mobile_auth::Purpose::Login, "");
+        if (challenge.empty()) {
+            api::send_error(res, 503, "no random source for a challenge");
+            return;
+        }
+        answer(res, {}, 200, {{"challenge", challenge}});
+    });
+    server.Post("/hub/m/login", [](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!mobile_origin_ok(req, res) || !parse(req, res, body)) return;
+        const std::string id = body.value("id", std::string());
+        const std::string challenge = body.value("challenge", std::string());
+        const std::string signature_b64 = body.value("signature", std::string());
+        const auto fail = [&res] { api::send_error(res, 401, "login failed"); };
+        std::string message, signature;
+        if (id.empty() || challenge.empty() ||
+            !mobile_auth::b64url_decode(signature_b64, signature) ||
+            !g_mobile.take_challenge(id, mobile_auth::Purpose::Login, "", challenge, message)) {
+            fail();
+            return;
+        }
+        std::string pubkey, tier;
+        const auto st = g_hub->device_auth(id, pubkey, tier);
+        if (st.http == 403) {  // the hub is off -- observable anyway, and the device should know to wait
+            api::send_error(res, 403, st.message);
+            return;
+        }
+        if (!st.ok() || !mobile_auth::verify_es256(pubkey, message, signature)) {
+            fail();
+            return;
+        }
+        const std::string token = g_mobile.issue_token(id, tier);
+        if (token.empty()) {
+            api::send_error(res, 503, "no random source for a token");
+            return;
+        }
+        answer(res, {}, 200, {{"token", token}, {"tier", tier}, {"id", id}});
+    });
+}
+
 void register_routes(httplib::Server& server, Hooks hooks) {
     g_hub = new hub::Hub(std::filesystem::u8path(config::directory()) / "hub-log", hub::system_clock());
     const int port = hooks.port;
@@ -346,9 +416,23 @@ void register_routes(httplib::Server& server, Hooks hooks) {
         if (st.ok()) changed("participants");
         answer(res, st, 200, {{"id", id}, {"secret", secret}});
     });
+    // Enroll a mobile device or change its tier -- the person at the dashboard only. A re-pair or a tier change ends the
+    // device's current door session at once (its old tokens are dropped).
+    server.Post("/hub/participants/device", [port, changed](const httplib::Request& req, httplib::Response& res) {
+        json body;
+        if (!person(req, res, port) || !parse(req, res, body)) return;
+        const auto st = g_hub->set_device(body);
+        if (st.ok()) {
+            if (const auto id = body.find("id"); id != body.end() && id->is_string()) g_mobile.forget_device(*id);
+            changed("participants");
+        }
+        answer(res, st, 201, overview());
+    });
     server.Delete(kParticipant, [port, changed](const httplib::Request& req, httplib::Response& res) {
         if (!person(req, res, port)) return;
-        const auto st = g_hub->remove(req.matches[1].str());
+        const std::string removed_id = req.matches[1].str();
+        const auto st = g_hub->remove(removed_id);
+        if (st.ok()) g_mobile.forget_device(removed_id);  // a removed device holds no session
         if (!st.ok()) {
             answer(res, st, 0, {});
             return;
@@ -381,6 +465,7 @@ void register_routes(httplib::Server& server, Hooks hooks) {
 
     g_open_door = [changed, version = hooks.version](httplib::Server& door) {
         participant_routes(door, remote_program, changed, version);
+        mobile_routes(door);  // ai mobil: door-only, browser-facing
     };
 }
 

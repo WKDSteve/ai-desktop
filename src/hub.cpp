@@ -772,6 +772,61 @@ Status Hub::rule(const std::string& id, const json& body) {
     return st;
 }
 
+Status Hub::set_device(const json& body) {
+    if (const auto st = only(body, {"id", "name", "pubkey", "tier"}); !st.ok()) return st;
+    Participant p;
+    p.id = text_of(body, "id");
+    if (!valid_id(p.id)) {
+        return {400, "'id' must be 1 to " + std::to_string(kMaxIdBytes) + " of a-z, 0-9 and single '-' between them"};
+    }
+    if (p.id == kOrchestrator) return {400, "'orchestrator' is the name of the role, not of a device"};
+    if (const auto st = take_line(body, "name", p.name); !st.ok()) return st;
+    const std::string tier = text_of(body, "tier");
+    if (!one_of(kMobileTiers, tier)) return {400, "'tier' must be one of " + names(kMobileTiers)};
+    const std::string pubkey = text_of(body, "pubkey");
+    std::string spki;
+    if (pubkey.empty() || pubkey.size() > kMaxPubkeyBytes || !mobile_auth::b64url_decode(pubkey, spki) || spki.empty()) {
+        return {400, "'pubkey' must be a device public key (SPKI, base64url)"};
+    }
+    if (p.name.empty()) p.name = p.id;
+    p.provider = "other";  // a device is not a model provider; it only needs a valid value here
+    p.device_pubkey = pubkey;
+    p.mobile_tier = tier;
+    p.remote_ok = true;  // a device is reached from another computer, through the door
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    p.created = clock_.iso();
+    const auto st = store([&](State& state) -> Status {
+        auto* existing = const_cast<Participant*>(state.find(p.id));
+        if (existing) {
+            if (!existing->is_device()) return {409, "there is a participant of this id already; it is not a device"};
+            existing->name = p.name;
+            existing->device_pubkey = p.device_pubkey;
+            existing->mobile_tier = p.mobile_tier;
+            existing->remote_ok = true;
+            return {};
+        }
+        if (state.participants.size() >= kMaxParticipants) {
+            return {409, "the hub has " + std::to_string(kMaxParticipants) + " participants, remove one first"};
+        }
+        state.participants.push_back(p);
+        return {};
+    });
+    if (st.ok()) log_or_say({{"event", "device_set"}, {"id", p.id}, {"tier", p.mobile_tier}});
+    return st;
+}
+
+Status Hub::device_auth(const std::string& id, std::string& pubkey, std::string& tier) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const State state = load();
+    if (!state.enabled) return {403, "the hub is turned off in the dashboard of ai-desktop"};
+    const Participant* p = state.find(id);
+    if (!p || !p->is_device()) return {404, "no device of this id"};
+    pubkey = p->device_pubkey;
+    tier = p->mobile_tier;
+    return {};
+}
+
 Status Hub::renew(const std::string& id, std::string& secret) {
     const std::string made = control_secret::generate();
     const std::string hash = made.empty() ? "" : sha256_hex(made);

@@ -141,6 +141,16 @@ public:
     // No to what a session asked for (request_role). The yes is assign or ask_handover with the one it named.
     config::Status decline_role();
 
+    // --- a mobile device (ai mobil): a participant with a public key and a tier, no bearer secret ---
+
+    // Enroll a device, or re-pair one / change its tier. {"id", "name"?, "pubkey" (SPKI base64url), "tier" (read|ask|
+    // approve)}. The person does this at the dashboard; a device never sets its own tier. 409 if the id is a non-device
+    // participant. On success the caller drops the device's old door tokens (re-pair and tier change end a session).
+    config::Status set_device(const nlohmann::json& body);
+    // The device's public key and tier for a login, or an error (404 unknown/not a device, 403 hub off). The id is not a
+    // secret, so the login route answers a uniform 401 on 404 to give no enumeration oracle.
+    config::Status device_auth(const std::string& id, std::string& pubkey, std::string& tier);
+
     // The accounts with their numbers, rules and which should get the next work (docs/HUB.md). Participants with the same
     // provider and account label share an account; one without a label is an account of its own.
     nlohmann::json accounts();
