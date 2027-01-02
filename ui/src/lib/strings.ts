@@ -461,4 +461,11 @@ export const STRINGS = {
       'again, then your private areas in the options. Until you save them, all counts as private, only local models answer.'],
   settings_enter: ['Private Bereiche eintragen', 'Enter the private areas'],
   settings_confirm: ['Auftragseinstellungen speichern', 'Save job settings'],
+  // the section switcher (Sections.svelte): one section of a big view at a time
+  sec_hub: ['Abschnitte des Hubs', 'Sections of the hub'],
+  sec_system: ['Abschnitte des Systems', 'Sections of the system'],
+  sec_job: ['Abschnitte des Auftrags', 'Sections of the job'],
+  sec_entry: ['Abschnitte des Eintrags', 'Sections of the entry'],
+  hub_settings: ['Einstellungen', 'Settings'],
+  entry_settings: ['Einstellungen', 'Settings'],
 } as const satisfies Record<string, readonly [string, string]>;

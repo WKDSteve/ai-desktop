@@ -24,6 +24,8 @@ async function send(over = {}) {
   return res.json.job_id;
 }
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
+// The tabs of the frame, not a view's own section switcher (Sections.svelte), which is also a tablist.
+const frameTabs = (page) => page.locator('[data-surface="tabs"]').getByRole('tab');
 
 for (const colorScheme of ['light', 'dark']) {
   for (const width of [1280, 900, 390]) {
@@ -62,17 +64,17 @@ test('the list sorts the work by what it needs, and a row opens it', async ({ pa
 test('what is open takes one tab, and a pinned one stays over a reload', async ({ page }) => {
   const [one, two] = [await send({ title: 'Pinned job' }), await send({ title: 'Passing job' })];
   await page.goto(await server.dashboardUrl(`job=${one}`));
-  await expect(page.getByRole('tab')).toHaveText([/New question/, /Pinned job/]);
+  await expect(frameTabs(page)).toHaveText([/New question/, /Pinned job/]);
   await page.locator('[data-surface="tabs"]').getByRole('button', { name: /Pinned job/ }).first().click();
   await row(page, two).click();
-  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(frameTabs(page)).toHaveCount(3);
   await expect(tab(page, 'Passing job')).toHaveAttribute('aria-selected', 'true');
   await page.reload();
   await expect(page.getByRole('tab', { name: /Pinned job/ })).toBeVisible();
   await page.getByRole('tab', { name: /Pinned job/ }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pinned job');
   // the passing tab is gone with what stood in it
-  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(frameTabs(page)).toHaveCount(2);
 });
 
 test('a pinned job that is gone says so, and its tab can be closed', async ({ page }) => {
@@ -85,7 +87,7 @@ test('a pinned job that is gone says so, and its tab can be closed', async ({ pa
   await expect(page.locator('#job-markdown')).toHaveCount(0);
   await page.locator('main').getByRole('button').first().click();
   await expect(page.locator('#ask-prompt')).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(frameTabs(page)).toHaveCount(1);
 });
 
 test('a job that is put away closes its own tab, not what was opened meanwhile', async ({ page }) => {
@@ -103,7 +105,7 @@ test('a job that is put away closes its own tab, not what was opened meanwhile',
   await expect(tab(page, 'Opened meanwhile')).toHaveAttribute('aria-selected', 'true');
   letGo();
   await expect(row(page, slow)).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveText([/New question/, /Opened meanwhile/]);
+  await expect(frameTabs(page)).toHaveText([/New question/, /Opened meanwhile/]);
   await expect(tab(page, 'Opened meanwhile')).toHaveAttribute('aria-selected', 'true');
 });
 

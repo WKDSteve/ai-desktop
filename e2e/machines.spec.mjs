@@ -63,6 +63,7 @@ test('no testing.nvim: the view says so, and no other view asks', async ({ page 
   await expect(status(page, 'connection')).toContainText('Verbunden');
   expect(asked).toBe(0);
   await goTo(page, 'view=system');
+  await page.getByRole('tab', { name: 'Maschinen', exact: true }).click(); // the machines are their own section now
   await expect(page.getByText('testing.nvim ist auf diesem Rechner nicht zu finden')).toBeVisible();
   await expect(page.locator('#machines-list')).toHaveCount(0);
 });

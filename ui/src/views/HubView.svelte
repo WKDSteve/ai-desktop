@@ -8,7 +8,10 @@
   import { mcpConfig, SECRET_ENV, URL_ENV, waitingFor } from '../lib/hub.ts';
   import { hub } from '../lib/hub.svelte.ts';
   import { t, word } from '../lib/i18n.ts';
+  import Sections from '../lib/Sections.svelte';
   import Words from '../lib/Words.svelte';
+
+  let section = $state('settings');
 
   const PROVIDERS = ['claude', 'openai', 'gemini', 'local', 'other'];
   const data = $derived(hub.data);
@@ -109,21 +112,6 @@
 
   {#if data}
     {#if data.log_error}<p class="line tone-bad" role="alert">{t('hub_log_error')}<span class="foreign">{data.log_error}</span></p>{/if}
-    <div>
-      <label class="check">
-        <input type="checkbox" id="hub-enabled" checked={data.enabled} onchange={(e) => void toggle(e.currentTarget, (enabled) => hub.set({ enabled }), () => hub.data?.enabled)} />
-        {t('hub_on')}
-      </label>
-      <label class="check">
-        <input type="checkbox" id="hub-log-text" checked={data.log_text} onchange={(e) => void toggle(e.currentTarget, (log_text) => hub.set({ log_text }), () => hub.data?.log_text)} />
-        {t('hub_log_text')}
-      </label>
-      <label class="check">
-        <input type="checkbox" id="hub-chat-confirm" aria-describedby="hub-chat-confirm-hint" checked={data.chat_confirm} onchange={(e) => void toggle(e.currentTarget, (chat_confirm) => hub.set({ chat_confirm }), () => hub.data?.chat_confirm)} />
-        {t('hub_chat_confirm')}
-      </label>
-      <p class="line muted" id="hub-chat-confirm-hint">{t('hub_chat_confirm_hint')}</p>
-    </div>
 
     {#if hub.secret}
       <section class="box new" id="hub-secret" aria-labelledby="hub-secret-title">
@@ -142,6 +130,36 @@
       </section>
     {/if}
 
+    <Sections
+      name="hub"
+      label={t('sec_hub')}
+      sections={[
+        { id: 'settings', label: t('hub_settings') },
+        { id: 'role', label: t('hub_role') },
+        { id: 'participants', label: t('hub_participants') },
+      ]}
+      bind:current={section}
+    />
+
+    <div role="tabpanel" id="hub-panel-settings" aria-labelledby="hub-tab-settings" hidden={section !== 'settings'}>
+      <div>
+        <label class="check">
+          <input type="checkbox" id="hub-enabled" checked={data.enabled} onchange={(e) => void toggle(e.currentTarget, (enabled) => hub.set({ enabled }), () => hub.data?.enabled)} />
+          {t('hub_on')}
+        </label>
+        <label class="check">
+          <input type="checkbox" id="hub-log-text" checked={data.log_text} onchange={(e) => void toggle(e.currentTarget, (log_text) => hub.set({ log_text }), () => hub.data?.log_text)} />
+          {t('hub_log_text')}
+        </label>
+        <label class="check">
+          <input type="checkbox" id="hub-chat-confirm" aria-describedby="hub-chat-confirm-hint" checked={data.chat_confirm} onchange={(e) => void toggle(e.currentTarget, (chat_confirm) => hub.set({ chat_confirm }), () => hub.data?.chat_confirm)} />
+          {t('hub_chat_confirm')}
+        </label>
+        <p class="line muted" id="hub-chat-confirm-hint">{t('hub_chat_confirm_hint')}</p>
+      </div>
+    </div>
+
+    <div role="tabpanel" id="hub-panel-role" aria-labelledby="hub-tab-role" hidden={section !== 'role'}>
     <h2 id="hub-role-title">{t('hub_role')}</h2>
     <div role="status">
       {#if wish}
@@ -182,7 +200,9 @@
     {#if !holder && data.waiting_for_orchestrator}
       <p class="line tone-warn">{t('hub_role_waiting', { n: formatInt(data.waiting_for_orchestrator) })}</p>
     {/if}
+    </div>
 
+    <div role="tabpanel" id="hub-panel-participants" aria-labelledby="hub-tab-participants" hidden={section !== 'participants'}>
     <h2>{t('hub_participants')}</h2>
     <ul id="hub-participants">
       {#each data.participants as one (one.id)}
@@ -290,6 +310,7 @@
         <li class="muted">{t('hub_no_messages')}</li>
       {/each}
     </ul>
+    </div>
   {:else if !hub.status.text}
     <p class="line muted">{t('loading')}</p>
   {/if}

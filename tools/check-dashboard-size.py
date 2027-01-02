@@ -9,8 +9,9 @@ with a budget:
 
     python tools/check-dashboard-size.py [--root dashboard]
 
-The budgets are the size when they were set (2026-12-31: 252488 bytes, 80852 gzipped, with the two pages of the hub;
-220451 and 71267 before them) plus 5 to 15 %. A change that
+The budgets are the size when they were set (2027-01-02: 298046 bytes, 93804 gzipped, with the app bar (MenuBar, Brand)
+and the section switcher that shows one section of Hub, System, Job and Schedule at a time; 2026-12-31: 252488 bytes,
+80852 gzipped, with the two pages of the hub; 220451 and 71267 before them) plus 5 to 15 %. A change that
 needs more raises the budget in the same commit, with the reason in its message: the number is the decision, and a page
 grows by a few lines at a time unless something keeps count.
 
@@ -24,8 +25,8 @@ import os
 import sys
 
 # Bytes of all files (LF), and of all files gzipped one by one (level 9).
-BUDGET_RAW = 272000
-BUDGET_GZIP = 87000
+BUDGET_RAW = 330000
+BUDGET_GZIP = 104000
 
 
 def sizes(root):

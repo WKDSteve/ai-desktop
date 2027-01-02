@@ -8,6 +8,9 @@
   import { formatInt, formatTs } from '../lib/format.ts';
   import { t, word } from '../lib/i18n.ts';
   import { machines, type Machine } from '../lib/machines.svelte.ts';
+  import Sections from '../lib/Sections.svelte';
+
+  let section = $state('connection');
 
   // Each read starts testing (nvim, and ssh behind it): only while this view is seen, once a minute.
   $effect(() => {
@@ -27,49 +30,63 @@
 <div class="view" id="system">
   <h1>{t('system')}</h1>
 
-  <h2>{t('connection')}</h2>
-  <p class="line row">
-    <Dot tone={{ connecting: 'muted', connected: 'ok', disconnected: 'bad' }[events.state] as 'ok'} />
-    {t(events.state)}
-  </p>
+  <Sections
+    name="system"
+    label={t('sec_system')}
+    sections={[
+      { id: 'connection', label: t('connection') },
+      { id: 'machines', label: t('machines') },
+    ]}
+    bind:current={section}
+  />
 
-  <h2>{t('backends')}</h2>
-  {#if backends.unreachable}
-    <p class="line tone-bad">{t('unreachable')}</p>
-  {:else}
-    <ul id="backends-list">
-      {#each backends.list ?? [] as backend (backend.id)}
-        <li class="row" data-backend={backend.id}>
-          <Dot tone={backend.state === 'none' ? 'muted' : backend.state} />
-          <strong translate="no">{backend.name}</strong>
-          <span class="foreign {backend.state === 'warn' ? 'tone-warn' : 'muted'}">{backend.text}</span>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  <div role="tabpanel" id="system-panel-connection" aria-labelledby="system-tab-connection" hidden={section !== 'connection'}>
+    <h2>{t('connection')}</h2>
+    <p class="line row">
+      <Dot tone={{ connecting: 'muted', connected: 'ok', disconnected: 'bad' }[events.state] as 'ok'} />
+      {t(events.state)}
+    </p>
 
-  <h2>{t('machines')}</h2>
-  {#if machines.list?.length}
-    <ul id="machines-list">
-      {#each machines.list as machine, i (i)}
-        <li class="row">
-          <Dot tone={TONES[machine.state] ?? 'muted'} />
-          <strong translate="no">{machine.label}</strong>
-          <span>{word('m_', machine.state)}</span>
-          <span class="muted">{doing(machine)}</span>
-          {#if machine.stats?.runs_7d !== undefined}
-            <span class="muted small tnum"
-              >{machine.stats.green_7d === undefined
-                ? t('m_runs_only', { n: formatInt(machine.stats.runs_7d) })
-                : t('m_runs', { n: formatInt(machine.stats.runs_7d), g: formatInt(machine.stats.green_7d) })}</span
-            >
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="line muted">{machines.asked ? t('machines_none') : t('loading')}</p>
-  {/if}
+    <h2>{t('backends')}</h2>
+    {#if backends.unreachable}
+      <p class="line tone-bad">{t('unreachable')}</p>
+    {:else}
+      <ul id="backends-list">
+        {#each backends.list ?? [] as backend (backend.id)}
+          <li class="row" data-backend={backend.id}>
+            <Dot tone={backend.state === 'none' ? 'muted' : backend.state} />
+            <strong translate="no">{backend.name}</strong>
+            <span class="foreign {backend.state === 'warn' ? 'tone-warn' : 'muted'}">{backend.text}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+
+  <div role="tabpanel" id="system-panel-machines" aria-labelledby="system-tab-machines" hidden={section !== 'machines'}>
+    <h2>{t('machines')}</h2>
+    {#if machines.list?.length}
+      <ul id="machines-list">
+        {#each machines.list as machine, i (i)}
+          <li class="row">
+            <Dot tone={TONES[machine.state] ?? 'muted'} />
+            <strong translate="no">{machine.label}</strong>
+            <span>{word('m_', machine.state)}</span>
+            <span class="muted">{doing(machine)}</span>
+            {#if machine.stats?.runs_7d !== undefined}
+              <span class="muted small tnum"
+                >{machine.stats.green_7d === undefined
+                  ? t('m_runs_only', { n: formatInt(machine.stats.runs_7d) })
+                  : t('m_runs', { n: formatInt(machine.stats.runs_7d), g: formatInt(machine.stats.green_7d) })}</span
+              >
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="line muted">{machines.asked ? t('machines_none') : t('loading')}</p>
+    {/if}
+  </div>
 </div>
 
 <style>

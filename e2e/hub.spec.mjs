@@ -23,6 +23,9 @@ test.afterEach(async () => {
 const overview = async () => (await server.get('/hub')).json;
 const as = (secret) => ({ Authorization: `Bearer ${secret}` });
 const person = (page, id) => page.locator(`#hub-participants [data-id="${id}"]`);
+// The hub shows one section at a time (Sections.svelte): reveal the one an interaction needs. Text assertions read
+// through a hidden section, but a click, a fill or toBeVisible needs it shown.
+const sec = (page, name) => page.getByRole('tab', { name, exact: true }).click();
 
 async function open(page) {
   await page.goto(await server.dashboardUrl('view=hub'));
@@ -31,6 +34,7 @@ async function open(page) {
 }
 /** Adds a participant in the form; resolves to its secret, as the page shows it. */
 async function add(page, id, { isPrivate = false } = {}) {
+  await sec(page, 'Participants');
   const form = page.getByRole('form', { name: 'Add a participant' });
   await form.getByLabel('Id', { exact: true }).fill(id);
   if (isPrivate) await form.getByLabel('May get private messages').check();
@@ -39,6 +43,7 @@ async function add(page, id, { isPrivate = false } = {}) {
   return page.locator('#hub-secret > code').innerText();
 }
 async function give(page, id) {
+  await sec(page, 'Role');
   await page.getByLabel('Orchestrator', { exact: true }).selectOption(id);
   await page.getByRole('button', { name: 'Give the role' }).click();
   await expect(page.locator('#hub-status')).toHaveText(id ? `${id} is the orchestrator now.` : 'Nobody holds the role.');
@@ -69,6 +74,7 @@ test('a person sets the hub up, and two sessions talk', async ({ page }) => {
   await expect(page.locator('#hub-status')).toBeFocused();
   await expect(page.locator('#hub-secret')).toHaveCount(0);
   await page.reload();
+  await sec(page, 'Participants');
   await expect(person(page, 'worker')).toBeVisible();
   expect(await page.content()).not.toContain(worker);
 
@@ -87,6 +93,7 @@ test('a person sets the hub up, and two sessions talk', async ({ page }) => {
   const [{ seq }] = (await server.get('/hub/messages', as(boss))).json.messages;
   await server.post('/hub/messages/ack', { seqs: [seq] }, as(boss));
   await expect(line).toContainText(/· read/);
+  await sec(page, 'Settings');
   await page.locator('#hub-log-text').uncheck();
   await expect(line).toContainText('Text not logged.');
 });
@@ -114,6 +121,7 @@ test('a new secret and removing ask first; no changes nothing', async ({ page })
   const other = await add(page, 'boss');
   await give(page, 'boss');
   await server.post('/hub/messages', { to: 'a', kind: 'note', text: 'x', private: false }, as(other));
+  await sec(page, 'Participants');
   await page.getByRole('button', { name: 'New secret a' }).click();
   await dialog.getByRole('button', { name: 'New secret' }).click();
   await expect(page.getByRole('heading', { name: 'Secret of a' })).toBeFocused();
@@ -142,6 +150,7 @@ test('a role that changed meanwhile is not overwritten', async ({ page }) => {
     });
     await route.continue();
   }, { times: 1 });
+  await sec(page, 'Role');
   await page.getByLabel('Orchestrator', { exact: true }).selectOption('a');
   await page.getByRole('button', { name: 'Give the role' }).click();
   await expect(page.locator('#hub-status')).toContainText('The role changed meanwhile');
@@ -154,7 +163,8 @@ test('a box shows what the server has when it refused the change', async ({ page
   await add(page, 'a');
   await page.route(/\/hub(\/participants\/a)?$/, (route) =>
     (route.request().method() === 'PUT' ? route.fulfill({ status: 503, json: { error: { message: 'no' } } }) : route.continue()));
-  for (const box of [page.locator('#hub-enabled'), person(page, 'a').getByLabel('May get private messages')]) {
+  for (const [name, box] of [['Settings', page.locator('#hub-enabled')], ['Participants', person(page, 'a').getByLabel('May get private messages')]]) {
+    await sec(page, name);
     await box.click();
     await expect(page.locator('#hub-status')).toHaveText('Error: no');
     await expect(box).not.toBeChecked();
@@ -165,6 +175,7 @@ test('a person lets another computer in, for one participant', async ({ page }) 
   await open(page);
   await page.locator('#hub-enabled').check();
   const door = await freePort();
+  await sec(page, 'Participants');
   const form = page.getByRole('form', { name: 'Other computers' });
   await expect(form).toContainText('tailscale serve --bg --https=8444 8091');
   await expect(page.getByLabel('May connect from another computer')).toHaveCount(0);
@@ -197,9 +208,13 @@ test('a person lets another computer in, for one participant', async ({ page }) 
   // Another one stays at home.
   await add(page, 'home');
   await expect(person(page, 'home').getByLabel('May connect from another computer')).not.toBeChecked();
+  await sec(page, 'Settings');
   await page.locator('#hub-enabled').uncheck();
+  await sec(page, 'Participants'); // the door form is read in its own section, not where the switch is
   await expect(form).toContainText('Not open while the hub is turned off.');
+  await sec(page, 'Settings');
   await page.locator('#hub-enabled').check();
+  await sec(page, 'Participants');
   await expect(form).toContainText('Open at');
   await form.getByRole('button', { name: 'Let no other computer in' }).click();
   await expect(form.getByLabel('Enter the address it names')).toHaveValue('https://pc.example-net.ts.net:8444');
@@ -212,6 +227,7 @@ test('the archive is turned on, says how it went, and is turned off', async ({ p
     const git = (...args) => execFileSync('git', ['-C', vault, ...args], { stdio: 'pipe' });
     git('init', '--quiet');
     await open(page);
+    await sec(page, 'Participants');
     const form = page.getByRole('form', { name: 'Archive' });
     const folder = form.getByLabel('Folder of the repository on this computer');
     const name = form.getByLabel('Name of this computer');
@@ -251,6 +267,7 @@ test('the archive is turned on, says how it went, and is turned off', async ({ p
 
 test('an id the hub does not take is refused in the form', async ({ page }) => {
   await open(page);
+  await sec(page, 'Participants');
   const form = page.getByRole('form', { name: 'Add a participant' });
   await form.getByLabel('Id', { exact: true }).fill('Not Good');
   await form.getByRole('button', { name: 'Add' }).click();
@@ -305,11 +322,13 @@ test('the role is handed over with a report, or taken away at once', async ({ pa
   const { term } = await overview();
   const sent = await server.post('/hub/handover', { term, report: EVIL, private: false }, as(a));
   expect(sent.status, sent.text).toBe(200);
+  await sec(page, 'Participants');
   await expect(person(page, 'b').getByText('Orchestrator', { exact: true })).toBeVisible(); // without a reload
   await expect(pending).toHaveCount(0);
   await expect(page.locator('#hub-messages li').first()).toContainText('handover');
   await expect(page.locator('#hub-messages .text').first()).toHaveText(EVIL);
 
+  await sec(page, 'Role');
   await pick.selectOption('a');
   await page.getByRole('button', { name: 'Give it at once' }).click();
   await expect(status).toHaveText('a is the orchestrator now.');
@@ -341,6 +360,7 @@ test('a session asks for another orchestrator, and only the person says yes', as
   await expect(page.locator('#hub-handover')).toBeVisible();
 
   await page.getByRole('button', { name: 'Cancel the handover' }).click();
+  await expect(status).toHaveText('No handover any more.'); // wait for the cancel to land before asking again
   await ask(a, 'b');
   await box.getByRole('button', { name: 'No', exact: true }).click();
   await expect(status).toHaveText('Declined. Nothing changed.');
@@ -348,6 +368,7 @@ test('a session asks for another orchestrator, and only the person says yes', as
   await expect(box).toHaveCount(0);
   expect((await overview()).handover).toBe(null);
 
+  await sec(page, 'Settings');
   const chat = page.getByLabel('Confirm a change of the role in the chat too');
   await expect(chat).not.toBeChecked();
   await chat.check();

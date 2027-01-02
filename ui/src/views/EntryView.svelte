@@ -6,6 +6,9 @@
   import ModelField from '../lib/ModelField.svelte';
   import { NEW_ENTRY, router } from '../lib/place.svelte.ts';
   import { isActive, schedule } from '../lib/schedule.svelte.ts';
+  import Sections from '../lib/Sections.svelte';
+
+  let section = $state('settings');
 
   let { id, onput }: { id: string; onput: (id: string) => void } = $props();
   // Of the id alone: a read writes what `show` looks at, and would start the next one.
@@ -47,7 +50,25 @@
     {#if entry?.paused}<p class="line tone-warn">{t('s_paused')}</p>{/if}
     {#if entry?.missed}<p class="line tone-warn">{t('s_missed')}<span class="tnum">{entry.missed}</span></p>{/if}
 
-    <form id="s-form" class="box" onsubmit={(e) => void save(e)}>
+    {#if entry}
+      <Sections
+        name="entry"
+        label={t('sec_entry')}
+        sections={[
+          { id: 'settings', label: t('entry_settings') },
+          { id: 'runs', label: t('runs') },
+        ]}
+        bind:current={section}
+      />
+    {/if}
+
+    <div
+      role={entry ? 'tabpanel' : undefined}
+      id={entry ? 'entry-panel-settings' : undefined}
+      aria-labelledby={entry ? 'entry-tab-settings' : undefined}
+      hidden={entry != null && section !== 'settings'}
+    >
+      <form id="s-form" class="box" onsubmit={(e) => void save(e)}>
       <label>{t('s_name')} <input name="name" required bind:value={form.name} /></label>
       <label>{t('s_prompt')} <textarea name="prompt" required bind:value={form.prompt}></textarea></label>
       <label class="check"><input type="checkbox" name="source" bind:checked={form.source} /> {t('s_tasks')}</label>
@@ -63,8 +84,10 @@
       <div class="actions"><button class="btn main" disabled={saving}>{t('s_save')}</button></div>
     </form>
     <p id="s-status" class="line tone-{status?.tone ?? 'muted'}" role="status">{status?.text ?? ''}</p>
+    </div>
 
     {#if entry}
+      <div role="tabpanel" id="entry-panel-runs" aria-labelledby="entry-tab-runs" hidden={section !== 'runs'}>
       <h2>{t('runs')}</h2>
       <div id="s-runs">
         {#each entry.runs as run, i (i)}
@@ -79,6 +102,7 @@
         {:else}
           <p class="line muted">{t('no_runs')}</p>
         {/each}
+      </div>
       </div>
     {/if}
   </div>

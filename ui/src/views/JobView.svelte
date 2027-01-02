@@ -6,7 +6,10 @@
   import ModelField from '../lib/ModelField.svelte';
   import Output from '../lib/Output.svelte';
   import { router } from '../lib/place.svelte.ts';
+  import Sections from '../lib/Sections.svelte';
   import Words from '../lib/Words.svelte';
+
+  let section = $state('input');
 
   let { id, onput }: { id: string; onput: (id: string) => void } = $props();
   const job = untrack(() => jobs.open(id));
@@ -39,6 +42,17 @@
     </div>
     <p id="job-status" class="line tone-{job.status.tone}" role="status">{job.status.text}</p>
 
+    <Sections
+      name="job"
+      label={t('sec_job')}
+      sections={[
+        { id: 'input', label: t('job') },
+        { id: 'result', label: t('result') },
+      ]}
+      bind:current={section}
+    />
+
+    <div role="tabpanel" id="job-panel-input" aria-labelledby="job-tab-input" hidden={section !== 'input'}>
     {#if now.status === 'needs_confirmation'}
       <div class="box ask-back" id="job-confirm">
         <p id="job-confirm-text" class="foreign">
@@ -80,13 +94,16 @@
         <p id="job-image-status" class="line tone-{job.imageNote.tone}" role="status" tabindex="-1" bind:this={answered}>{job.imageNote.text}</p>
       </div>
     {/if}
+    </div>
 
+    <div role="tabpanel" id="job-panel-result" aria-labelledby="job-tab-result" hidden={section !== 'result'}>
     <h2>{t('result')}</h2>
     {#if now.output}
       <Output id="job-output" label={t('result')} text={now.output + (now.output_truncated ? '\n' + t('job_output_truncated') : '')} />
     {:else}
       <p class="line muted">{t('no_result')}</p>
     {/if}
+    </div>
   </div>
 {/if}
 
